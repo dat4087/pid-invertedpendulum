@@ -1035,33 +1035,131 @@ shaft.
 
 ## 14. Cable and adapter design
 
-### 14.1 Preferred construction
+### 14.1 Cable-only implementation
 
-Build a small, labeled passive adapter PCB rather than a breadboard harness:
+The initial harness requires no PCB or custom-crimped contacts. Use
+connector-to-bare-wire pigtails, join like signals, insulate every unused wire,
+and provide strain relief. There are two harnesses:
 
 ```text
-Original 6-pin motor/encoder connector
-        +-------------------> JST-ZH 2-pin -> Blue M1
-        |
-        +-- encoder conditioning -> JST-SH 4-pin -> Blue E1
+mechanism 6-pin motor/encoder connector
+        +-- two motor conductors --------> Blue M1, 2-pin JST-ZH
+        +-- GND, 3.3 V, encoder A and B --> Blue E1, 4-pin JST-SH
 
-Original 3-pin potentiometer connector
-        +-- RC/protection/test points -> JST-SH 6-pin -> Blue ADC
+mechanism 3-pin pendulum-potentiometer connector
+        +-- GND, 1.8 V and wiper --------> Blue ADC, 6-pin JST-SH
+                                             pins 4-6 insulated and unused
 ```
 
-The PCB should provide:
+Encoder A and B are two independent signals, but they are **not two separate
+cables** at the Blue. Both signals, encoder power, and encoder ground occupy
+the single four-position `E1` cable. Consequently, the mechanism's six-pin
+cable fans out into two Blue cables (`M1` and `E1`), not three.
 
-- keyed connectors or explicit pin-1 marks on both sides;
-- separate motor and sensor routing with ground reference;
-- test points for 1.8 V, 3.3 V, GND, AIN0, encoder A/B, and motor leads;
-- footprints for an ADC series resistor and shunt capacitor, populated only
-  after bandwidth selection;
-- optional ADC clamp/series protection that cannot raise leakage materially;
-- optional encoder pull-ups or a 5 V-to-3.3 V buffer;
-- strain relief and a mounting hole; and
-- a printed signal table and revision number.
+Do not cut the mechanism's original cable. Obtain a pigtail or extension half
+that mates with it. The repository identifies its three- and six-position
+connectors as JST-XH, but the exact series, 2.50/2.54 mm pitch, mating gender,
+keying, and cavity view must be checked on the hardware before ordering. JST-XH
+is primarily wire-to-board and has no standard genuine-JST free-hanging male
+plug. If the mechanism cable ends in an XH receptacle, a prewired compatible
+male-header pigtail/extension is required; a second XH receptacle will not mate
+with it.
 
-### 14.2 Encoder voltage compatibility
+### 14.2 Required cable assemblies
+
+| ID | Quantity | End at mechanism/Blue | Other end | Required conductors | Purpose |
+| --- | ---: | --- | --- | ---: | --- |
+| `CBL-MECH-6` | 1 | Connector confirmed to mate with the mechanism six-pin connector; expected XH-compatible 6-position, 2.50/2.54 mm | stripped pigtails | 6 | Breakout source for motor and encoder |
+| `CBL-BLUE-M1` | 1 | JST-ZH 2-position receptacle, 1.50 mm, mates with Blue `M1` | stripped pigtails | 2 | H-bridge outputs to motor winding |
+| `CBL-BLUE-E1` | 1 | JST-SH 4-position receptacle, 1.00 mm, mates with Blue `E1` | stripped pigtails | 4 | Encoder ground, 3.3 V, A, and B |
+| `CBL-MECH-3` | 1 | Connector confirmed to mate with the mechanism three-pin connector; expected XH-compatible 3-position, 2.50/2.54 mm | stripped pigtails | 3 | Pendulum potentiometer breakout |
+| `CBL-BLUE-ADC` | 1 | JST-SH 6-position receptacle, 1.00 mm, mates with Blue `ADC` | stripped pigtails | 6 | ADC ground, 1.8 V reference, and AIN0; cap pins 4-6 separately |
+
+Recommended pre-terminated purchases are:
+
+- the [BeagleBoard cable list](https://docs.beagleboard.org/boards/beaglebone/blue/accessories.html)
+  lists the Renaissance Robotics JST Jumper Bundle and Conrad
+  `BB-Blue-Kabelset`. Either bundle supplies the required Blue-side ZH and SH
+  pigtails without contact crimping, if it is available;
+- SparkFun [`PRT-10359`](https://www.sparkfun.com/jst-sh-jumper-4-wire-assembly-8.html),
+  *JST SH Jumper 4 Wire Assembly - 8 in*, is a connector-to-bare-wire `E1`
+  cable;
+- SparkFun [`PRT-10361`](https://www.sparkfun.com/jst-sh-jumper-6-wire-assembly-8.html),
+  *JST SH Jumper 6 Wire Assembly - 8 in*, is a connector-to-bare-wire ADC
+  cable;
+- BeagleBoard also lists HobbyKing `258000190-0` (four-wire SH), HobbyKing
+  `258000192-0` (six-wire SH), Cables and Connectors `#4904` (four-wire SH),
+  and `#49406` (six-wire SH) as alternatives; and
+- after verifying that the mechanism side needs a **female** XH-compatible
+  pigtail, Abra [`CON-JST-XH-6-F`](https://abra-electronics.com/interconnects/connectors/jst-connectors/jst-xh/con-jst-xh-6-f-6-pin-jst-xh-type-2.54mm-pitch-female-connector-flat-cable-assembly-20-cm-clone.html)
+  and [`CON-JST-XH-3-F`](https://abra-electronics.com/interconnects/connectors/jst-connectors/jst-xh/con-jst-xh-3-f-3-pin-jst-xh-type-2.54mm-pitch-female-connector-flat-cable-assembly-20-cm.html)
+  are 20 cm, 26 AWG, stripped-and-tinned assemblies. They are not suitable if
+  the mechanism also has a female/receptacle housing. In that case buy a
+  prewired XH-compatible male-to-female extension kit and use its mating half;
+  verify continuity and keying because these extension kits are generally
+  third-party, not JST products.
+
+Stock changes, so part numbers identify the cable geometry rather than a
+guarantee of availability. The 2-pin ZH motor pigtail is included in the two
+Blue cable kits above. If bought separately, specify a `ZHR-2`-compatible
+receptacle with two pre-crimped 26--28 AWG leads; genuine JST contact
+`SZH-002T-P0.5` accepts 26--28 AWG.
+
+### 14.3 Point-to-point wiring
+
+Wire by measured signal identity, not insulation color or the unverified
+six-pin cavity order:
+
+| From `CBL-MECH-6` | To | Join label |
+| --- | --- | --- |
+| verified motor lead 1 | `CBL-BLUE-M1`, M1 pin 1 | `MOTOR-1` |
+| verified motor lead 2 | `CBL-BLUE-M1`, M1 pin 2 | `MOTOR-2` |
+| verified encoder ground | `CBL-BLUE-E1`, E1 pin 1 | `ENC-GND` |
+| verified encoder supply | `CBL-BLUE-E1`, E1 pin 2, 3.3 V | `ENC-3V3` |
+| verified encoder A | `CBL-BLUE-E1`, E1 pin 3 | `ENC-A` |
+| verified encoder B | `CBL-BLUE-E1`, E1 pin 4 | `ENC-B` |
+
+| From `CBL-MECH-3` | To | Join label |
+| --- | --- | --- |
+| verified potentiometer low | `CBL-BLUE-ADC`, ADC pin 1 | `ADC-GND` |
+| verified potentiometer excitation | `CBL-BLUE-ADC`, ADC pin 2, 1.8 V | `ADC-1V8` |
+| verified potentiometer wiper | `CBL-BLUE-ADC`, ADC pin 3, AIN0 | `PEND-AIN0` |
+
+Before connecting either harness to the Blue, use a meter to continuity-test
+every row, check that no row is shorted to its neighbor, and confirm the
+connector pin-1 view. Swap motor leads or A/B later in the hardware profile to
+establish sign convention; never tie A and B together.
+
+### 14.4 WAGO debug-junction option and wire-size limit
+
+For leads within their specified wire range, use one independent two-conductor
+splice per signal. Suitable WAGO geometries are
+[`221-2411`](https://www.wago.com/global/installation-terminal-blocks-and-connectors/inline-splicing-connector-with-levers/p/221-2411)
+(inline, two conductor) or
+[`221-412`](https://www.wago.com/gb/installation-terminal-blocks-and-connectors/splicing-connector-with-levers/p/221-412)
+(compact, two conductor). The two harnesses require nine isolated joins total:
+six for the motor/encoder harness and three for the potentiometer harness. Buy
+at least ten. `221-413` (three conductor) can provide a temporary test-point
+branch, but it must not combine different signals.
+
+This option has an important limitation. WAGO specifies `221-412` for
+fine-stranded conductors down to 0.14 mm2/24 AWG. The BeagleBoard cable bundle
+and SparkFun SH pigtails use 28 AWG wire, and JST-ZH itself normally uses
+26--28 AWG. Those fine pigtails must **not** be inserted directly into a WAGO
+221 merely because the lever closes. Use WAGO only where both actual leads meet
+the selected part's published conductor range. Do not tin a stranded lead or
+add an oversized ferrule to disguise an out-of-range conductor.
+
+For the recommended 28 AWG Blue pigtails, make the nine joins as soldered
+Western-union/lineman splices with adhesive-lined heat-shrink, or use
+appropriately rated 28 AWG sealed butt/solder sleeves. This remains a purely
+cable implementation and requires no individual connector crimping. To retain
+easy reconfiguration, put WAGO junctions only on verified 24 AWG transition
+leads, with the 28-to-24 AWG transitions made once using a splice explicitly
+rated for that unequal range. Secure all junctions to a nonconductive plate so
+motor movement cannot load the Blue connectors.
+
+### 14.5 Encoder voltage compatibility
 
 The original mapping powered the encoder at 5 V. BeagleBone inputs are 3.3 V
 logic and must not receive 5 V. First test whether the encoder operates from
@@ -1075,7 +1173,7 @@ logic and must not receive 5 V. First test whether the encoder operates from
 Do not use an automatic bidirectional I2C level shifter for high-speed encoder
 signals without validating edge quality.
 
-### 14.3 Potentiometer interface
+### 14.6 Potentiometer interface
 
 Powering the 5 kohm potentiometer from 1.8 V draws about 0.36 mA. Confirm that
 the Blue VDD_ADC pin is intended to supply this load. If not, use a quiet 1.8 V
@@ -1085,6 +1183,14 @@ Select the RC cutoff after collecting raw stationary and moving data. It should
 attenuate PWM/motor interference without adding unacceptable phase lag near the
 balance bandwidth. Record actual component values in the hardware profile and
 simulate the same time constant.
+
+A cable-only first bring-up may omit the RC filter: connect the wiper directly
+to AIN0, keep the analog cable short and separated from the motor pair, collect
+noise data with motor PWM active, and select the filter afterward. If a filter
+is required before a PCB exists, place the series resistor and shunt capacitor
+in a short heat-shrunk inline module near the Blue ADC connector, expose no
+component leads, and add strain relief. Record its measured values in the
+hardware profile.
 
 ## 15. Existing STM32 control implementation
 
