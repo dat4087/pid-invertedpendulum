@@ -16,7 +16,8 @@ The selected STM32 reference remains in its original vendor path. Its
 `WHEELTEC.ioc` and Keil project both specify STM32F103C8. It is used to extract
 pin mappings, timing, calibration conventions, and legacy control behavior for
 the BeagleBone Blue simulator/controller. It is not the production target and
-has not been rebuilt or validated.
+has not been rebuilt or validated. Any future investigation starts with
+`docs/STM32_LEGACY_BRINGUP.md`, not the production `docs/BRINGUP.md`.
 
 ## Other material
 

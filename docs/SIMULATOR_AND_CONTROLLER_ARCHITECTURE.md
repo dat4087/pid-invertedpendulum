@@ -1089,7 +1089,9 @@ simulate the same time constant.
 ## 15. Existing STM32 control implementation
 
 This section describes the archived rotary STM32 HAL reference under `source/`,
-not an idealized controller or a maintained production target.
+not an idealized controller or a maintained production target. Its separate
+bring-up reference is `docs/STM32_LEGACY_BRINGUP.md`; the production
+`docs/BRINGUP.md` applies to BeagleBone Blue.
 
 ### 15.1 Scheduling and I/O
 
