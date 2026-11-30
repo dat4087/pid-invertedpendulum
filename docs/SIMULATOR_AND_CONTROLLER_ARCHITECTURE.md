@@ -1,0 +1,1858 @@
+# Rotary Inverted Pendulum Simulator and Controller Architecture
+
+Status: proposed architecture; hardware and model parameters remain to be
+measured. This document deliberately separates confirmed repository facts from
+assumptions and proposed implementation.
+
+## Table of contents
+
+1. [Purpose and design goals](#1-purpose-and-design-goals)
+2. [Confirmed system facts and open parameters](#2-confirmed-system-facts-and-open-parameters)
+3. [Overall architecture](#3-overall-architecture)
+4. [Common contracts and coordinate conventions](#4-common-contracts-and-coordinate-conventions)
+5. [Simulator design](#5-simulator-design)
+6. [Motor, driver, and supply model](#6-motor-driver-and-supply-model)
+7. [Mechanical dynamics](#7-mechanical-dynamics)
+8. [Added pendulum mass model](#8-added-pendulum-mass-model)
+9. [Sensor and I/O emulation](#9-sensor-and-io-emulation)
+10. [Controller software architecture](#10-controller-software-architecture)
+11. [Simulation/hardware interoperability](#11-simulationhardware-interoperability)
+12. [Logging, replay, and visualization](#12-logging-replay-and-visualization)
+13. [BeagleBone Blue hardware configuration](#13-beaglebone-blue-hardware-configuration)
+14. [Cable and adapter design](#14-cable-and-adapter-design)
+15. [Existing STM32 control implementation](#15-existing-stm32-control-implementation)
+16. [Translation from STM32 to BeagleBone Blue](#16-translation-from-stm32-to-beaglebone-blue)
+17. [Control algorithms to implement and compare](#17-control-algorithms-to-implement-and-compare)
+18. [Configuration and proposed repository layout](#18-configuration-and-proposed-repository-layout)
+19. [Verification plan](#19-verification-plan)
+20. [Safety requirements](#20-safety-requirements)
+21. [External references](#21-external-references)
+
+## 1. Purpose and design goals
+
+The project will support the same controller logic in four modes:
+
+1. deterministic Python simulation;
+2. simulation with the eventual native C/C++ controller;
+3. replay of recorded simulation or hardware observations; and
+4. real-time execution on a BeagleBone Blue.
+
+The simulator is not merely an animation. It must represent the coupled Furuta
+pendulum dynamics, the motor electrical and mechanical behavior, the motor
+driver and supply limits, sensor quantization and noise, sample timing, and
+actuator delay. Its primary use is safe controller development and system
+identification, not photorealistic rendering.
+
+The design goals are:
+
+- use SI units inside every model and controller;
+- give simulation and hardware the same raw-sample, estimated-state, and action
+  contracts;
+- make the physical parameters explicit and versioned;
+- permit deterministic, faster-than-real-time tests;
+- reproduce sampling, quantization, delay, saturation, and faults;
+- keep hardware access outside the control laws;
+- start in Python, then migrate only timing-critical or safety-critical pieces;
+- never require Python in the final real-time feedback loop; and
+- treat simulated gains as initial candidates, not as authorization to energize
+  uncharacterized hardware.
+
+## 2. Confirmed system facts and open parameters
+
+### 2.1 Confirmed or strongly supported facts
+
+| Item | Current value | Basis |
+| --- | ---: | --- |
+| Motor family | MG513P20/MG513P2012V, 12 V nominal | Hardware documentation collected in the root README |
+| Rated current | approximately 0.36 A | Available motor-family information; verify the label/datasheet |
+| Stall current at 12 V | approximately 3.2 A | Available motor-family information; verify experimentally only with a current-limited test |
+| Original motor driver | TB6612FNG channel B | STM32 pin mapping and original lower-board information |
+| Original control interval | 5 ms (200 Hz) | TIM1 configuration and control callback |
+| Original PWM | 10 kHz, period count 7200 | TIM3 configuration |
+| Motor encoder scale assumed by firmware | 13 edges/rev, quadrature x4, 20:1 gearbox = 1040 counts/output rev | Comment in `control.c` |
+| Pendulum sensor | WDD35D4-5K potentiometer | Root README |
+| STM32 pendulum ADC | 12-bit, 0 to 3.3 V | STM32F103 and firmware configuration |
+| BeagleBone pendulum ADC | 12-bit, 0 to 1.8 V | BeagleBone Blue ADC interface |
+| BeagleBone motor rail | 2S battery rail, normally 6 to 8.4 V | BeagleBone Blue documentation and schematic |
+| BeagleBone motor driver | TB6612FNG; about 1.2 A average and 3.2 A short peak per channel | BeagleBone Blue documentation |
+| BeagleBone motor connector | approximately 1 A rating | BeagleBone Blue documentation |
+
+### 2.2 Parameters that must not be guessed permanently
+
+The simulator configuration must initially mark these fields as `estimated`
+and later record the measurement method, date, uncertainty, and hardware serial
+or configuration identifier:
+
+- horizontal arm length, mass, center of mass, and inertia;
+- pendulum rod length, mass, center of mass, and inertia;
+- added-mass value, shape, and distance from the pendulum pivot;
+- motor armature resistance and inductance;
+- motor torque constant and back-EMF constant;
+- gearbox ratio, efficiency, backlash, and reflected inertia;
+- base-bearing and pendulum-bearing viscous/Coulomb friction;
+- motor-driver voltage drop and effective resistance;
+- battery open-circuit voltage and source resistance;
+- actual quadrature counts per arm revolution and sign;
+- potentiometer electrical travel, offset, direction, noise, and linearity;
+- ADC sample latency and effective noise;
+- maximum safe arm travel, motor current, temperature, and speed; and
+- BeagleBone control-loop timing distribution under the selected OS image.
+
+The estimate `R_m ~= 12 V / 3.2 A = 3.75 ohm` is useful as an initial
+armature-resistance prior, but it is not a substitute for measurement. At
+8.4 V that estimate predicts about 2.24 A at stall, still above the Blue motor
+connector rating and continuous driver rating.
+
+## 3. Overall architecture
+
+```text
+                       experiment configuration
+                     (YAML, SI units, versioned)
+                                  |
+                                  v
+  +-------------------- Experiment runner / supervisor --------------------+
+  | modes: sim-python | sim-native | replay | hardware                    |
+  +-----------------------------+------------------------------------------+
+                                |
+             RawSample / EstimatedState / Action contracts
+                                |
+             +------------------+------------------+
+             |                                     |
+             v                                     v
+  +----------------------+              +-----------------------+
+  | Controller           |              | Runtime backend       |
+  | - estimator          |              |                       |
+  | - state machine      |              | SimBackend            |
+  | - swing-up/balance   |              |  - plant              |
+  | - safety supervisor  |              |  - motor/driver       |
+  +----------------------+              |  - sensor emulation   |
+             |                          |                       |
+             | signed duty command      | HardwareBackend       |
+             +------------------------->|  - librobotcontrol    |
+                                        |  - ADC/eQEP/PWM       |
+                                        +-----------+-----------+
+                                                    |
+                                                    v
+                                      common telemetry/log stream
+```
+
+The controller never calls `librobotcontrol`, SciPy, a plotter, or a simulator
+directly. A backend produces a `RawSample`; the common input pipeline produces
+an `EstimatedState`; and the backend accepts an `Action`. This is the principal
+seam that permits simulation and hardware to be exchanged.
+
+## 4. Common contracts and coordinate conventions
+
+### 4.1 Coordinates
+
+Use these conventions everywhere, including logs:
+
+- $\theta$: horizontal driven-arm angle in radians, positive by the right-hand
+  rule about the fixed $+z$ vertical axis;
+- $\alpha$: pendulum angle in radians, with $\alpha=0$ vertically downward and
+  $\alpha=\pi$ upright;
+- $\dot\theta$, $\dot\alpha$: corresponding angular velocities;
+- $i$: motor armature current, positive when it produces positive arm torque;
+- $d$: signed PWM duty request in $[-1,1]$; and
+- $V_a$: average motor armature voltage.
+
+Angles used for error calculations must use a shortest-distance wrap function,
+but the estimator and log should also retain continuous, unwrapped angles.
+Encoder polarity $s_\theta$, potentiometer polarity $s_\alpha$, and motor
+polarity $s_m$ are separate calibration values. A bring-up assertion requires
+positive duty to produce positive initial $\ddot\theta$ after those mappings
+are applied. A frame drawing shall be added once the physical arm orientation
+and connector views have been photographed.
+
+### 4.2 Raw sample and estimated-state contracts
+
+Acquisition produces a raw sample containing only values that came from I/O:
+
+```text
+RawSample
+  acquisition_time_ns: uint64
+  sequence:            uint64
+  pendulum_adc_raw:    int32
+  arm_encoder_count:   int64
+  battery_voltage_v:   float64
+  acquisition_flags:   uint32
+```
+
+The calibration and estimator pipeline is the sole owner of derived state:
+
+```text
+EstimatedState
+  sample:                RawSample
+  arm_angle_rad:         float64
+  pendulum_angle_rad:    float64
+  arm_angle_unwrapped_rad:float64
+  pendulum_angle_unwrapped_rad:float64
+  arm_rate_rad_s:        float64
+  pendulum_rate_rad_s:   float64
+  estimator_flags:       uint32
+  calibration_hash:      uint64
+  estimator_hash:        uint64
+```
+
+The control law consumes only `EstimatedState`; it cannot choose between raw
+and derived values. Raw samples are always retained so calibration and
+estimation can be rerun. A dedicated STM32-compatibility adapter may consume
+raw counts, but it must expose an `EstimatedState` with an explicit compatibility
+version rather than bypassing the pipeline silently.
+
+### 4.3 Action contract
+
+```text
+Action
+  signed_duty:       float64       # clamp to [-1, 1]
+  bridge_mode:       DRIVE | COAST | BRAKE | STANDBY
+  controller_state:  DISARMED | CHARACTERIZE | SWING_UP | CAPTURE | BALANCE | FAULT
+  reason:            uint32
+```
+
+`signed_duty` is the portable controller output. The simulation converts it to
+average motor voltage; the hardware backend passes it to the Blue motor API.
+Torque is a plant result, not the controller interface.
+
+### 4.4 Step interface
+
+The first Python controller interface should be deliberately small:
+
+```python
+class Controller(Protocol):
+    def reset(self, config: ControllerConfig) -> None: ...
+    def step(self, state: EstimatedState, dt_s: float) -> Action: ...
+```
+
+The native interface should use fixed-layout C structs with the same fields:
+
+```c
+void controller_reset(controller_t*, const controller_config_t*);
+action_t controller_step(controller_t*, const estimated_state_t*, double dt_s);
+```
+
+No wall-clock calls, allocation, logging, or hardware access are allowed inside
+`controller_step`.
+
+## 5. Simulator design
+
+### 5.1 Recommended numerical stack
+
+Initial mandatory dependencies:
+
+- NumPy for state and parameter arrays;
+- SciPy for integration, optimization, and parameter fitting;
+- `python-control` for linearization checks, controllability, LQR, and frequency
+  response; and
+- Matplotlib for plots and the first animation.
+
+Optional later dependencies:
+
+- SymPy for an independently generated symbolic dynamics oracle;
+- CasADi for nonlinear MPC or automatic Jacobians; and
+- PyArrow/Parquet for long experiment logs.
+
+Do not make a third-party Furuta repository a runtime dependency. Reimplement
+the equations behind this project's contracts and tests. Useful references are
+listed in [External references](#21-external-references).
+
+### 5.2 State and rates
+
+The complete continuous plant state is
+
+$$
+\mathbf{x} = [\theta,\ \alpha,\ \dot\theta,\ \dot\alpha,\ i]^T.
+$$
+
+The fifth current state may be replaced by a quasi-static current calculation
+when testing the reduced motor model. Both variants must share the same public
+plant interface.
+
+Use at least three time scales:
+
+- integration step: initially $0.05$ to $0.25$ ms for the full electrical
+  model, verified by convergence tests;
+- sensor/control step: initially 5 ms (200 Hz); and
+- logging/visualization: log every control step, render at 30 to 60 Hz.
+
+PWM switching is intentionally not simulated. Duty is held for one controller
+interval and converted to an average armature voltage. Integration continues
+at the smaller plant step.
+
+If the measured electrical time constant $L_m/R_m$ makes the equations stiff,
+use `solve_ivp(..., method="Radau")`, or use the quasi-static current model for
+controller iteration while retaining the full model as a validation case.
+
+### 5.3 Determinism and scenarios
+
+Every run records:
+
+- configuration hash and Git commit;
+- random seed;
+- solver, tolerances, and step sizes;
+- controller implementation and version;
+- initial state; and
+- injected disturbances/faults.
+
+Scenario files should cover downward rest, near-upright capture, impulses,
+added masses, parameter uncertainty, sensor noise, voltage sag, delayed samples,
+missed deadlines, ADC disconnection, and encoder sign/count errors.
+
+### 5.4 Simulation assertions
+
+Automated tests must check:
+
+- dimensions and units of all parameters;
+- zero-input energy conservation when friction and electrical loss are disabled;
+- energy monotonically decreases in an unpowered system with friction enabled;
+- equal and opposite coupling between arm and pendulum;
+- static pendulum acceleration has the correct sign;
+- motor stall current, no-load speed, and back-EMF relationships;
+- convergence when the integration step is halved;
+- sensor quantization boundaries and angle wrapping; and
+- identical controller outputs in direct and replay modes.
+
+### 5.5 Disturbance and response scenarios
+
+Disturbances are first-class, scheduled simulation inputs. They are separate
+from controller actions and from sensor/actuator faults, and the controller does
+not receive advance knowledge of their schedule.
+
+#### 5.5.1 Disturbance types
+
+The initial disturbance engine supports:
+
+| Type | Meaning | Application |
+| --- | --- | --- |
+| Initial-state offset | Displaced angle, rate, or motor current at reset | Applied once before the first sample |
+| Base torque | External torque about the driven vertical axis | Added to the base generalized force |
+| Pendulum torque | External torque about the pendulum pivot | Added to the pendulum generalized force |
+| Generalized impulse | Instantaneous angular momentum input | Applied as a velocity jump, not a numerically narrow torque pulse |
+| Point force | Force at a declared point on the arm or pendulum | Converted by the configuration Jacobian to generalized torque |
+| Sustained load | Constant or time-varying external torque/force | Applied for a finite interval |
+| Parameter scenario | Different mass, COM, inertia, friction, or supply profile | Fixed for a run unless an explicit physical change is being studied |
+| Fault scenario | Sensor, timing, driver, or supply abnormality | Routed through the appropriate sensor/actuator/runtime fault adapter |
+
+Adding a weight before a run is a parameter scenario, not a disturbance.
+Attaching, losing, or moving a weight during a run is a discontinuous physical
+event requiring explicit momentum and energy handling; it must not be modeled
+as an ordinary parameter assignment.
+
+#### 5.5.2 Scenario event contract
+
+Scenario files are versioned YAML validated against a schema. Each event has:
+
+```text
+DisturbanceEvent
+  id:                 string
+  enabled:            bool
+  target:             BASE_TORQUE | PENDULUM_TORQUE | POINT_FORCE |
+                      GENERALIZED_IMPULSE | SENSOR_FAULT |
+                      ACTUATOR_FAULT | TIMING_FAULT | SUPPLY_FAULT
+  start_time_s:       float64
+  duration_s:         float64
+  waveform:           STEP | RECTANGULAR_PULSE | HALF_SINE | SINE |
+                      CHIRP | IMPULSE | SAMPLED_TABLE
+  magnitude:          scalar or vector
+  units:              explicit SI unit string
+  frame:              mechanism frame identifier
+  application_point_m:optional 3-vector
+  direction:          optional unit 3-vector
+  frequency_hz:       optional scalar or range
+  phase_rad:          optional scalar
+  seed:               optional uint64
+  expected_outcome:   RECOVER | FAULT | LOSE_BALANCE | CHARACTERIZATION
+  tags:               list[string]
+```
+
+`start_time_s` uses deterministic simulation time. Events with equal start time
+are applied in stable file order and receive unique IDs. Deterministic events
+must replay exactly from the manifest. Random disturbances use an event-specific
+seed derived from the recorded run seed; no unrecorded global random state is
+permitted.
+
+For a point force $\mathbf F$ applied at position $\mathbf p(\mathbf q)$,
+generalized torque is
+
+$$
+\boldsymbol\tau_{ext}=\mathbf J_p(\mathbf q)^T\mathbf F,
+\qquad
+\mathbf J_p=\frac{\partial\mathbf p}{\partial\mathbf q}.
+$$
+
+An ideal generalized angular impulse $\boldsymbol\Lambda$ changes velocity
+according to
+
+$$
+\mathbf M(\mathbf q)
+\left(\dot{\mathbf q}^{+}-\dot{\mathbf q}^{-}\right)
+=\boldsymbol\Lambda.
+$$
+
+This avoids results that depend on the integrator step used to approximate a
+Dirac impulse. Finite taps should normally use a rectangular or half-sine force
+or torque with specified duration and total impulse.
+
+#### 5.5.3 Fault injection
+
+Physical disturbances modify the plant before integration. Faults modify only
+their relevant boundary:
+
+- sensor faults alter `RawSample` generation;
+- timing faults alter sample/release scheduling;
+- actuator faults alter the action actually applied by the backend;
+- supply faults alter available bus voltage; and
+- process/telemetry faults affect runtime services without modifying true plant
+  state directly.
+
+Every fault records both the requested injection and what the backend actually
+applied. Safety tests include stuck ADC, rail ADC, encoder dropout/jump/reversal,
+stale timestamps, skipped samples, duty clipping, forced COAST/BRAKE, voltage
+sag, supervisor loss, and missed deadlines.
+
+#### 5.5.4 Response metrics
+
+Each scenario declares numeric pass/fail limits using some or all of:
+
+- peak and RMS upright-angle error;
+- peak arm excursion and angular rates;
+- maximum duty, modeled/measured current, torque, and motor/driver energy;
+- time spent saturated;
+- maximum pendulum-energy deviation;
+- recovery time to a declared angle/rate band, maintained for a dwell time;
+- integral absolute error after disturbance onset;
+- controller mode transitions and safety interventions;
+- missed deadlines or invalid samples; and
+- balance loss, defined by an explicit exit boundary and dwell time.
+
+A scenario marked `RECOVER` fails if balance is lost or recovery exceeds its
+limit. A deliberately unrecoverable scenario passes only if the expected safety
+transition occurs within its response-time limit and the arm/current/travel
+envelope is respected. The test suite must contain small recoverable taps,
+near-boundary recoverable cases, boundary-crossing cases, and deliberately
+unrecoverable disturbances.
+
+The same scenario schema and event IDs are used by Python simulation, native
+software-in-the-loop, logs, and replay. Hardware tests may reference a scenario
+only when a calibrated external instrument can apply it; otherwise the scenario
+remains simulation-only and must not imply that a physical tap was repeatable.
+
+## 6. Motor, driver, and supply model
+
+### 6.1 Full electrical model
+
+Let $N$ be the reduction ratio defined as motor-shaft speed divided by arm
+speed. Then
+
+$$
+\omega_m = N\dot\theta
+$$
+
+and the armature circuit is
+
+$$
+L_m\frac{di}{dt} = V_a - R_m i - K_e N\dot\theta.
+$$
+
+Motor torque transferred to the arm is initially
+
+$$
+\tau_m = N K_t i-\tau_{gear}(\dot\theta,i),
+$$
+
+where gearbox loss is an identified output-side torque. This form preserves
+power direction and avoids an ambiguous scalar efficiency during regeneration.
+After bidirectional data exists, a quadrant-aware efficiency model may replace
+`tau_gear`; it must define motoring and back-driving separately and pass an
+electrical/mechanical power-balance test. Reflected motor inertia $N^2J_m$ is
+included in the effective driven-arm inertia exactly once. If a fitted
+effective inertia already contains it, it must not be added again.
+
+In SI units $K_t$ and $K_e$ have the same numerical value for an ideal motor,
+but the configuration retains distinct names to support independently measured
+values.
+
+### 6.2 Quasi-static model
+
+When $L_m/R_m$ is much shorter than the control period,
+
+$$
+i \approx \frac{V_a-K_eN\dot\theta}{R_m}
+$$
+
+and
+
+$$
+\tau_m \approx
+\frac{NK_t}{R_m}\left(V_a-K_eN\dot\theta\right)
+-\tau_{gear}.
+$$
+
+This form still models torque/current and back-EMF. It omits only the current
+transient. The full and reduced models must be compared after $L_m$ is measured.
+
+### 6.3 Average PWM and H-bridge
+
+Bridge mode is part of the plant state transition, not merely telemetry. The
+minimum model distinguishes these cases:
+
+- **DRIVE:** signed PWM applies an average supply voltage;
+- **BRAKE:** the motor terminals are shorted through the bridge and current
+  produces dynamic braking;
+- **COAST:** the bridge is high impedance after the recirculating current has
+  decayed; and
+- **STANDBY:** outputs are disabled and re-enabling may include a measured
+  delay.
+
+In DRIVE, use
+
+$$
+V_a = dV_{bus} - R_{drv}i - V_{drop}\tanh(i/i_\epsilon),
+\qquad -1\le d\le1.
+$$
+
+In BRAKE, use the short-circuit electrical equation
+
+$$
+L_m\dot i=-(R_m+R_{brake})i-K_eN\dot\theta.
+$$
+
+For the first quasi-static COAST/STANDBY model, set $i=0$ and $\tau_m=0$. The
+full electrical model must add a mode-specific diode-recirculation transient
+derived from the TB6612FNG truth table rather than reuse the DRIVE voltage
+equation. Dead time, regeneration, and asymmetric device drops are refinements,
+but DRIVE, BRAKE, and COAST must be behaviorally distinct from the first
+implementation.
+
+The supply model may begin with fixed $V_{bus}$ and later use
+
+$$
+V_{bus}=\max(0,\ V_{oc}(SOC)-R_b i_{bus}).
+$$
+
+Here $i_{bus}$ is signed current at the battery, not armature current. For an
+ideal averaged bridge in DRIVE, $i_{bus}\approx d i$; in BRAKE, COAST, and
+regeneration it is determined by the active topology. Battery/BMS regeneration
+acceptance must be configured explicitly. Undervoltage is a separate fault and
+cutoff condition; it is not modeled by imposing an artificial voltage floor.
+
+For BeagleBone Blue runs, $V_{bus}$ is nominally 6 to 8.4 V. A 12 V simulation
+profile is retained only to reproduce the original STM32/lower-board assumption.
+
+### 6.4 Limits and thermal proxy
+
+The TB6612FNG does not provide a convenient motor-current measurement to the
+controller. Simulation should nevertheless log true simulated current and
+calculate:
+
+$$
+P_{cu}=i^2R_m, \qquad P_{drv}\approx i^2R_{drv}+|i|V_{drop}.
+$$
+
+A first-order winding/driver temperature proxy can later be added. Current and
+thermal limits in simulation are not proof of hardware protection; initial
+hardware tests require an external current-limited supply and external current
+measurement. Before unrestricted motion, use a fuse or independent current
+limit selected below the safe connector/wiring current. Retaining current
+sensing for operation is strongly preferred because model-based limiting cannot
+protect against a jam or model error.
+
+## 7. Mechanical dynamics
+
+### 7.1 Geometry
+
+Let:
+
+- $r$ be the distance from the base axis to the pendulum pivot;
+- $m_p$ be total moving pendulum mass;
+- $l_p$ be the pendulum center-of-mass distance from its pivot;
+- $J_p$ be pendulum inertia about its pivot;
+- $J_r$ be driven-arm, hub, gearbox, reflected-motor, and attached-load inertia
+  about the vertical base axis; and
+- $b_r$, $b_p$ be viscous damping at the base and pendulum pivots.
+
+With radial and tangential unit vectors $\mathbf e_r$ and $\mathbf e_t$, the
+pendulum center of mass is
+
+$$
+\mathbf p_p = r\mathbf e_r + l_p(\sin\alpha\,\mathbf e_t-
+\cos\alpha\,\mathbf e_z).
+$$
+
+This definition makes $\alpha=0$ the hanging equilibrium.
+
+### 7.2 Coupled nonlinear equations
+
+Implement the model in manipulator form:
+
+$$
+\mathbf M(\mathbf q)\ddot{\mathbf q}+
+\mathbf h(\mathbf q,\dot{\mathbf q})+
+\mathbf g(\mathbf q)+
+\mathbf f(\dot{\mathbf q})=
+\begin{bmatrix}
+\tau_m+\tau_{\theta,ext}\\
+\tau_{\alpha,ext}
+\end{bmatrix},
+\qquad
+\mathbf q=\begin{bmatrix}\theta\\\alpha\end{bmatrix}.
+$$
+
+For the commonly used reduced Furuta model, define
+
+$$
+A=J_r+m_pr^2,\quad B=J_p,\quad C=m_prl_p,\quad D=m_pgl_p.
+$$
+
+Then a useful implementation form is
+
+$$
+\mathbf M=
+\begin{bmatrix}
+A+B\sin^2\alpha & C\cos\alpha\\
+C\cos\alpha & B
+\end{bmatrix},
+$$
+
+$$
+U=-B\sin(2\alpha)\dot\theta\dot\alpha
+  +C\sin\alpha\dot\alpha^2-b_r\dot\theta
+  +\tau_m+\tau_{\theta,ext},
+$$
+
+$$
+V=\frac{B}{2}\sin(2\alpha)\dot\theta^2
+  -D\sin\alpha-b_p\dot\alpha+\tau_{\alpha,ext},
+$$
+
+$$
+\begin{bmatrix}\ddot\theta\\\ddot\alpha\end{bmatrix}
+=\mathbf M^{-1}\begin{bmatrix}U\\V\end{bmatrix}.
+$$
+
+The implementation must derive or independently verify its chosen inertia
+definitions; published Furuta equations differ over whether rod lengths are
+full lengths or COM distances and whether $J_p$ is about the COM or pivot. Unit
+tests against the Lagrangian energy and the Cazzolato/Prime model are mandatory.
+Add linearization tests at both $\alpha=0$ and $\alpha=\pi$ to verify gravity,
+coupling, input polarity, units, and eigenvalue signs. No parameter should be
+copied from a Quanser model into this mechanism.
+
+This displayed mass matrix is a **reduced model**, not a general rigid-body
+formula. It assumes the pendulum and attached weights can be represented by the
+stated scalar transverse pivot inertia and that inertia about the pendulum's
+own longitudinal axis is negligible or symmetry makes its contribution
+irrelevant. Arbitrary finite, off-axis weights require a full inertia-tensor
+derivation; merely changing scalar $J_p$ is then insufficient because their
+orientation also changes base-axis inertia and coupling.
+
+### 7.3 Friction and hard limits
+
+Begin with viscous friction. Add smooth Coulomb/Stribeck friction only after
+hardware data supports it:
+
+$$
+\tau_f=b\omega+\left(\tau_c+
+(\tau_s-\tau_c)e^{-(|\omega|/\omega_s)^2}\right)
+\tanh(\omega/\omega_\epsilon).
+$$
+
+Model physical cable limits or hard stops as terminal events by default, not as
+elastic impacts. An optional compliant-stop model can be introduced after the
+safe travel is measured.
+
+## 8. Added pendulum mass model
+
+### 8.1 Initial point-mass scope
+
+Let the bare pendulum have mass $m_0$, COM distance $l_0$, and inertia about its
+own COM $J_{0,c}$. Let an added mass $m_a$ have its center at distance $r_a$
+from the pivot and inertia about its own COM $J_{a,c}$. Then
+
+$$
+m_p=m_0+m_a,
+$$
+
+$$
+l_p=\frac{m_0l_0+m_ar_a}{m_p},
+$$
+
+and the total pivot inertia is
+
+$$
+J_p=J_{0,c}+m_0l_0^2+J_{a,c}+m_ar_a^2.
+$$
+
+For multiple weights, replace the added-mass terms with sums. The first
+simulator release explicitly treats each compact added weight as a point mass,
+so $J_{a,c}=0$. This is acceptable only when the weight dimensions and off-axis
+placement are small enough relative to $r_a$ for the resulting error budget.
+Every experiment records the weight ID, measured mass, dimensions, orientation,
+and mounting distance. Controller gains may be indexed by mass configuration,
+but robustness must also be tested across uncertainty in all three derived
+values.
+
+### 8.2 Full rigid-weight extension
+
+A cylindrical, rectangular, or deliberately off-axis weight must not be made
+"exact" merely by substituting its scalar inertia into the reduced equations.
+Represent it with a body-frame inertia tensor $\mathbf I_{a,c}$, rotate that
+tensor into the mechanism frame, translate it with the parallel-axis theorem,
+and rederive the kinetic energy and complete $\mathbf M$, $\mathbf h$, and
+$\mathbf g$. Promote this extension when a dimension-based error estimate or
+measured trajectory residual shows the point-mass approximation is inadequate.
+
+## 9. Sensor and I/O emulation
+
+### 9.1 Base quadrature encoder
+
+The maintained STM32 firmware assumes 1040 quadrature counts per arm
+revolution. The simulated raw count is
+
+$$
+n_\theta=\operatorname{round}\left(
+s_\theta\frac{N_{cpr}}{2\pi}(\theta-\theta_0)\right),
+$$
+
+where $s_\theta\in\{-1,+1\}$ is the measured direction. Optional effects are
+missed edges, illegal transitions, wraparound, counter reset, latency, and
+timestamp jitter. Velocity is estimated from counts; it is not treated as a
+direct measurement.
+
+### 9.2 Pendulum potentiometer and ADC
+
+The potentiometer is an affine sensor over its measured electrical travel, not
+a periodic sensor. Let $\alpha_e$ be the continuous mechanical angle on the
+calibrated electrical branch, with usable endpoints $\alpha_{min}$ and
+$\alpha_{max}$. Before quantization:
+
+$$
+z_\alpha=\operatorname{clip}\left(
+s_\alpha\frac{\alpha_e-\alpha_{min}}
+{\alpha_{max}-\alpha_{min}}+b_\alpha,\ 0,\ 1\right),
+\qquad V_w=V_{exc}z_\alpha+v_n,
+$$
+
+followed by optional analog RC dynamics,
+
+$$
+\tau_{RC}\dot V_f+V_f=V_w,
+$$
+
+and ADC conversion,
+
+$$
+n_\alpha=\operatorname{clip}\left(
+\operatorname{round}\left((2^{12}-1)\frac{V_f}{V_{ref}}\right),
+0,4095\right).
+$$
+
+Angle wrapping occurs only after calibration for controller error calculations.
+The sensor model must represent the measured dead band or invalid region near
+the ends of electrical travel rather than joining those ends with an artificial
+voltage seam.
+
+The proposed BeagleBone connection uses the 1.8 V ADC reference rail for both
+$V_{exc}$ and $V_{ref}$. If that rail can safely source the potentiometer, the
+measurement is nominally ratiometric, so reducing excitation from 3.3 V does
+not reduce ideal count-per-angle resolution. This must be verified; reference
+source impedance, correlated reference noise, and load-induced disturbance may
+break the ideal assumption. The model should support gain error, wiper noise,
+nonlinearity, travel dead zones, disconnect-to-rail faults, and ADC sample
+delay.
+
+The STM32 code averages 15 immediately consecutive conversions. This reduces
+uncorrelated conversion noise but is not a well-defined low-pass filter over
+control intervals. The new implementation should use a documented analog RC
+network plus a timestamp-aware digital estimator, with coefficients derived
+from sample rate and desired bandwidth.
+
+### 9.3 Timing and I/O behavior
+
+Simulation observations must be generated only at configured sample instants.
+The controller must not see the continuous true state. Support:
+
+- zero-order-held duty;
+- one or more sample periods of actuation delay;
+- sensor read skew;
+- timestamp jitter;
+- skipped observations; and
+- delayed Python telemetry that does not delay the controller.
+
+## 10. Controller software architecture
+
+### 10.1 Components
+
+```text
+Input pipeline
+  Calibration       RawSample -> calibrated SI angles
+  StateEstimator    calibrated angles -> EstimatedState
+
+Controller
+  ModeManager       disarmed/swing-up/capture/balance/fault transitions
+  ControlLaw        STM32-compatible PD, energy+LQR, or experimental law
+  SafetySupervisor  limits, validity, timeout, deadline, and arm envelope
+  OutputLimiter     duty/rate/current-model limits and bridge mode
+```
+
+The in-process safety supervisor has final software authority and can replace
+any control action with COAST, BRAKE, or STANDBY. The configured fault response
+is state dependent: abrupt BRAKE may be less safe than COAST at high mechanical
+energy. Controller modes and transition reasons are always logged. This
+software authority does not protect against a frozen process; independent
+motor-disable hardware is specified in [Safety requirements](#20-safety-requirements).
+
+### 10.2 Python phase
+
+The first implementation may place all components in Python. In simulation,
+time is supplied by the deterministic runner. On initial hardware, Python may
+be used only for low-energy characterization and interface tests, not relied on
+for the final balance safety loop.
+
+### 10.3 Native phase
+
+Migrate the controller core to dependency-light C++ when algorithms stabilize:
+
+- compile it as a Python extension (preferably pybind11) for simulation and
+  regression tests;
+- link the same source directly into a BeagleBone real-time daemon;
+- use `librobotcontrol` only in the hardware adapter;
+- use a fixed 5 ms absolute-time loop and evaluate `SCHED_FIFO`, `mlockall()`,
+  CPU affinity, and an RT/preemptive kernel against a measured latency budget;
+- allocate all memory before arming; and
+- put logging/plotting and network access in a non-real-time process.
+
+Do not assume that scheduling policy alone provides real-time behavior. Freeze
+the OS/kernel baseline; audit blocking calls, page faults, priority inversion,
+and library access; assign required capabilities without running unrelated code
+as root; measure end-to-end worst-case execution time and release-to-actuation
+latency under CPU, I/O, and network load; and define a missed-deadline response.
+CPU isolation or PREEMPT_RT becomes a requirement only if the measured budget
+cannot be met reliably with the selected standard image.
+
+The official Robot Control Library exposes ADC, motor, eQEP encoder, PRU
+encoder, timing, filters, and process-control functions. Prefer eQEP encoder
+channel 1 for this application; channel 4 uses PRU decoding and is unnecessary
+unless the connector assignment changes.
+
+### 10.4 Python supervisor
+
+The Python supervisor handles configuration, experiment scripts, safe arm/disarm
+requests, parameter sweeps, log conversion, plots, and dashboards. It talks to
+the native daemon over a Unix-domain socket. A stale or disconnected supervisor
+must not stop a stable controller, but an expired explicit command lease must
+prevent a new arm operation.
+
+## 11. Simulation/hardware interoperability
+
+### 11.1 Required adapters
+
+| Adapter | Responsibility |
+| --- | --- |
+| `SimBackend` | Integrate the plant, emulate sensors, apply duty and faults |
+| `BeagleBoneBackend` | Read ADC/eQEP/battery and command motor/standby through `librobotcontrol` |
+| `ReplayBackend` | Emit recorded `RawSample` values using original timestamps or deterministic virtual time |
+| `PythonControllerAdapter` | Present a Python controller through the common step contract |
+| `NativeControllerAdapter` | Present the C++ controller to Python through the same contract |
+| `TelemetrySink` | Consume records without blocking the real-time loop |
+
+### 11.2 Supported workflows
+
+```text
+Python controller + SimBackend
+    -> fastest initial algorithm work
+
+C++ controller through Python binding + SimBackend
+    -> software-in-the-loop parity before deployment
+
+Python or C++ controller + ReplayBackend
+    -> deterministic regression against recorded sensor streams
+
+C++ controller daemon + BeagleBoneBackend
+    -> deployed real-time controller
+```
+
+Controller configuration and calibration use the same schema in every mode.
+Backend-only properties such as solver tolerance or ADC channel are separate so
+that control-law behavior does not accidentally depend on the backend.
+
+### 11.3 Parity tests
+
+For a fixed sequence of `EstimatedState` inputs, the Python reference and native
+controller must agree within declared numeric tolerances on action, mode, and
+fault flags. Raw-sample replay additionally verifies calibration and estimator
+parity. A recorded hardware stream should be runnable through old and new
+controller versions to reveal behavioral changes before deployment. This is
+tolerance-based behavioral parity, not a promise of bit-identical floating-point
+results across languages, compilers, or processors.
+
+Replay begins at a controller/estimator reset or from an explicit checkpoint
+containing all filter, estimator, mode-machine, limiter, and watchdog state. A
+replay record must preserve raw acquisition timestamp, control-release
+timestamp, sequence gaps, missed-sample events, reset/arm/disarm transitions,
+requested and actually applied bridge mode/duty, configuration hashes, numeric
+precision, and native build/compiler identity. `dt_s` comes from recorded
+control-release timing or deterministic virtual time selected in the manifest;
+it is never reconstructed ambiguously from plot timestamps.
+
+## 12. Logging, replay, and visualization
+
+### 12.1 Common telemetry record
+
+Each control iteration produces one record containing at least:
+
+- monotonic timestamp, sequence number, and measured period;
+- raw ADC count, raw encoder count, and battery voltage;
+- calibrated/wrapped/unwrapped angles and estimated rates;
+- requested, limited, and applied duty;
+- simulated/estimated armature voltage, current, torque, and power;
+- controller state, transition reason, safety flags, and deadline status;
+- controller contributions (swing-up, pendulum, arm-position, damping);
+- active disturbance/fault event IDs, requested waveform values, actual applied
+  base/pendulum generalized torques, point force and application point, impulse,
+  event-relative time, and random seed;
+- disturbance-response metrics and pass/fail events as derived records; and
+- plant truth fields when in simulation, clearly prefixed `truth_`.
+
+### 12.2 Storage
+
+Use a bounded single-producer/single-consumer ring buffer at the real-time
+boundary. Its record layout, capacity, maximum drain outage, sequence counter,
+and publication memory ordering must be specified and tested so consumers
+cannot observe torn records. A lower-priority process drains it.
+
+The canonical artifact is one versioned experiment bundle containing:
+
+- `records.parquet`, the typed record stream;
+- `manifest.json`, containing schema version, configuration and calibration
+  hashes, Git commit, controller/estimator identity, platform, build, random
+  seed, timebase, and hashes of bundle members; and
+- optional checkpoints needed to replay stateful processing.
+
+CSV and NPZ are generated exports, never competing sources of truth. Mode
+transitions, faults, reset/arm events, and log-loss intervals are protected
+event records rather than ordinary telemetry that may disappear silently.
+
+Never write files from the real-time control thread. Ring-buffer overflow is
+reported with start/end sequence numbers and a loss counter, not allowed to
+block motor control.
+
+### 12.3 Standard plots and animation
+
+Every simulation/hardware run should be renderable by the same command into:
+
+1. arm and pendulum angles with mode transitions;
+2. angular rates;
+3. raw and filtered ADC/count signals;
+4. requested and applied duty/voltage;
+5. estimated or simulated current and torque;
+6. pendulum energy and target energy;
+7. loop period, jitter, and missed deadlines;
+8. safety flags; and
+9. a top/side-view animation for simulation, optionally synchronized to
+   hardware video by timestamps.
+
+Plotting consumes log files rather than live controller objects. A live
+dashboard is an optional view over the same telemetry schema.
+
+## 13. BeagleBone Blue hardware configuration
+
+### 13.1 Proposed channel allocation
+
+| Function | Blue resource | Library interface | Notes |
+| --- | --- | --- | --- |
+| Motor drive | Motor 1 (`M1`) | `rc_motor_init`, `rc_motor_set`, standby/brake/free-spin APIs | Signed normalized command; verify polarity at low duty |
+| Base motor encoder | Encoder 1 (`E1`/eQEP0) | `rc_encoder_init`, `rc_encoder_read(1)` | Hardware quadrature decoder; verify 3.3 V encoder operation |
+| Pendulum potentiometer | `AIN0` | `rc_adc_init`, `rc_adc_read_raw(0)` | Absolute maximum 1.8 V |
+| Motor supply measurement | onboard battery ADC | `rc_adc_batt()` | Used for logs and undervoltage policy |
+| Emergency operator input | dedicated external cutoff plus optional MODE/PAUSE button | button API only for software request | Software button is not a substitute for power cutoff |
+
+The exact library signatures must be checked against the installed
+`librobotcontrol` version on the selected BeagleBoard image. Record `rc_version`
+with every hardware dataset.
+
+### 13.2 Blue connector pinouts
+
+The ADC connector is a 6-pin JST-SH, 1.0 mm pitch:
+
+| ADC pin | Signal | Use |
+| ---: | --- | --- |
+| 1 | GND | potentiometer low/reference |
+| 2 | VDD_ADC, 1.8 V | potentiometer excitation, after verifying current capability |
+| 3 | AIN0 | potentiometer wiper |
+| 4 | AIN1 | unused |
+| 5 | AIN2 | unused |
+| 6 | AIN3 | unused |
+
+Encoder `E1` is a 4-pin JST-SH, 1.0 mm pitch. The schematic lists its signals
+in connector order as:
+
+| E1 pin | Signal | Use |
+| ---: | --- | --- |
+| 1 | GND | encoder ground |
+| 2 | 3.3 V | encoder power only if verified compatible |
+| 3 | eQEP0 A | motor encoder A |
+| 4 | eQEP0 B | motor encoder B |
+
+Motor `M1` is a 2-pin JST-ZH, 1.5 mm pitch and carries the two H-bridge motor
+outputs. Polarity is defined during low-duty characterization because reversing
+both motor leads or swapping A/B changes the sign convention.
+
+Before fabrication, verify pin 1 orientation against the actual board
+silkscreen and continuity-test the cable. Commercial pre-crimped cable colors
+are not a reliable pin designation.
+
+### 13.3 Mapping to the mechanism connectors
+
+The mechanism has separate physical interfaces:
+
+| Mechanism interface | Signal | BeagleBone destination |
+| --- | --- | --- |
+| 3-pin pendulum sensor | potentiometer low | ADC pin 1, GND |
+| 3-pin pendulum sensor | potentiometer excitation | ADC pin 2, 1.8 V |
+| 3-pin pendulum sensor | wiper | ADC pin 3, AIN0 through proposed RC/protection |
+| 6-pin motor assembly | motor lead 1 | M1 output 1 |
+| 6-pin motor assembly | motor lead 2 | M1 output 2 |
+| 6-pin motor assembly | encoder ground | E1 pin 1 |
+| 6-pin motor assembly | encoder supply | E1 pin 2 only if operation at 3.3 V is verified |
+| 6-pin motor assembly | encoder A | E1 pin 3 |
+| 6-pin motor assembly | encoder B | E1 pin 4 |
+
+The repository suggests the likely six-pin motor-family order below, but it is
+not confirmed and may be mirrored by viewing direction:
+
+1. motor negative;
+2. encoder +5 V;
+3. encoder A;
+4. encoder B;
+5. encoder ground;
+6. motor positive.
+
+Do not build an adapter from that ordering alone. Identify the motor winding by
+resistance, identify ground/supply from the encoder PCB or documentation, and
+observe A/B from a current-limited encoder supply while manually turning the
+shaft.
+
+## 14. Cable and adapter design
+
+### 14.1 Preferred construction
+
+Build a small, labeled passive adapter PCB rather than a breadboard harness:
+
+```text
+Original 6-pin motor/encoder connector
+        +-------------------> JST-ZH 2-pin -> Blue M1
+        |
+        +-- encoder conditioning -> JST-SH 4-pin -> Blue E1
+
+Original 3-pin potentiometer connector
+        +-- RC/protection/test points -> JST-SH 6-pin -> Blue ADC
+```
+
+The PCB should provide:
+
+- keyed connectors or explicit pin-1 marks on both sides;
+- separate motor and sensor routing with ground reference;
+- test points for 1.8 V, 3.3 V, GND, AIN0, encoder A/B, and motor leads;
+- footprints for an ADC series resistor and shunt capacitor, populated only
+  after bandwidth selection;
+- optional ADC clamp/series protection that cannot raise leakage materially;
+- optional encoder pull-ups or a 5 V-to-3.3 V buffer;
+- strain relief and a mounting hole; and
+- a printed signal table and revision number.
+
+### 14.2 Encoder voltage compatibility
+
+The original mapping powered the encoder at 5 V. BeagleBone inputs are 3.3 V
+logic and must not receive 5 V. First test whether the encoder operates from
+3.3 V. If it requires 5 V:
+
+- determine whether its A/B outputs are open collector; if so, pull them up to
+  3.3 V; or
+- use a unidirectional 5 V-tolerant logic buffer/level shifter powered at
+  3.3 V.
+
+Do not use an automatic bidirectional I2C level shifter for high-speed encoder
+signals without validating edge quality.
+
+### 14.3 Potentiometer interface
+
+Powering the 5 kohm potentiometer from 1.8 V draws about 0.36 mA. Confirm that
+the Blue VDD_ADC pin is intended to supply this load. If not, use a quiet 1.8 V
+buffer/reference with common analog ground. Never allow AIN0 above 1.8 V.
+
+Select the RC cutoff after collecting raw stationary and moving data. It should
+attenuate PWM/motor interference without adding unacceptable phase lag near the
+balance bandwidth. Record actual component values in the hardware profile and
+simulate the same time constant.
+
+## 15. Existing STM32 control implementation
+
+This section describes the archived rotary STM32 HAL reference under `source/`,
+not an idealized controller or a maintained production target.
+
+### 15.1 Scheduling and I/O
+
+- TIM1 invokes the control callback every 5 ms (200 Hz).
+- TIM3 produces 10 kHz PWM with a 0 to 7199 compare range.
+- TIM4 decodes the motor quadrature encoder.
+- Each control interval reads the encoder and averages 15 back-to-back ADC
+  conversions for the pendulum angle.
+- The position loop runs every fifth control interval, nominally 40 Hz.
+
+### 15.2 Pendulum balance PD
+
+Let $a_k$ be the raw averaged pendulum ADC count and $a_0=3100$. The code uses
+
+$$
+e_{\alpha,k}=a_k-a_0,
+$$
+
+$$
+\Delta e_{\alpha,k}=e_{\alpha,k}-e_{\alpha,k-1},
+$$
+
+$$
+u_{bal,k}=-K_{p,\alpha}e_{\alpha,k}
+          -K_{d,\alpha}\Delta e_{\alpha,k}.
+$$
+
+Default maintained gains are
+
+$$
+K_{p,\alpha}=50,\qquad K_{d,\alpha}=244.
+$$
+
+The derivative term is a sample difference, not radians/second. Consequently,
+the numeric gain embeds the 5 ms sample time and ADC scale.
+
+### 15.3 Arm position PD
+
+Let $n_k$ be encoder count and $n_0$ the desired arm count. At the slower
+position update, the code forms
+
+$$
+e_{\theta,k}=n_k-n_0,
+$$
+
+$$
+\bar e_{\theta,k}=0.8\bar e_{\theta,k-1}+0.2e_{\theta,k},
+$$
+
+$$
+\Delta\bar e_{\theta,k}=\bar e_{\theta,k}-
+\bar e_{\theta,k-1},
+$$
+
+$$
+u_{pos,k}=K_{p,\theta}\bar e_{\theta,k}
+          +K_{d,\theta}\Delta\bar e_{\theta,k},
+$$
+
+with default values
+
+$$
+K_{p,\theta}=25,\qquad K_{d,\theta}=600.
+$$
+
+The combined balance command is
+
+$$
+u_k=u_{bal,k}-u_{pos,k}.
+$$
+
+Again, these gains operate on counts and sample differences, not SI state
+variables.
+
+### 15.4 Heuristic automatic swing-up
+
+The maintained controller does not implement energy-based swing-up. It performs
+a one-shot base-position maneuver:
+
+- encoder startup reference is initialized near 10000 counts;
+- target changes from 10000 to 10341 counts (about 118 degrees under the
+  assumed 1040 counts/revolution);
+- a position-form PD uses $K_P=90$, $K_D=180$, and zero integral gain;
+- entry into an ADC window around upright is counted;
+- initial capture gains change to $(30,150,15,500)$; and
+- later balance gains return to $(50,244,25,600)$.
+
+Capture and failure decisions use raw ADC windows and loop counters. This is a
+hardware-specific scripted maneuver and should be retained only as a regression
+controller, not treated as a model-derived swing-up design.
+
+### 15.5 Limits and safety in the STM32 code
+
+- nominal PWM clamp: 6900/7200, approximately 95.8 percent duty;
+- balance cutoff: pendulum ADC more than 800 counts from center;
+- high encoder-rate cutoff: more than 15 counts in 5 ms;
+- original supply cutoff: value below 1110 in the code's centivolt-like scale,
+  nominally 11.10 V; and
+- motor output is now compile-time disabled by default for bring-up.
+
+There is a confirmed saturation-order defect in both manual balance and the
+automatic capture/balance branch: `Xianfu_Pwm()` is called before `Moto` is
+assigned from the newly calculated balance and position terms. It therefore
+clamps the previous iteration's command, after which the newly combined command
+can be sent unclamped. A compatibility controller may reproduce this only behind
+an explicit regression option. Production logic must combine all terms, apply
+current-iteration saturation/slew/safety limits, and only then actuate.
+
+Other legacy timing semantics that must not be copied into production are:
+
+- `Turn_Off()` checks the prior iteration's voltage because voltage is refreshed
+  later in the callback;
+- the encoder-rate fault is checked after motor output, so one additional
+  command is applied before stopping;
+- timer/counter rollover is not handled by a wrap-safe encoder delta; and
+- `success_count` is not reset on every departure from the capture window, so
+  successful entries need not be consecutive.
+
+The new pipeline acquires the current sample, computes wrap-safe deltas, checks
+sensor validity and safety, requires a continuous capture dwell time, computes
+control, applies final limits, and actuates in that order.
+
+### 15.6 Archive variants
+
+The archive contains register, standard-library, HAL, and a directory labeled
+as an LQR rotary controller. Inspection of the labeled rotary LQR control file
+still shows the same count-domain pendulum PD and arm-position PD form rather
+than an explicit state-space $u=-Kx$ implementation. Therefore the new LQR must
+be derived from the identified model; it must not claim inheritance from that
+directory name.
+
+## 16. Translation from STM32 to BeagleBone Blue
+
+### 16.1 Scale comparison
+
+| Property | STM32/original assumption | BeagleBone Blue design | Required adaptation |
+| --- | --- | --- | --- |
+| Motor bus | approximately 12 V | 6 to 8.4 V, 2S rail | Model measured bus every run; retune swing-up and balance |
+| Motor driver | TB6612FNG channel B | TB6612FNG M1 | Same driver family, different supply/PCB/connectors |
+| Motor command | integer compare, max 7200 | normalized signed duty | Standardize on $d\in[-1,1]$ |
+| Pendulum ADC | 12-bit, 3.3 V | 12-bit, 1.8 V | Excite pot from ADC reference; recalibrate offset/gain |
+| ADC processing | average 15 immediate samples | IIO ADC read plus explicit filter/estimator | Specify filter cutoff and latency |
+| Base encoder | TIM4 x4 | E1 eQEP0 hardware decode | Verify count scale, sign, rollover, reset behavior |
+| Main loop | 200 Hz ISR | 200 Hz native real-time thread initially | Measure jitter; retain timestamps |
+| Position loop | 40 Hz | selectable, initially reproduce 40 Hz | Express gains in SI and account for rate |
+| PWM | 10 kHz | library/configuration dependent | Record and verify actual PWM frequency |
+| Undervoltage | approximately 11.1 V threshold | 2S threshold based on battery/load | Establish safe loaded cutoff experimentally |
+
+### 16.2 Count-to-SI conversion
+
+With the firmware assumptions,
+
+$$
+\theta = s_\theta\frac{2\pi}{1040}(n_\theta-n_{\theta,0}),
+$$
+
+and if the potentiometer spans one revolution over 4096 counts,
+
+$$
+\alpha = \operatorname{wrap}_{2\pi}\left[
+s_\alpha\frac{2\pi}{4096}(n_\alpha-n_{\alpha,down})
+\right].
+$$
+
+Both slopes and offsets must be calibrated. The README's nominal down/upright
+counts and the code's `ZHONGZHI=3100` are not perfectly identical, reinforcing
+the need for measured calibration rather than constants copied from firmware.
+
+### 16.3 Converting sample-difference gains
+
+For a physical derivative $K_d\dot e$, the legacy difference satisfies
+
+$$
+e_k-e_{k-1}\approx T_s\dot e.
+$$
+
+The old numeric derivative gain therefore combines sensor counts per radian and
+$T_s$. It cannot be copied into an SI controller. First reproduce the old
+behavior in a compatibility controller, then derive SI gains from the linear
+model and tune them in simulation. State every derivative gain in units and
+state the sample rate at which it applies.
+
+### 16.4 Reduced voltage and authority
+
+Ignoring driver loss, the original 95.8 percent command at 12 V corresponds to
+about 11.5 V average. The Blue can provide at most about 8.0 V average at an
+8.4 V fully charged bus under the same duty, and less as the battery discharges.
+Back-EMF further reduces current and torque at speed. Therefore swing-up timing,
+capture region, and all gains require revalidation. Scaling duty by a voltage
+ratio alone is insufficient because duty saturates and the coupled dynamics are
+nonlinear.
+
+## 17. Control algorithms to implement and compare
+
+Implement controllers in this order:
+
+1. **Open-loop characterization controller.** Bounded steps/chirps with no
+   automatic swing-up, strict arm/current/time limits.
+2. **STM32 compatibility controller.** Reproduce count-domain PD and heuristic
+   swing-up in simulation for baseline comparison.
+3. **SI-unit upright stabilizer.** Linearize the nonlinear electromechanical
+   model around $\alpha=\pi$ and design LQR or pole-placement feedback over
+   $[\theta,\tilde\alpha,\dot\theta,\dot\alpha]$, optionally including $i$.
+4. **Energy-based swing-up.** Drive pendulum energy toward upright energy while
+   centering the arm and respecting voltage/travel constraints.
+5. **Hysteretic capture manager.** Enter balance only inside angle/rate/arm
+   limits and leave it using a wider boundary to prevent mode chatter.
+6. **State estimator.** Begin with filtered finite-difference velocities; add a
+   nonlinear observer/EKF only after sensor/model residuals justify it.
+7. **Optional robust/MPC experiments.** Only after the classical controller is
+   understood, repeatable, and safe.
+
+### 17.1 LQR upright stabilizer
+
+#### 17.1.1 Scope and equilibrium
+
+LQR is the primary proposed controller for stabilization near upright. It is a
+local controller, not a global swing-up law. Its design model must be generated
+from the same characterized nonlinear plant used by the simulator.
+
+For arm reference $\theta_r$, the nominal equilibrium is
+
+$$
+\theta=\theta_r,\qquad \alpha=\pi,\qquad
+\dot\theta=\dot\alpha=0,\qquad i=0,\qquad V_a=0.
+$$
+
+Define shortest-path upright and arm errors as
+
+$$
+\tilde\theta=\operatorname{wrap}_{2\pi}(\theta-\theta_r),
+\qquad
+\tilde\alpha=\operatorname{wrap}_{2\pi}(\alpha-\pi).
+$$
+
+If the physical arm has a restricted travel interval rather than unrestricted
+rotation, $\tilde\theta$ is the signed error within that interval and must not
+wrap across a hard stop.
+
+The initial four-state controller uses
+
+$$
+\mathbf x_4=
+\begin{bmatrix}
+\tilde\theta & \tilde\alpha & \dot\theta & \dot\alpha
+\end{bmatrix}^{T}
+$$
+
+and the quasi-static motor model. The optional five-state design uses
+
+$$
+\mathbf x_5=
+\begin{bmatrix}
+\tilde\theta & \tilde\alpha & \dot\theta & \dot\alpha & i
+\end{bmatrix}^{T}
+$$
+
+with motor inductance. Because the hardware has no onboard current measurement,
+the five-state version requires an observable current estimate and demonstrated
+benefit over the four-state design. It is not the default merely because the
+simulator knows true current.
+
+#### 17.1.2 Linearization
+
+Write the selected nonlinear plant as
+
+$$
+\dot{\mathbf x}=\mathbf f(\mathbf x,V_a).
+$$
+
+Linearize at the upright equilibrium:
+
+$$
+\delta\dot{\mathbf x}=\mathbf A_c\delta\mathbf x+
+\mathbf B_c\delta V_a,
+$$
+
+$$
+\mathbf A_c=\left.\frac{\partial\mathbf f}{\partial\mathbf x}
+\right|_{\mathbf x^*,V_a^*},
+\qquad
+\mathbf B_c=\left.\frac{\partial\mathbf f}{\partial V_a}
+\right|_{\mathbf x^*,V_a^*}.
+$$
+
+Generate these Jacobians analytically, with automatic differentiation, or with
+carefully scaled central finite differences. Whichever method is used, compare
+it against a second independent method and commit the equilibrium residual,
+perturbation sizes, state ordering, units, and resulting matrices with the
+plant profile. Required checks are:
+
+$$
+\|\mathbf f(\mathbf x^*,V_a^*)\|\le\epsilon_{eq},
+$$
+
+agreement between nonlinear small-perturbation trajectories and the linear
+model, and the expected open-loop unstable upright mode. A sign error that makes
+the simulated upright open-loop stable invalidates the design.
+
+#### 17.1.3 Discrete design model
+
+Design the deployed controller at its actual interval, initially
+$T_s=0.005$ s. Use an exact zero-order-hold discretization:
+
+$$
+\mathbf A_d=e^{\mathbf A_cT_s},
+\qquad
+\mathbf B_d=\int_0^{T_s}e^{\mathbf A_c\tau}\mathbf B_c\,d\tau.
+$$
+
+`scipy.signal.cont2discrete` or the equivalent augmented-matrix exponential may
+calculate these matrices. Do not obtain discrete gains by copying continuous
+gains or by inserting sample differences into a continuous formula.
+
+Verify controllability before solving LQR:
+
+$$
+\operatorname{rank}
+\begin{bmatrix}
+\mathbf B_d & \mathbf A_d\mathbf B_d & \cdots &
+\mathbf A_d^{n-1}\mathbf B_d
+\end{bmatrix}=n.
+$$
+
+For the estimator, define the actual measured output matrix for arm and
+pendulum angles and verify observability or detectability. The simulator's true
+velocities or current must never be included as hardware measurements.
+
+#### 17.1.4 Cost function and gain calculation
+
+The infinite-horizon discrete LQR minimizes
+
+$$
+J=\sum_{k=0}^{\infty}
+\left(\mathbf x_k^T\mathbf Q\mathbf x_k+
+R V_{a,k}^{2}\right),
+$$
+
+subject to
+
+$$
+\mathbf x_{k+1}=\mathbf A_d\mathbf x_k+mathbf B_dV_{a,k}.
+$$
+
+$\mathbf Q\succeq0$ penalizes physical state errors and the scalar $R>0$
+penalizes voltage. Begin with transparent, unit-normalized weights using
+Bryson's rule:
+
+$$
+Q_{jj}=\frac{w_j}{x_{j,allowed}^2},
+\qquad
+R=\frac{w_u}{V_{allowed}^2}.
+$$
+
+Here the allowed values are documented engineering scales, not arbitrary tuning
+numbers: arm excursion, upright error, angular rates, optional current, and
+available motor voltage. Dimensionless multipliers $w_j$ and $w_u$ express the
+relative design preference. Every gain set records $Q$, $R$, units, plant hash,
+$T_s$, state order, and software version.
+
+Solve the discrete algebraic Riccati equation
+
+$$
+\mathbf P=\mathbf A_d^T\mathbf P\mathbf A_d-
+\mathbf A_d^T\mathbf P\mathbf B_d
+\left(R+\mathbf B_d^T\mathbf P\mathbf B_d\right)^{-1}
+\mathbf B_d^T\mathbf P\mathbf A_d+\mathbf Q
+$$
+
+and calculate
+
+$$
+\mathbf K=\left(R+\mathbf B_d^T\mathbf P\mathbf B_d\right)^{-1}
+\mathbf B_d^T\mathbf P\mathbf A_d.
+$$
+
+The unconstrained local law is
+
+$$
+V_{req,k}=-\mathbf K\hat{\mathbf x}_k.
+$$
+
+Use `python-control.dlqr` for the reference calculation and compare its result
+against an independent DARE solution. Verify that every eigenvalue of
+$\mathbf A_d-\mathbf B_d\mathbf K$ lies strictly inside the unit circle with a
+declared robustness margin.
+
+#### 17.1.5 Voltage request, duty, and saturation
+
+LQR should be designed in volts because motor torque depends on voltage and
+back-EMF. The output limiter converts requested voltage to duty using the
+current measured bus voltage and the characterized driver model:
+
+$$
+d_{ff}=\operatorname{clip}\left(\frac{V_{req}}{V_{bus}},-d_{max},d_{max}\right),
+$$
+
+with driver-drop compensation added only after identification. The portable
+`Action` still carries signed duty, while telemetry records $V_{req}$, measured
+$V_{bus}$, unconstrained duty, limited duty, and the reason for every limit.
+If bus-voltage measurement is invalid, arming or continued balance is governed
+by the safety policy rather than a nominal-voltage substitution.
+
+Classical LQR does not enforce voltage, current, arm-travel, or velocity
+constraints. The output limiter therefore applies, in order:
+
+1. state and sensor validity checks;
+2. state-dependent safety envelope;
+3. requested-voltage limit;
+4. modeled current/torque and measured hardware-current limit when available;
+5. duty limit and slew limit; and
+6. final bridge-mode selection.
+
+Saturation changes the closed-loop system and may invalidate the local LQR
+prediction. Estimate the practical region of attraction with nonlinear
+simulation, parameter sweeps, delay/noise injection, and explicit saturation.
+Do not describe an initial condition as recoverable merely because the
+unsaturated linear model converges.
+
+#### 17.1.6 Arm reference and optional integral action
+
+The arm-angle term in $\mathbf x$ normally centers the arm without an integrator.
+Constant friction, wiring torque, or model bias may leave a steady offset. Add
+integral action only after measuring such an offset. An augmented state is
+
+$$
+\xi_{k+1}=\xi_k+T_s\tilde\theta_k,
+\qquad
+\mathbf x_{aug}=\begin{bmatrix}\mathbf x^T&\xi\end{bmatrix}^T.
+$$
+
+Recheck controllability, redesign LQR on the augmented system, clamp/freeze the
+integrator during saturation and non-BALANCE modes, and reset or initialize it
+for a bumpless capture. Do not append an integral term to an existing LQR gain
+without redesign and anti-windup behavior.
+
+#### 17.1.7 State estimation
+
+The first estimator uses calibrated angles and timestamp-aware, filtered
+finite-difference rates. Its bandwidth and delay are represented in simulation.
+The controller consumes the estimate, never true simulation state.
+
+If this is insufficient, design a discrete observer or Kalman filter from the
+same $(\mathbf A_d,\mathbf C_d)$ model. Establish observability/detectability,
+derive process and measurement covariances from residuals and stationary sensor
+data, and handle angular innovations with shortest-path errors. Validate
+estimator convergence and delay separately from controller stability. A
+five-state observer may estimate current, but without current sensing its error
+must be checked against external characterization measurements.
+
+#### 17.1.8 Capture, exit, and bumpless transfer
+
+LQR is enabled only after all entry conditions remain true for a configured
+dwell interval:
+
+$$
+|\tilde\alpha|<\alpha_{enter},\quad
+|\dot\alpha|<\omega_{\alpha,enter},\quad
+|\tilde\theta|<\theta_{enter},\quad
+|\dot\theta|<\omega_{\theta,enter},
+$$
+
+with valid sensors, bus voltage, timing, watchdog, and predicted/measured current.
+Exit thresholds are wider than entry thresholds to provide hysteresis. Exceeding
+a hard safety threshold faults immediately; exceeding a softer capture boundary
+returns to the explicitly defined swing-up or coast behavior.
+
+At handover, initialize estimator and integral state consistently. Compare the
+swing-up command and first LQR request. Use an immediate switch only when the
+command discontinuity is within its validated limit; otherwise use a short,
+bounded bumpless blend that has itself passed nonlinear stability testing.
+
+#### 17.1.9 Added weights and gain sets
+
+Each characterized added-mass configuration changes $m_p$, $l_p$, $J_p$, the
+linearized matrices, and therefore $\mathbf K$. The initial implementation
+generates and validates a separate immutable gain set for every approved mass
+profile. A common robust gain is preferable only if nonlinear uncertainty
+sweeps demonstrate the required margins across all profiles. Do not interpolate
+gain matrices until stability of the scheduled closed loop has been analyzed,
+including the behavior if the configured weight does not match the hardware.
+
+#### 17.1.10 LQR verification artifacts and acceptance
+
+Every generated gain set must produce a machine-readable design report with:
+
+- plant, calibration, and added-mass profile hashes;
+- state order, units, equilibrium, $T_s$, and input definition;
+- $\mathbf A_c$, $\mathbf B_c$, $\mathbf A_d$, and $\mathbf B_d$;
+- controllability and observability/detectability results;
+- $\mathbf Q$, $R$, $\mathbf P$, and $\mathbf K$;
+- open- and closed-loop eigenvalues;
+- linearization and independent-solver comparison residuals;
+- predicted local response and nonlinear saturated response;
+- estimator configuration and delay;
+- capture/exit thresholds and tested region of attraction; and
+- peak voltage, duty, current, arm travel, rates, settling time, and RMS upright
+  error across nominal and uncertainty scenarios.
+
+The gain is deployable only if the report meets the versioned numeric acceptance
+profile, replay parity passes for Python and C++, and the bounded hardware tests
+in [Verification plan](#19-verification-plan) pass. Simulation success alone
+does not authorize increased motor authority.
+
+### 17.2 Energy-based swing-up
+
+For energy swing-up, compute mechanical pendulum energy consistently with the
+chosen model. A simplified diagnostic is
+
+$$
+E_p=\frac{1}{2}J_p\dot\alpha^2+m_pgl_p(1-\cos\alpha),
+$$
+
+whose upright target is $E^*=2m_pgl_p$. The actual swing-up law must account for
+arm centering and input constraints; its sign must be verified from the defined
+coordinates rather than copied from another project.
+
+## 18. Configuration and proposed repository layout
+
+```text
+controller/
+  python/                 reference controller and estimator implementation
+  native/                 dependency-light C++ controller/estimator core
+  design/lqr.py           linearize, discretize, solve, and report LQR gains
+  design/validate_lqr.py  independent solver and nonlinear acceptance checks
+  include/                common fixed-layout contracts
+  tests/                  parity, replay, state-machine, safety tests
+
+simulator/
+  plant.py                coupled electromechanical state derivative
+  mechanics.py            Furuta mass matrix and energy
+  motor.py                full and quasi-static motor/driver models
+  sensors.py              ADC/encoder/timing emulation
+  disturbances.py         scheduled forces, torques, impulses, and fault routing
+  backend.py              SimBackend
+  scenarios.py            disturbances and faults
+  runner.py               deterministic multirate scheduler
+  visualization.py        standard plots and animation
+
+hardware/beaglebone_blue/
+  backend.cpp             librobotcontrol adapter
+  daemon.cpp              real-time loop and IPC
+  supervisor.py           experiment/arm/log interface
+  systemd/                eventual service definitions
+
+config/
+  plant/
+    initial_estimate.yaml
+    characterized_unit_001.yaml
+  controller/
+    lqr_unit_001_nominal.yaml
+  design_reports/         generated, immutable LQR design artifacts
+  scenarios/
+    schema.json
+    recoverable_tap.yaml
+    unrecoverable_tap.yaml
+  calibration/
+
+logs/                     ignored generated data
+tools/
+  characterize_motor.py
+  characterize_friction.py
+  calibrate_sensors.py
+  replay.py
+  plot_run.py
+```
+
+Configuration files include a schema version, units, provenance, uncertainty,
+and validity status. Controller configuration references a plant/calibration
+profile by immutable ID or content hash.
+
+### 18.1 Minimum viable vertical slice
+
+Avoid making high-fidelity features prerequisites for the first useful result.
+The initial executable slice consists of:
+
+1. reduced Furuta mechanics with point-mass added weights;
+2. a measured or estimated quasi-static motor/back-EMF map;
+3. mode-correct DRIVE/BRAKE/COAST behavior with fixed bus voltage;
+4. ADC and encoder quantization at a 5 ms controller interval;
+5. the raw-sample, estimator, controller, backend, and canonical-log contracts;
+6. a Python STM32-compatibility controller and an SI upright controller; and
+7. deterministic base/pendulum torque pulses and generalized impulses with
+   response metrics; and
+8. energy, sign, replay, saturation, disturbance, and fault-state regression
+   tests.
+
+Full inductive current dynamics, battery SOC/thermal models, Stribeck friction,
+EKF, MPC, detailed animation, and a full rigid-weight inertia model are promoted
+only when measurements, residuals, or a stated experiment require them. The
+native safety/I/O daemon is not optional for powered closed-loop balancing.
+
+## 19. Verification plan
+
+### 19.1 Phase A: model and simulator verification
+
+1. Measure all accessible geometry and mass properties, including each added
+   weight configuration.
+2. Implement the common contracts, configuration schema, and deterministic
+   scheduler.
+3. Implement motor-only electrical tests: stall current, free acceleration,
+   back-EMF/no-load speed, voltage reversal, and full-versus-quasi-static
+   comparison.
+4. Implement mechanical dynamics without motor/friction; pass energy and
+   integration-convergence tests.
+5. Add motor coupling and verify power flow: electrical input, copper/driver
+   loss, mechanical work, and stored energy.
+6. Add friction, driver saturation, battery sag, encoder, ADC, RC filtering,
+   quantization, delay, and faults one at a time.
+7. Implement the versioned disturbance engine. Verify torque waveforms and
+   point-force Jacobians, prove impulse response is independent of integrator
+   step, and verify deterministic seeded replay.
+8. Add recoverable, near-boundary, boundary-crossing, and deliberately
+   unrecoverable disturbance scenarios with numeric response criteria.
+9. Compare equations and trajectories against at least one independent
+   published/repository Furuta implementation using matched parameters.
+10. Reproduce the STM32 compatibility controller and document its simulated
+   behavior at 12 V and at the Blue's 6 to 8.4 V.
+11. Design and verify an upright SI controller near equilibrium.
+12. Add energy swing-up and hysteretic capture.
+13. Run parameter sweeps/Monte Carlo tests over mass, COM, inertia, friction,
+    supply voltage, sensor offsets, delay, and noise.
+14. Freeze regression scenarios and expected metrics before hardware motion.
+
+Acceptance metrics include no numerical instability, declared energy residual,
+no limit violation, successful capture percentage across the declared parameter
+envelope, settling time, RMS angle error, peak duty/current, arm travel,
+disturbance recovery time, saturation duration, and deadline budget. Before
+each phase, a versioned acceptance profile must replace
+placeholders with numeric pass/fail limits and their basis. Before powered
+motion it must at least define arm travel, speed, pulse duration, current/fuse,
+driver and winding temperature, battery voltage, ADC-valid range, encoder-rate,
+loop jitter, WCET, missed-deadline count, and fault-response time. A test cannot
+pass merely because its trace "looks reasonable."
+
+### 19.2 Phase B: unpowered hardware and interface verification
+
+1. Photograph and label every connector orientation.
+2. Continuity-test the original 3-pin and 6-pin assemblies; do not trust the
+   proposed vendor order without confirmation.
+3. Verify ADC cable ground, 1.8 V, and wiper range before connecting AIN0.
+4. Verify encoder operation at 3.3 V; otherwise install and test the level
+   shifter before connecting E1.
+5. Install the selected BeagleBoard image and record OS/kernel/library versions.
+6. Run `rc_test_adc` with the motor disconnected and calibrate pendulum down,
+   upright, direction, full safe travel, noise, and repeatability.
+7. Run the encoder test while turning the arm by hand; establish direction,
+   counts/revolution, maximum observed rate, and reset behavior.
+8. Measure control-loop and ADC latency/jitter with motor output disabled.
+9. Validate logging and replay by feeding a hand-moved hardware log back into
+   both Python and native controller implementations.
+10. Verify installed `librobotcontrol` motor-zero semantics and PWM frequency,
+    encoder counter width/rollover, ADC latency, VDD_ADC source capability,
+    encoder output type, daemon privileges, and boot/reset output states.
+11. Install and bench-test the independent watchdog/motor-power disconnect,
+    including loss of heartbeat and a deliberately killed daemon.
+
+### 19.3 Phase C: restrained motor characterization
+
+1. Remove or mechanically secure the pendulum arm and provide an accessible
+   hardware power cutoff.
+2. Use a fused/current-limited 2S source and external current measurement.
+3. Drive all powered tests through the native bounded characterization daemon;
+   Python may schedule experiments but does not directly own the motor output.
+4. Verify M1 direction with very small, time-limited duty pulses.
+5. Measure bus voltage, current, encoder speed, and coast/brake response over a
+   conservative duty set; allow cooling between tests.
+6. Fit $R_m$, $K_e/K_t$, effective inertia, viscous/Coulomb friction, driver
+   loss, gearbox efficiency, and supply resistance with uncertainty bounds.
+7. Repeat sufficient tests in both directions to identify asymmetry and
+   backlash.
+8. Update the characterized plant profile and rerun all simulation regressions.
+
+Do not perform a prolonged physical stall to measure current. Estimate
+resistance with safe low-energy methods and enforce a short pulse/current limit.
+
+### 19.4 Phase D: coupled mechanism characterization
+
+1. Reinstall the pendulum with no added mass.
+2. With the motor disabled, record free pendulum decay to identify pendulum
+   damping and sensor behavior.
+3. Apply very small bounded arm motions far from upright and compare measured
+   coupling against simulation.
+4. Fit uncertain mechanical parameters using complete logged trajectories,
+   withholding separate runs for validation.
+5. Repeat with each intended added mass and verify the mass/COM/inertia formulas.
+6. Reject or revise the model if residuals are structured rather than random.
+
+### 19.5 Phase E: controlled hardware bring-up
+
+1. Deploy only the characterized native backend and safety state machine, with
+   balance disabled.
+2. Validate every fault path: stale sample, missed deadline, ADC rail, encoder
+   jump, arm limit, undervoltage, supervisor loss, SIGTERM, and process crash.
+3. Link the parity-tested C++ estimator/controller into the native daemon and
+   repeat all disabled-output and bounded-output tests. Python remains the
+   supervisor, visualizer, and experiment coordinator.
+4. Test the upright stabilizer while an operator manually holds/releases near
+   upright, using reduced duty and a wide safety area.
+5. Compare measured/logged response with the corresponding simulation and
+   update the model before increasing authority.
+6. Tune stabilization conservatively, one change per logged run.
+7. Test low-energy swing-up motions without capture.
+8. Enable capture only after the angle/rate entry conditions have been measured.
+9. Progress from no added mass to heavier configurations, rerunning simulation
+   envelopes and safety limits for each.
+
+## 20. Safety requirements
+
+- Provide a physical motor-power cutoff reachable without entering the arm's
+  swept volume.
+- Before autonomous or balancing operation, provide an independent hardware
+  watchdog that removes motor power or forces a safe hardware disable unless a
+  valid heartbeat is received. A normally-safe external relay/load switch or a
+  small safety MCU may implement it. It must not depend on the Linux process it
+  supervises, and its timeout, boot state, reset state, wiring failure behavior,
+  and recovery procedure must be bench-tested.
+- Mechanically establish and configure a safe arm envelope before automated
+  movement.
+- Use eye protection and keep personnel clear of the pendulum and added weight.
+- Positively retain added masses; record their safe maximum speed.
+- Command the configured state-dependent safe mode after boot, reset, exception,
+  timeout, invalid sensor, or missed deadline. Verify that the independent
+  watchdog disables motor power after process freeze or exit, since crashed
+  software cannot issue STANDBY itself.
+- Require an explicit arm operation after calibration and self-test.
+- Enforce final duty saturation and slew limits after all controller terms are
+  combined.
+- Treat the Blue's approximately 1 A motor connector and 1.2 A continuous
+  driver rating as hardware constraints, even though the TB6612FNG short peak
+  rating is higher.
+- Never infer safe hardware current from PWM duty alone; back-EMF, stall,
+  battery voltage, and winding resistance determine current.
+- Fuse or independently limit motor current below the safe continuous rating of
+  the actual connector and wiring. Retain external current sensing if practical;
+  simulation-derived current is diagnostic, not protective.
+- Never use successful simulation as the sole basis for enabling full motor
+  authority.
+
+## 21. External references
+
+- [BeagleBone Blue board documentation](https://www.beagleboard.org/boards/beaglebone-blue)
+  describes the integrated motor, encoder, ADC, PRU, and power resources.
+- [BeagleBone Blue FAQ](https://docs.beagleboard.org/boards/beaglebone/blue/faq.html)
+  specifies the 6 to 8.4 V typical motor range and motor/connector current
+  limits.
+- [BeagleBone Blue schematic](https://github.com/beagleboard/beaglebone-blue/blob/master/BeagleBone_Blue_sch.pdf)
+  is the authority for connector signals and board routing.
+- [Robot Control Library](https://docs.beagleboard.org/projects/librobotcontrol/index.html)
+  provides the native Blue ADC, motor, eQEP, PRU, filter, timing, and process
+  APIs.
+- [Python Control Systems Library](https://python-control.readthedocs.io/en/latest/)
+  provides nonlinear/linear system analysis, LQR, estimation, and response
+  tools suitable for the design layer.
+- [Cazzolato and Prime, *On the Dynamics of the Furuta Pendulum*](https://onlinelibrary.wiley.com/doi/10.1155/2011/528341)
+  is the primary independent dynamics and coupled motor reference.
+- [dim-sous/Furuta-Pendulum](https://github.com/dim-sous/Furuta-Pendulum)
+  is an MIT-licensed Python/CasADi reference with nonlinear dynamics, energy
+  checks, quantized sensing, swing-up, stabilization, estimation, and plotting.
+  It explicitly models the motor as a torque source, so its actuator model is
+  insufficient by itself for this project.
+- [Sinchan-Dutta/furuta-pendulum](https://github.com/Sinchan-Dutta/furuta-pendulum)
+  is a useful implementation reference for full and quasi-static DC motor
+  models, back-EMF, current, nonlinear Furuta dynamics, EKF, and constrained
+  control. Its parameters are not this hardware's parameters, and code reuse
+  requires a separate license review.

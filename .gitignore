@@ -1,0 +1,52 @@
+# STM32CubeIDE / Eclipse generated state
+**/Debug/
+**/Release/
+**/.settings/
+**/*.launch
+
+# Keil generated output and per-user state
+**/MDK-ARM/*/*.axf
+**/MDK-ARM/*/*.build_log.htm
+**/MDK-ARM/*/*.crf
+**/MDK-ARM/*/*.d
+**/MDK-ARM/*/*.dep
+**/MDK-ARM/*/*.hex
+**/MDK-ARM/*/*.htm
+**/MDK-ARM/*/*.lnp
+**/MDK-ARM/*/*.map
+**/MDK-ARM/*/*.o
+**/MDK-ARM/*/*.sct
+**/*.uvguix.*
+**/*.uvoptx
+
+# General embedded build products
+*.bin
+*.elf
+*.hex
+*.map
+*.o
+*.su
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Python simulator/controller state
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Generated experiment data and reports
+logs/
+results/
+

@@ -1,5 +1,13 @@
 # pid-invertedpendulum
 
+> [!IMPORTANT]
+> This repository began as an unverified vendor archive. The maintained target
+> is now a BeagleBone Blue simulator and controller that is still in the design
+> phase. No controller has yet been successfully run on the physical pendulum.
+> The STM32 projects under `source/` are preserved vendor references, not the
+> production target. See `docs/SIMULATOR_AND_CONTROLLER_ARCHITECTURE.md` for the
+> proposed implementation and `docs/BRINGUP.md` before any powered test.
+
 This repository contains code to accompany an "Inverted Pendulum" based on an STM32F103C8 controller I bought on AliExpress.
 
 - :heavy_check_mark: The product was described as being provided with source code
@@ -23,9 +31,87 @@ The same pendulum (and other similar PID control robots) is available from vario
 | --- | --- |
 | <img src="images/Top_board.jpg" height="200"> | <img src="images/Bottom_board.jpg" width="200"> |
 
-The components used are:
+
+### Controller MCU marking
+
+The controller pictured above is marked `STM32F103C8T6`. The archived CubeMX
+and Keil projects also target an STM32F103C8-class device. Until debugger
+identification and a hardware inspection are completed, treat only the official
+64 KiB flash and 20 KiB SRAM as available. Do not infer fabrication date,
+authenticity, additional flash, or USB connector routing from the secondary
+package codes alone.
+
+If the legacy STM32 controller is investigated, connect through SWD with an
+ST-Link-compatible probe, record the reported device ID and flash size, and save
+a complete flash backup before erasing it. The BeagleBone Blue design does not
+depend on reusing or reprogramming this controller board.
+
+The rotational pendulum components used are:
  - [WDD35D4-5K Angular Encoder](https://www.ebay.co.uk/itm/263908784245)
  - [MG513P2012V Motor](https://www.aliexpress.com/item/4000996252848.html)
+
+ the connectors are JST-XH (3-pin for the encoder and 6-pin for the motor)
+
+### Hardware Pin Mapping
+
+The signal assignments below are confirmed by the supplied source code,
+`download/pins.txt`, the rotary HAL reference
+`source/2.旋转倒立摆STM32源码 (Rotating)/3.WHEELTEC 旋转倒立摆源码（HAL库版本）/WHEELTEC.ioc`,
+and the controller board silkscreen. The physical JST cavity order is not
+documented by the vendor and must be verified before power is applied.
+
+#### 3-pin pendulum angle sensor
+
+The WDD35D4-5K is used as a potentiometric angle sensor.
+
+| Signal | Controller connection |
+| --- | --- |
+| Sensor supply | 3.3 V |
+| Angle/wiper signal | PA3 / ADC1_IN3 |
+| Ground | GND |
+
+Do not power the potentiometer from 5 V when its wiper is connected directly
+to the STM32 ADC. Supplying it from 3.3 V ensures that the ADC input remains
+within the MCU supply rails.
+
+#### 6-pin motor and encoder assembly
+
+| Signal | Controller or motor-driver connection |
+| --- | --- |
+| Encoder supply | 5 V |
+| Encoder ground | GND |
+| Encoder channel A | PB6 / TIM4_CH1 |
+| Encoder channel B | PB7 / TIM4_CH2 |
+| Motor lead 1 | TB6612FNG B01 |
+| Motor lead 2 | TB6612FNG B02 |
+
+The STM32 controls channel B of the TB6612FNG motor driver as follows:
+
+| STM32 signal | TB6612FNG signal | Purpose |
+| --- | --- | --- |
+| PB1 / TIM3_CH4 | PWMB | Motor PWM |
+| PB12 | BIN2 | Motor direction |
+| PB13 | BIN1 | Motor direction |
+| 5 V | STBY | Driver enable on the original lower board |
+| GND | GND | Common reference |
+
+Information found for the MG513 motor family suggests the following likely
+6-pin order, but this order is **not confirmed by the repository** and may be
+mirrored depending on whether the connector is viewed from the wire side or
+the mating side:
+
+1. Motor negative
+2. Encoder +5 V
+3. Encoder A
+4. Encoder B
+5. Encoder ground
+6. Motor positive
+
+Before connecting the assembly, use resistance measurements to identify the
+two motor wires and the three potentiometer terminals. Then power the motor
+encoder separately from a current-limited 5 V supply and observe channels A
+and B while turning the shaft manually. Never apply motor voltage until the
+connector order and common ground have been verified.
 
 ## Calibration
 Before use, the system should be calibrated as follows:
@@ -44,8 +130,12 @@ There are six buttons on the control unit - two on the top (labelled RESET, USER
  - Long Press M : Bring up help text
  - +/- : Increase/decrease selected PID parameter by the corresponding A value
 
-When Auto-Balance is selected, the Blue LED L2 will light up. 
-Before continuing, **ensure the trolley is located all the way to the left-hand side** (i.e the encoder value P is shown close to 10000).
+When Auto-Balance is selected, the Blue LED L2 will light up.
+
+The following auto-balance behavior was inferred from the supplied code and
+has not yet been verified on this rotary hardware. References in the vendor
+code to trolley edges and linear positions appear to have been copied from the
+linear-pendulum firmware and must not be treated as confirmed rotary limits.
 Starting balancing in this mode will swing the pendulum back and forward until it reaches a point when:
  - the position is not close to the edge
  - the angle is near the balance point
@@ -64,7 +154,7 @@ OLED readout shows values as follows:
  - A: Amplitudes, i.e. the amount by which the corresponding PID parameter will be adjusted each time +/- is pressed
  - VOL: Voltage
  - T: Target Position
- - P: Actual Linear Encoder Reading (5,850 at extreme right, 10,000 at extreme left)
+ - P: Motor/arm encoder reading; its direction, scale, and safe limits remain to be measured on the rotary hardware
  - ADC: Rotary Encoder Reading  (0 when pointing left, increasing anti-clockwise to 4096 after full rotation. So 1024=down, 2048=right, 3072=up)
  - Note that the selected PID parameter that will be edited by the +/- buttons is indicated by a Y, other parameters have an N
 ![](images/OLED_output.png)
