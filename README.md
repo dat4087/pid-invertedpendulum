@@ -8,6 +8,15 @@
 > production target. See `docs/SIMULATOR_AND_CONTROLLER_ARCHITECTURE.md` for the
 > proposed implementation and `docs/BRINGUP.md` before any powered test.
 
+## Repository provenance
+
+This repository was derived from
+[playfultechnology/pid-invertedpendulum](https://github.com/playfultechnology/pid-invertedpendulum).
+That repository supplied the original vendor archive, reverse-engineering notes,
+and STM32-oriented project history. This `dat4087` repository is maintained as
+an independent BeagleBone Blue simulator/controller project and is not
+configured to synchronize automatically with the original repository.
+
 This repository contains code to accompany an "Inverted Pendulum" based on an STM32F103C8 controller I bought on AliExpress.
 
 - :heavy_check_mark: The product was described as being provided with source code
