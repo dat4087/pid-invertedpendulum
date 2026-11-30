@@ -1056,23 +1056,25 @@ cables** at the Blue. Both signals, encoder power, and encoder ground occupy
 the single four-position `E1` cable. Consequently, the mechanism's six-pin
 cable fans out into two Blue cables (`M1` and `E1`), not three.
 
-Do not cut the mechanism's original cable. Obtain a pigtail or extension half
-that mates with it. The repository identifies its three- and six-position
-connectors as JST-XH, but the exact series, 2.50/2.54 mm pitch, mating gender,
-keying, and cavity view must be checked on the hardware before ordering. JST-XH
-is primarily wire-to-board and has no standard genuine-JST free-hanging male
-plug. If the mechanism cable ends in an XH receptacle, a prewired compatible
-male-header pigtail/extension is required; a second XH receptacle will not mate
-with it.
+Do not cut the mechanism's original cable. Both mechanism cables end in female
+receptacles, so each cable-only harness requires a **male** 3- or 6-position
+XH-compatible pigtail. The repository identifies the connectors as JST-XH,
+but verify the expected 2.50 mm pitch, keying, and cavity view on the hardware
+before ordering. (Some compatible-product listings round the pitch to 2.54
+mm.) JST-XH is primarily wire-to-board and has no standard genuine-JST
+free-hanging male plug. The practical no-PCB solution is therefore a prewired
+XH-compatible male-to-female extension cable: retain its male pigtail and
+insulate or remove the unused female end. A second female XH pigtail will not
+mate with the mechanism.
 
 ### 14.2 Required cable assemblies
 
 | ID | Quantity | End at mechanism/Blue | Other end | Required conductors | Purpose |
 | --- | ---: | --- | --- | ---: | --- |
-| `CBL-MECH-6` | 1 | Connector confirmed to mate with the mechanism six-pin connector; expected XH-compatible 6-position, 2.50/2.54 mm | stripped pigtails | 6 | Breakout source for motor and encoder |
+| `CBL-MECH-6` | 1 | **Male** XH-compatible 6-position pigtail, expected 2.50 mm, confirmed to mate with the female mechanism connector | stripped pigtails | 6 | Breakout source for motor and encoder |
 | `CBL-BLUE-M1` | 1 | JST-ZH 2-position receptacle, 1.50 mm, mates with Blue `M1` | stripped pigtails | 2 | H-bridge outputs to motor winding |
 | `CBL-BLUE-E1` | 1 | JST-SH 4-position receptacle, 1.00 mm, mates with Blue `E1` | stripped pigtails | 4 | Encoder ground, 3.3 V, A, and B |
-| `CBL-MECH-3` | 1 | Connector confirmed to mate with the mechanism three-pin connector; expected XH-compatible 3-position, 2.50/2.54 mm | stripped pigtails | 3 | Pendulum potentiometer breakout |
+| `CBL-MECH-3` | 1 | **Male** XH-compatible 3-position pigtail, expected 2.50 mm, confirmed to mate with the female mechanism connector | stripped pigtails | 3 | Pendulum potentiometer breakout |
 | `CBL-BLUE-ADC` | 1 | JST-SH 6-position receptacle, 1.00 mm, mates with Blue `ADC` | stripped pigtails | 6 | ADC ground, 1.8 V reference, and AIN0; cap pins 4-6 separately |
 
 Recommended pre-terminated purchases are:
@@ -1089,15 +1091,23 @@ Recommended pre-terminated purchases are:
   cable;
 - BeagleBoard also lists HobbyKing `258000190-0` (four-wire SH), HobbyKing
   `258000192-0` (six-wire SH), Cables and Connectors `#4904` (four-wire SH),
-  and `#49406` (six-wire SH) as alternatives; and
-- after verifying that the mechanism side needs a **female** XH-compatible
-  pigtail, Abra [`CON-JST-XH-6-F`](https://abra-electronics.com/interconnects/connectors/jst-connectors/jst-xh/con-jst-xh-6-f-6-pin-jst-xh-type-2.54mm-pitch-female-connector-flat-cable-assembly-20-cm-clone.html)
-  and [`CON-JST-XH-3-F`](https://abra-electronics.com/interconnects/connectors/jst-connectors/jst-xh/con-jst-xh-3-f-3-pin-jst-xh-type-2.54mm-pitch-female-connector-flat-cable-assembly-20-cm.html)
-  are 20 cm, 26 AWG, stripped-and-tinned assemblies. They are not suitable if
-  the mechanism also has a female/receptacle housing. In that case buy a
-  prewired XH-compatible male-to-female extension kit and use its mating half;
-  verify continuity and keying because these extension kits are generally
-  third-party, not JST products.
+  and `#49406` (six-wire SH) as alternatives;
+- for each mechanism connector, buy a prewired 2.50/2.54 mm XH-compatible
+  **male-to-female extension cable** in the required 3- or 6-position size.
+  Cut it only if necessary and retain the male pigtail. Kits marketed as
+  "XH2.54 male/female prewired extension cables" commonly include 2--6
+  positions and eliminate contact crimping. These are third-party compatible
+  products rather than genuine JST assemblies, so no universal manufacturer
+  part number exists; check the listing photograph, position count, pitch,
+  wire gauge, and delivered keying before use. The previously considered Abra
+  `CON-JST-XH-3-F` and `CON-JST-XH-6-F` parts are female and therefore **will
+  not mate** with this hardware; and
+- if a prewired extension cannot be sourced, genuine JST `B3B-XH-A(LF)(SN)`
+  and `B6B-XH-A(LF)(SN)` are the corresponding vertical male headers. They are
+  a fallback only: solder and individually heat-shrink flexible leads to the
+  pins, then enclose the rear of the header and provide strain relief. This
+  avoids contact crimping but is less mechanically robust than a molded or
+  prewired male pigtail.
 
 Stock changes, so part numbers identify the cable geometry rather than a
 guarantee of availability. The 2-pin ZH motor pigtail is included in the two
