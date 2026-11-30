@@ -59,7 +59,8 @@ The rotational pendulum components used are:
  - [WDD35D4-5K Angular Encoder](https://www.ebay.co.uk/itm/263908784245)
  - [MG513P2012V Motor](https://www.aliexpress.com/item/4000996252848.html)
 
- the connectors are JST-XH (3-pin for the encoder and 6-pin for the motor)
+The hardware cables use female JST-XH-compatible connectors: three positions
+for the pendulum angle sensor and six positions for the motor/encoder assembly.
 
 ### Hardware Pin Mapping
 
@@ -84,6 +85,43 @@ to the STM32 ADC. Supplying it from 3.3 V ensures that the ADC input remains
 within the MCU supply rails.
 
 #### 6-pin motor and encoder assembly
+
+<img src="images/mg513p2012v-encoder-board.jpg" width="800"
+alt="MG513P2012V motor encoder circuit board">
+
+The installed encoder board is visibly a magnetic/Hall design rather than an
+optical encoder. The photograph shows two discrete three-lead sensors adjacent
+to the rotating magnet, two resistors marked `1301` (1.30 kohm), and a local
+decoupling capacitor `C1`. No regulator or logic-level translator is visible
+on this face of the board. The Chinese silkscreen identifies motor positive
+and negative, encoder ground, and encoder A/B connections. Component markings,
+the reverse-side traces, and the encoder supply label are not visible, so the
+sensor IC type and its guaranteed minimum supply voltage remain unknown.
+
+An MG513P20 supplier specifies a 3.3--5 V Hall encoder for this motor family:
+[MG513P20 encoder specification](https://s2ins.com/product/dc-gear-motor-encoder-hall-260ppr-37mm-549rpm-mg513-dc12v-shaft-6mm-pid/).
+Combined with the photographed circuit, the estimated probability that this
+particular board operates correctly from 3.3 V is approximately **80%**. This
+is an engineering estimate, not a guaranteed rating. The two 1.30 kohm parts
+are plausibly A/B pull-up resistors; if so, powering the board from 3.3 V will
+also make the output-high voltage 3.3 V-compatible. That function must be
+confirmed by an unpowered resistance/continuity check because the photograph
+does not reveal enough of the traces.
+
+Before connecting A or B to the BeagleBone Blue:
+
+1. With power removed, measure resistance from encoder A to encoder supply and
+   from B to encoder supply. Values near 1.30 kohm would support the pull-up
+   interpretation.
+2. Apply current-limited 3.3 V to encoder supply and ground, leaving A/B
+   disconnected from the Blue.
+3. Turn the shaft and observe both channels with an oscilloscope or logic
+   analyzer. Require clean quadrature transitions, preferably below 0.4 V for
+   low and above 2.7 V for high.
+4. If 3.3 V operation is unreliable, use a current-limited 5 V encoder supply
+   and characterize the output topology. Use 3.3 V pull-ups for confirmed
+   open-collector outputs, or a 5 V-tolerant buffer/level shifter for push-pull
+   outputs. Never apply a 5 V logic output directly to the Blue.
 
 | Signal | Controller or motor-driver connection |
 | --- | --- |
