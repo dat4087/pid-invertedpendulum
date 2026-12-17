@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""High-level supervisor for the native 200 Hz LED control-loop service."""
+"""High-level supervisor for the native 200 Hz LED control-loop service.
+
+Python owns experiment duration, operator-facing commands, and heartbeat
+renewal. It does not schedule control ticks or access hardware. Losing this
+process therefore causes the native heartbeat timeout to disarm output.
+
+Protocol version 1 uses one newline-delimited ASCII request and response per
+Unix-domain connection. Keeping the transport wrapper separate from CLI logic
+also lets integration tests exercise the exact production-facing boundary.
+"""
 
 import argparse
 import socket
@@ -11,7 +20,12 @@ DEFAULT_SOCKET_PATH = "/tmp/pid-inverted-pendulum-control-loop.sock"
 
 
 def send_command(command, socket_path=DEFAULT_SOCKET_PATH, timeout_s=2.0):
-    """Send one bounded command and return the native service response."""
+    """Send one bounded command and return the native service response.
+
+    The finite timeout prevents a dead native process from hanging supervision.
+    Responses are capped at 1 KiB, comfortably above version-1 telemetry while
+    still bounding memory if a peer violates the protocol.
+    """
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(timeout_s)
         connection.connect(socket_path)
@@ -30,7 +44,11 @@ def send_command(command, socket_path=DEFAULT_SOCKET_PATH, timeout_s=2.0):
 
 
 def parse_status(response):
-    """Convert an OK key=value telemetry response into a dictionary."""
+    """Convert an ``OK key=value ...`` telemetry line into a dictionary.
+
+    Values remain strings here because this is a transport parser. Callers
+    convert only fields whose units and numeric types they explicitly know.
+    """
     fields = response.split()
     if not fields or fields[0] != "OK":
         raise RuntimeError(response)
@@ -44,7 +62,11 @@ def parse_status(response):
 
 
 def wait_for_state(expected_state, socket_path, timeout_s=1.0):
-    """Poll native telemetry until a requested state is confirmed."""
+    """Poll until native telemetry confirms an asynchronous state change.
+
+    Command acknowledgements mean that intent reached IPC, not that the next
+    5 ms control iteration has already applied it. Waiting prevents that race.
+    """
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         status = parse_status(send_command("STATUS", socket_path))
@@ -55,7 +77,12 @@ def wait_for_state(expected_state, socket_path, timeout_s=1.0):
 
 
 def run_supervised(duration_s, socket_path):
-    """Start output, maintain the heartbeat, then request a safe stop."""
+    """Start output, maintain authority, and confirm a safe native stop.
+
+    Heartbeats are sent every 250 ms, four times faster than the native
+    one-second timeout. ``finally`` requests STOP even when a heartbeat raises,
+    while the native timeout remains the fallback if STOP cannot be delivered.
+    """
     response = send_command("START", socket_path)
     if not response.startswith("OK "):
         raise RuntimeError(response)
@@ -74,6 +101,7 @@ def run_supervised(duration_s, socket_path):
 
 
 def parse_arguments():
+    """Build the operator CLI without exposing raw protocol spelling."""
     parser = argparse.ArgumentParser(
         description="Supervise the native 200 Hz LED control loop"
     )
@@ -93,6 +121,7 @@ def parse_arguments():
 
 
 def main():
+    """Dispatch one-shot commands or a heartbeat-maintained run session."""
     arguments = parse_arguments()
     command_map = {
         "ping": "PING",
@@ -108,6 +137,7 @@ def main():
             if arguments.duration <= 0.0:
                 raise ValueError("duration must be positive")
             status = run_supervised(arguments.duration, arguments.socket)
+            # Sort fields to make logs and command-line output deterministic.
             print("OK " + " ".join(
                 "{}={}".format(key, status[key]) for key in sorted(status)
             ))

@@ -89,6 +89,7 @@ The development environment established on 2026-12-16 uses this baseline:
 | libstdc++ ABI | through `GLIBCXX_3.4.25` |
 | Binutils | 2.31.1 |
 | Robot Control Library | 1.0.5 |
+| Development swap | 1 GiB `/var/swapfile`, swappiness 10 |
 | Host name | `beaglebone`, advertised as `beaglebone.local` by mDNS |
 | Development user | A dedicated non-default account with `sudo`, `dialout`, `i2c`, and `gpio` groups |
 
@@ -221,6 +222,48 @@ python -m pip --version
 Keep NumPy, SciPy, `python-control`, and plotting dependencies on the Mac for
 the initial simulator. Install them on the Blue only if a later hardware-side
 tool has a demonstrated need.
+
+#### Development swap and build-memory policy
+
+The reproduced Blue has approximately 512 MiB RAM and no swap in its original
+image. A clean parallel C++ build exhausted memory and made the board reboot.
+Build serially even after adding swap:
+
+```sh
+CMAKE_BUILD_PARALLEL_LEVEL=1 cmake --build build
+```
+
+Configure a 1 GiB, low-swappiness development safety net as follows:
+
+```sh
+sudo cp /etc/fstab /etc/fstab.pre-development-swap
+sudo fallocate -l 1G /var/swapfile
+sudo chmod 600 /var/swapfile
+sudo mkswap /var/swapfile
+sudo swapon /var/swapfile
+printf '%s\n' '/var/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+printf '%s\n' \
+  '# Development OOM safety net; real-time control must not rely on swap.' \
+  'vm.swappiness=10' | \
+  sudo tee /etc/sysctl.d/90-pid-development-swap.conf
+sudo sysctl --system
+```
+
+Verify the active and persistent configuration:
+
+```sh
+sudo swapon --show
+free -h
+/sbin/sysctl vm.swappiness
+grep -F '/var/swapfile none swap sw 0 0' /etc/fstab
+```
+
+The swapfile reduces the chance that development builds or package operations
+trigger the out-of-memory killer; it is not part of the real-time design.
+`mlockall()` prevents the native controller's pages from being swapped, but
+swap traffic from other processes can still introduce latency. Do not build or
+perform package operations while controlling hardware, and reject timing data
+from any run during which swap usage increased.
 
 ### 4.5 Robot Control Library verification
 

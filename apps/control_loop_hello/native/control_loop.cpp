@@ -1,5 +1,8 @@
 #include "control_loop.hpp"
 
+// Implementation of the timing-critical side of the demonstration. This file
+// intentionally contains no sockets, Python integration, or command parsing.
+
 #include <robotcontrol.h>
 
 #include <pthread.h>
@@ -17,6 +20,8 @@ namespace {
 
 timespec from_nanoseconds(const std::int64_t nanoseconds)
 {
+    // POSIX absolute sleeps accept timespec. Explicit casts document the
+    // platform ABI conversion and keep 32-bit ARM builds warning-free.
     return timespec{
         static_cast<time_t>(nanoseconds / nanoseconds_per_second),
         static_cast<long>(nanoseconds % nanoseconds_per_second)};
@@ -24,6 +29,8 @@ timespec from_nanoseconds(const std::int64_t nanoseconds)
 
 bool enable_realtime_scheduling()
 {
+    // Priority 50 leaves room above and below this demonstration. Production
+    // priorities must be selected after auditing every system real-time task.
     sched_param parameters {};
     parameters.sched_priority = 50;
     return pthread_setschedparam(pthread_self(), SCHED_FIFO, &parameters) == 0;
@@ -31,6 +38,8 @@ bool enable_realtime_scheduling()
 
 bool lock_process_memory()
 {
+    // Prevent current and future mappings from being paged after the loop has
+    // started. CAP_IPC_LOCK or an appropriate RLIMIT_MEMLOCK may be required.
     return mlockall(MCL_CURRENT | MCL_FUTURE) == 0;
 }
 
@@ -38,6 +47,8 @@ bool lock_process_memory()
 
 std::int64_t monotonic_time_ns()
 {
+    // CLOCK_MONOTONIC is unaffected by NTP and wall-clock adjustments, making
+    // it the only clock used for deadlines and heartbeat age.
     timespec now {};
     if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
         return 0;
@@ -78,6 +89,8 @@ const char* to_string(const StopReason reason)
 
 RobotControlLedBackend::~RobotControlLedBackend()
 {
+    // Safe-state cleanup is deliberately duplicated at ownership boundaries;
+    // a redundant off request is harmless, while an energized output is not.
     set_led(false);
 }
 
@@ -97,6 +110,9 @@ ControlLoop::ControlLoop(CommandMailbox& commands, TelemetryStore& telemetry,
 
 bool ControlLoop::run()
 {
+    // Attempt real-time facilities before publishing the first status. The
+    // loop may continue in measured best-effort mode unless explicitly told to
+    // require both facilities.
     Telemetry current;
     current.memory_locked = lock_process_memory();
     current.realtime_scheduling = enable_realtime_scheduling();
@@ -117,6 +133,9 @@ bool ControlLoop::run()
         return false;
     }
 
+    // These variables are owned exclusively by the control thread. active_ticks
+    // defines LED phase, while fault_latched prevents a Python START from
+    // silently recovering a native failure.
     std::int64_t next_deadline_ns = monotonic_time_ns();
     std::uint64_t active_ticks = 0;
     bool was_active = false;
@@ -132,6 +151,8 @@ bool ControlLoop::run()
             break;
         }
 
+        // Advance the previous deadline rather than sleeping for 5 ms relative
+        // to wake-up time. Absolute scheduling prevents cumulative drift.
         next_deadline_ns += control_period_ns;
         const timespec deadline = from_nanoseconds(next_deadline_ns);
         int sleep_result = 0;
@@ -151,6 +172,9 @@ bool ControlLoop::run()
             break;
         }
 
+        // Measure wake-up latency against the requested deadline. When one or
+        // more entire periods were missed, skip those deadlines rather than
+        // executing a burst of stale control iterations to catch up.
         const std::int64_t now_ns = monotonic_time_ns();
         const std::int64_t lateness_ns = std::max<std::int64_t>(
             0, now_ns - next_deadline_ns);
@@ -164,6 +188,8 @@ bool ControlLoop::run()
                 static_cast<std::int64_t>(skipped) * control_period_ns;
         }
 
+        // IPC expresses intent only. The native loop makes the final state
+        // decision and independently enforces supervisor-heartbeat freshness.
         const bool enable_requested = commands_.enable_requested.load();
         bool active = enable_requested && !fault_latched;
         if (active &&
@@ -187,11 +213,15 @@ bool ControlLoop::run()
             current.reason = disarm_reason;
         }
 
+        // Reset phase on each disarmed-to-active transition so behavior is
+        // deterministic regardless of the global tick number.
         if (active && !was_active) {
             active_ticks = 0;
         }
         const bool desired_led =
             active && ((active_ticks / blink_half_period_ticks) % 2 == 0);
+        // Avoid redundant hardware writes, but treat any requested transition
+        // failure as a latched native fault and immediately request LED off.
         if (desired_led != last_led_command) {
             if (!backend_.set_led(desired_led)) {
                 backend_.set_led(false);
@@ -205,6 +235,8 @@ bool ControlLoop::run()
             }
         }
 
+        // Publish only after state and output decisions for this tick are
+        // complete, so Python sees a coherent end-of-iteration snapshot.
         current.led_on = last_led_command;
         ++current.tick_count;
         ++current.sequence;
@@ -216,6 +248,8 @@ bool ControlLoop::run()
         was_active = active;
     }
 
+    // Shutdown has a single observable result regardless of why the loop left:
+    // output off and a final DISARMED/shutdown telemetry snapshot.
     backend_.set_led(false);
     current.led_on = false;
     current.state = ControllerState::disarmed;

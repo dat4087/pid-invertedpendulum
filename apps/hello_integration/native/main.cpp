@@ -1,3 +1,10 @@
+// First process-boundary demonstration for the BeagleBone Blue.
+//
+// A Python client sends one bounded command over a Unix-domain socket; this
+// native process alone owns librobotcontrol and the LED. Unlike the later
+// control_loop_hello app, blinking is performed synchronously in the IPC
+// process. Keeping this simpler stage makes transport and hardware failures
+// easier to isolate before introducing a real-time thread.
 #include <robotcontrol.h>
 
 #include <sys/socket.h>
@@ -21,6 +28,7 @@ namespace {
 
 constexpr const char* default_socket_path =
     "/tmp/pid-inverted-pendulum-hello.sock";
+// Both request size and blink count are bounded before hardware is touched.
 constexpr std::size_t maximum_command_length = 128;
 constexpr int maximum_blink_count = 10;
 constexpr auto blink_interval = std::chrono::milliseconds{250};
@@ -29,15 +37,19 @@ volatile std::sig_atomic_t stop_requested = 0;
 
 void request_stop(int)
 {
+    // Signal handlers may safely write sig_atomic_t; cleanup happens later in
+    // ordinary control flow and therefore remains RAII-based.
     stop_requested = 1;
 }
 
 class Led final {
 public:
+    // dry_run preserves protocol behavior while replacing physical I/O.
     explicit Led(const bool dry_run) : dry_run_(dry_run) {}
 
     ~Led()
     {
+        // A final redundant off request is intentional safe-state defense.
         off();
     }
 
@@ -62,6 +74,8 @@ public:
     explicit UnixServer(std::string socket_path)
         : socket_path_(std::move(socket_path))
     {
+        // sockaddr_un has a small platform-defined path field. Rejecting long
+        // paths avoids silent truncation and binding a surprising endpoint.
         sockaddr_un address {};
         if (socket_path_.size() >= sizeof(address.sun_path)) {
             throw std::runtime_error("Socket path is too long");
@@ -69,6 +83,8 @@ public:
 
         struct stat existing_path {};
         if (lstat(socket_path_.c_str(), &existing_path) == 0) {
+            // Only a socket created by an earlier crashed instance may be
+            // replaced; regular files are never unlinked.
             if (!S_ISSOCK(existing_path.st_mode)) {
                 throw std::runtime_error("Refusing to replace a non-socket path");
             }
@@ -101,6 +117,7 @@ public:
 
     ~UnixServer()
     {
+        // descriptor_ and owns_path_ make partial-construction cleanup safe.
         if (descriptor_ >= 0) {
             close(descriptor_);
         }
@@ -136,6 +153,8 @@ struct Options {
 
 Options parse_options(const int argc, char* argv[])
 {
+    // Unknown arguments are fatal so typos cannot silently disable dry-run or
+    // select an unintended socket.
     Options options;
 
     for (int index = 1; index < argc; ++index) {
@@ -155,6 +174,8 @@ Options parse_options(const int argc, char* argv[])
 
 std::string read_command(const int client)
 {
+    // Version 1 frames one CR-tolerant ASCII command with LF. Reading a byte at
+    // a time is sufficient for this diagnostic and makes the size bound clear.
     std::string command;
     char byte = '\0';
 
@@ -185,6 +206,8 @@ std::string read_command(const int client)
 
 void write_response(const int client, const std::string& response)
 {
+    // Handle partial writes and signal interruption without assuming that a
+    // local Unix socket consumes the complete buffer in one call.
     const std::string line = response + "\n";
     std::size_t written = 0;
 
@@ -203,6 +226,7 @@ void write_response(const int client, const std::string& response)
 
 std::string handle_command(const std::string& command, const Led& led)
 {
+    // PING discovers protocol version without causing a hardware side effect.
     if (command == "PING") {
         return "OK hello-led-service 1";
     }
@@ -219,10 +243,14 @@ std::string handle_command(const std::string& command, const Led& led)
 
     if (operation != "BLINK" || count < 1 || count > maximum_blink_count ||
         (stream >> trailing)) {
+        // Strictly reject missing, extra, or out-of-range tokens before the
+        // first LED transition.
         return "ERR expected PING, BLINK 1..10, or SHUTDOWN";
     }
 
     for (int blink = 0; blink < count; ++blink) {
+        // Check both edges and force off on either error. Blocking sleeps are
+        // acceptable in this transport demo but not in the 200 Hz app.
         if (!led.set(true)) {
             led.off();
             return "ERR failed to enable LED";
@@ -241,6 +269,8 @@ std::string handle_command(const std::string& command, const Led& led)
 
 void install_signal_handlers()
 {
+    // Ignore SIGPIPE so a client disconnect cannot terminate the hardware
+    // owner while the LED might be on.
     struct sigaction action {};
     action.sa_handler = request_stop;
     sigemptyset(&action.sa_mask);
@@ -258,6 +288,8 @@ int main(int argc, char* argv[])
         const Options options = parse_options(argc, argv);
         install_signal_handlers();
 
+        // Object declaration order ensures server cleanup runs before LED
+        // cleanup, and both occur on every exception after construction.
         const Led led{options.dry_run};
         const UnixServer server{options.socket_path};
         std::cout << "READY " << options.socket_path
@@ -265,6 +297,8 @@ int main(int argc, char* argv[])
                   << std::flush;
 
         while (!stop_requested) {
+            // One accepted connection carries exactly one request/response.
+            // The later real-time example moves this work to its own thread.
             const int client = server.accept_client();
             if (client < 0) {
                 if (errno == EINTR) {

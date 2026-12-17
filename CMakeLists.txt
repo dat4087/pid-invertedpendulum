@@ -1,7 +1,13 @@
 cmake_minimum_required(VERSION 3.13)
 
+# Keep the project baseline compatible with the CMake 3.13 package supplied by
+# the reproduced Debian Buster BeagleBone image. All current native examples
+# are C++ and build directly on the ARM board rather than cross-compiling.
 project(pid_inverted_pendulum LANGUAGES CXX)
 
+# Hardware applications default on only for Linux. This lets a Mac configure
+# the repository for future simulator work without requiring librobotcontrol,
+# while BeagleBone builds include every hardware/toolchain example by default.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   option(BUILD_BEAGLEBONE_APPS "Build BeagleBone Blue hardware applications" ON)
 else()
@@ -9,6 +15,8 @@ else()
 endif()
 
 if(BUILD_BEAGLEBONE_APPS)
+  # The apps intentionally progress from direct hardware access, to a simple
+  # Python/native boundary, to the representative 200 Hz service architecture.
   add_subdirectory(apps/hello_led)
   add_subdirectory(apps/hello_integration/native)
   add_subdirectory(apps/control_loop_hello/native)

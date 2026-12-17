@@ -18,10 +18,13 @@ From the repository root on the BeagleBone:
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build
+CMAKE_BUILD_PARALLEL_LEVEL=1 cmake --build build
 HELLO_LED_SERVICE="$PWD/build/apps/hello_integration/native/hello_led_service" \
   python3 -m pytest -q apps/hello_integration/python
 ```
+
+The single-job build avoids exhausting the reproduced Blue's approximately
+512 MiB RAM. That image has no swap configured.
 
 The automated test starts the native service with `--dry-run`, checks valid and
 invalid commands through the real socket, and shuts the service down. It does

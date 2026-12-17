@@ -35,10 +35,14 @@ From the repository root on the BeagleBone:
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build
+CMAKE_BUILD_PARALLEL_LEVEL=1 cmake --build build
 CONTROL_LOOP_HELLO_SERVICE="$PWD/build/apps/control_loop_hello/native/control_loop_hello_service" \
   python3 -m pytest -q apps/control_loop_hello/python
 ```
+
+The single-job build avoids exhausting the reproduced Blue's approximately
+512 MiB RAM. That image has no swap configured; a clean parallel build has been
+observed to make the board unresponsive.
 
 The test verifies the nominal 200 Hz tick rate, command/state transitions,
 invalid-command rejection, heartbeat timeout, safe output state, telemetry, and

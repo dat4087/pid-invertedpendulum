@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Command-line supervisor for the native BeagleBone LED service."""
+"""Command-line supervisor for the native BeagleBone LED service.
+
+This first integration client demonstrates process separation with the smallest
+possible protocol. It owns no hardware and needs no elevated privileges. Each
+invocation opens one Unix-domain socket connection, sends one ASCII command,
+reads one newline-terminated response, and closes the connection.
+"""
 
 import argparse
 import socket
@@ -10,7 +16,12 @@ DEFAULT_SOCKET_PATH = "/tmp/pid-inverted-pendulum-hello.sock"
 
 
 def send_command(command, socket_path=DEFAULT_SOCKET_PATH, timeout_s=5.0):
-    """Send one command and return the native service's one-line response."""
+    """Send one command and return the native service's one-line response.
+
+    A finite timeout prevents a stalled native process from hanging the Python
+    supervisor indefinitely. The 256-byte bound is larger than every response
+    in protocol version 1 while preventing unbounded memory consumption.
+    """
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(timeout_s)
         connection.connect(socket_path)
@@ -29,6 +40,7 @@ def send_command(command, socket_path=DEFAULT_SOCKET_PATH, timeout_s=5.0):
 
 
 def parse_arguments():
+    """Define the human-facing CLI while keeping wire commands uppercase."""
     parser = argparse.ArgumentParser(
         description="Send a command to the native BeagleBone LED service"
     )
@@ -47,6 +59,7 @@ def parse_arguments():
 
 
 def main():
+    """Translate a CLI action to one protocol request and an exit status."""
     arguments = parse_arguments()
     if arguments.command == "ping":
         command = "PING"
