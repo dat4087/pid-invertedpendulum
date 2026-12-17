@@ -8,6 +8,27 @@ Do not connect motor power until the unpowered sensor checks pass. Do not
 attempt balance until the bounded native motor service, independent motor-power
 cutoff, watchdog, logging, and fault tests have passed.
 
+## Table of contents
+
+- [1. Required hardware](#1-required-hardware)
+- [2. Proposed I/O allocation](#2-proposed-io-allocation)
+- [3. Inspect and record the board](#3-inspect-and-record-the-board)
+- [4. Install and identify the software baseline](#4-install-and-identify-the-software-baseline)
+  - [4.1 Reproduced board baseline](#41-reproduced-board-baseline)
+  - [4.2 User, SSH, and time setup](#42-user-ssh-and-time-setup)
+  - [4.3 Retired Debian repository configuration](#43-retired-debian-repository-configuration)
+  - [4.4 Native development and diagnostic packages](#44-native-development-and-diagnostic-packages)
+  - [4.5 Robot Control Library verification](#45-robot-control-library-verification)
+  - [4.6 VS Code Remote SSH compatibility](#46-vs-code-remote-ssh-compatibility)
+  - [4.7 Final environment checks](#47-final-environment-checks)
+- [5. Verify safe boot and shutdown](#5-verify-safe-boot-and-shutdown)
+- [6. Pendulum ADC bring-up](#6-pendulum-adc-bring-up)
+- [7. Encoder bring-up](#7-encoder-bring-up)
+- [8. Implement the bounded native hardware service](#8-implement-the-bounded-native-hardware-service)
+- [9. First powered motor test](#9-first-powered-motor-test)
+- [10. Characterization and model update](#10-characterization-and-model-update)
+- [11. Closed-loop bring-up gates](#11-closed-loop-bring-up-gates)
+
 ## 1. Required hardware
 
 - BeagleBone Blue with a supported BeagleBoard Debian image;
@@ -54,21 +75,231 @@ With all power disconnected:
 
 ## 4. Install and identify the software baseline
 
-Install a supported BeagleBoard Debian image. Before changing packages, record:
+### 4.1 Reproduced board baseline
+
+The development environment established on 2026-12-16 uses this baseline:
+
+| Component | Installed value |
+| --- | --- |
+| Board image | BeagleBoard.org Debian Buster IoT Image 2023-07-01 |
+| Distribution | Debian GNU/Linux 10 (buster) |
+| Architecture | `armhf` / ARMv7l, 32-bit |
+| Kernel | `4.19.94-ti-r74`, PREEMPT |
+| glibc | 2.28 |
+| libstdc++ ABI | through `GLIBCXX_3.4.25` |
+| Binutils | 2.31.1 |
+| Robot Control Library | 1.0.5 |
+| Host name | `beaglebone`, advertised as `beaglebone.local` by mDNS |
+| Development user | A dedicated non-default account with `sudo`, `dialout`, `i2c`, and `gpio` groups |
+
+This is a reproducible legacy baseline, not a recommendation to expose Debian
+10 directly to the Internet. Buster is end-of-life and receives no normal
+Debian security maintenance. Keep the Blue on a trusted development network,
+record any package or kernel change, and evaluate a newer BeagleBoard image
+before deployment outside that environment. Do not perform a general
+`apt upgrade` during hardware characterization because a kernel, device-tree,
+or Robot Control Library change can alter hardware behavior.
+
+Before changing a newly imaged board, capture its baseline:
 
 ```sh
 cat /etc/os-release
+cat /etc/dogtag
 uname -a
+dpkg --print-architecture
 rc_version
 ```
 
-Also record the image source/date, boot media, installed `librobotcontrol`
-package version, Git commit, and any kernel or device-tree changes. Confirm SSH
-and time synchronization without connecting motor power.
+Also record the image download URL and checksum, boot medium, BeagleBone board
+revision, Git commit, and any kernel or device-tree changes.
 
-The official Robot Control Library is the initial hardware API. Confirm the
-installed version provides ADC, motor, encoder, standby/brake/free-spin, timing,
-and process cleanup functions before relying on the architecture's API names.
+### 4.2 User, SSH, and time setup
+
+The commands below assume the image's initial `debian` account and should be
+run before disabling any default credentials:
+
+```sh
+DEVELOPMENT_USER=developer
+sudo adduser "$DEVELOPMENT_USER"
+sudo usermod -aG sudo,adm,dialout,systemd-journal,i2c,gpio "$DEVELOPMENT_USER"
+sudo systemctl enable --now ssh
+```
+
+Configure an SSH key on the development Mac and verify noninteractive access:
+
+```sh
+ssh-keygen -t ed25519
+DEVELOPMENT_USER=developer
+ssh-copy-id "$DEVELOPMENT_USER@beaglebone.local"
+ssh -o BatchMode=yes "$DEVELOPMENT_USER@beaglebone.local" 'hostname && id'
+```
+
+Only generate a new key if an appropriate key does not already exist. The
+reproduced board permits passwordless `sudo` for this user; that is convenient
+for an isolated bench system but is not required by the project and should be
+reviewed against the deployment threat model. To reproduce it, run
+`sudo visudo -f /etc/sudoers.d/<development-user>`, replace the placeholder in
+the following line with the account name, and retain the file's `0440` mode:
+
+```sudoers
+<development-user> ALL=(ALL:ALL) NOPASSWD: ALL
+```
+
+Confirm network time before collecting logs:
+
+```sh
+timedatectl status
+```
+
+### 4.3 Retired Debian repository configuration
+
+The image originally refers to Debian mirrors that no longer publish Buster,
+causing `apt update` to return HTTP 404 errors. Preserve the original file and
+redirect only the retired Debian entries to the archive. Leave the BeagleBoard
+`repos.rcn-ee.com` entry unchanged:
+
+```sh
+sudo cp /etc/apt/sources.list /etc/apt/sources.list.pre-buster-archive
+sudo sed -i \
+  -e 's|http://deb.debian.org/debian|http://archive.debian.org/debian|g' \
+  -e 's|http://security.debian.org/debian-security|http://archive.debian.org/debian-security|g' \
+  /etc/apt/sources.list
+sudo apt-get -o Acquire::Check-Valid-Until=false update
+```
+
+The resulting active entries for this reproduced environment are:
+
+```text
+deb http://archive.debian.org/debian buster main contrib non-free
+deb http://archive.debian.org/debian-security buster/updates main contrib non-free
+deb http://archive.debian.org/debian buster-updates main contrib non-free
+deb [arch=armhf signed-by=/usr/share/keyrings/rcn-ee-archive-keyring.gpg] http://repos.rcn-ee.com/debian/ buster main
+```
+
+### 4.4 Native development and diagnostic packages
+
+Install the packages used by this project without upgrading the complete OS:
+
+```sh
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+  build-essential cmake ninja-build pkg-config git gdb gdbserver \
+  clang-format rsync curl tar ca-certificates \
+  python3 python3-dev python3-venv python3-pip python3-setuptools \
+  python3-wheel python3-pytest \
+  ccache valgrind cppcheck lcov jq tree i2c-tools
+```
+
+The versions installed from the Buster archive are intentionally old but form
+a compatible baseline:
+
+| Tool | Reproduced version |
+| --- | --- |
+| GCC/G++ | 8.3.0 |
+| CMake | 3.13.4 |
+| Ninja | 1.8.2 |
+| Git | 2.20.1 |
+| GDB/GDB Server | 8.2.1 |
+| Clang Format | 7.0.1 |
+| Python | 3.7.3 |
+| pip | 18.1 |
+| pytest | 3.10.1 |
+| ccache | 3.6 |
+| Valgrind | 3.14.0 |
+| Cppcheck | 1.86 |
+| LCOV | 1.13 |
+
+On this Debian release the pytest executable is named `pytest-3`; the portable
+invocation is `python3 -m pytest`. Use project virtual environments rather than
+installing Python packages globally:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip --version
+```
+
+Keep NumPy, SciPy, `python-control`, and plotting dependencies on the Mac for
+the initial simulator. Install them on the Blue only if a later hardware-side
+tool has a demonstrated need.
+
+### 4.5 Robot Control Library verification
+
+The BeagleBoard image supplies Robot Control Library 1.0.5, including
+`/usr/include/robotcontrol.h`, headers under `/usr/include/rc/`, and
+`/usr/lib/librobotcontrol.so.1.0.5`. Verify both the runtime and development
+interface:
+
+```sh
+rc_version
+test -f /usr/include/robotcontrol.h
+test -e /usr/lib/librobotcontrol.so
+printf '%s\n' '#include <robotcontrol.h>' 'int main(){return 0;}' | \
+  g++ -std=c++17 -Wall -Wextra -x c++ - -lrobotcontrol -o /tmp/rc-link-test
+/tmp/rc-link-test
+rm /tmp/rc-link-test
+```
+
+The official Robot Control Library is the initial hardware API. Confirm that
+the installed version provides ADC, motor, encoder, standby/brake/free-spin,
+timing, and process-cleanup functions before relying on API names in the
+architecture document.
+
+### 4.6 VS Code Remote SSH compatibility
+
+Development uses VS Code on the Mac with the Microsoft **Remote - SSH**
+extension; VS Code installs and manages its server component on the Blue. Do
+not install the desktop VS Code application on the board.
+
+Current VS Code Remote Development documentation requires kernel 4.18 or
+newer, glibc 2.28 or newer, `GLIBCXX_3.4.25` or newer, binutils 2.29 or newer,
+`tar`, OpenSSH server, Bash, and either curl or wget. This board meets those
+requirements exactly or above. ARMv7/AArch32 Remote SSH is supported with a
+warning that individual extensions containing only x86 native binaries may not
+work. See [Remote Development with Linux][vscode-linux].
+
+VS Code 1.151.0 on macOS ARM64 is the recorded client version for this setup.
+The board also contains a previously installed ARM VS Code Server 1.85.2 at
+commit `8b3775030ed1a69b13e4f4c628c612102e30a681`; this is historical state, not
+a version to install or pin manually. A new Remote SSH connection should manage
+the server version appropriate to its client. VS Code 1.99 and newer use the
+same glibc 2.28 minimum that this image satisfies. Record both sides when
+reproducing or diagnosing the setup:
+
+```sh
+# On the Mac
+code --version
+
+# On the Blue, after the first Remote SSH connection
+find ~/.vscode-server/bin -mindepth 1 -maxdepth 1 -type d -print
+```
+
+If a current client fails while installing or starting its ARM server, inspect
+the Remote SSH output before downgrading. VS Code 1.85.2 is a known historical
+fallback for this image, but using an older editor sacrifices security and
+extension compatibility and should not be the default solution.
+
+Recommended extensions are C/C++ and CMake Tools, installed on the remote host
+when prompted. Verify each extension on ARMv7 rather than assuming that an
+x86-only native helper is available.
+
+[vscode-linux]: https://code.visualstudio.com/docs/remote/linux
+
+### 4.7 Final environment checks
+
+```sh
+sudo dpkg --audit
+systemctl is-enabled ssh
+systemctl is-active ssh
+gcc --version
+cmake --version
+ninja --version
+python3 --version
+python3 -m pytest --version
+rc_version
+```
+
+All checks must complete without package-database errors. Confirm SSH and time
+synchronization without connecting motor power.
 
 ## 5. Verify safe boot and shutdown
 
