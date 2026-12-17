@@ -8,11 +8,13 @@
 
 namespace pidpendulum {
 
+/// Capabilities that must all exist before an experiment may be admitted.
 struct ExperimentRequirements {
     // Union of every facility that must be available for the complete run.
     Capability required_capabilities = Capability::none;
 };
 
+/// Return whether every required capability bit is available.
 constexpr bool supports_capabilities(const Capability available,
                                      const Capability required) noexcept
 {
@@ -21,6 +23,7 @@ constexpr bool supports_capabilities(const Capability available,
            static_cast<std::uint32_t>(required);
 }
 
+/// Admit an experiment only when its complete capability mask is supported.
 constexpr bool admits_experiment(
     const Capability available,
     const ExperimentRequirements& requirements) noexcept
@@ -29,6 +32,7 @@ constexpr bool admits_experiment(
                                  requirements.required_capabilities);
 }
 
+/// Own one physical or simulated I/O implementation and its failure boundary.
 class Backend {
 public:
     virtual ~Backend() = default;
@@ -48,6 +52,7 @@ public:
     virtual bool apply(const Action& action) noexcept = 0;
 };
 
+/// Convert timestamped raw observations into controller-ready SI state.
 class Estimator {
 public:
     virtual ~Estimator() = default;
@@ -63,6 +68,7 @@ public:
                                   double dt_s) noexcept = 0;
 };
 
+/// Produce actuator intent without owning hardware or final safety authority.
 class Controller {
 public:
     virtual ~Controller() = default;
@@ -77,6 +83,7 @@ public:
     virtual Action step(const EstimatedState& state, double dt_s) noexcept = 0;
 };
 
+/// Replace unsafe controller intent using state and runtime safety policy.
 class SafetySupervisor {
 public:
     virtual ~SafetySupervisor() = default;
@@ -88,6 +95,7 @@ public:
                           const Action& requested) noexcept = 0;
 };
 
+/// Enforce final numeric actuator limits immediately before backend apply.
 class OutputLimiter {
 public:
     virtual ~OutputLimiter() = default;

@@ -86,6 +86,7 @@ class SimBackend:
         for _ in range(steps):
 
             def torque(arm_velocity):
+                """Evaluate held action at an RK4 stage's instantaneous speed."""
                 # The action is held, but back-EMF makes torque depend on each
                 # intermediate RK4 arm velocity.
                 result = self.motor.evaluate(self.action, arm_velocity)

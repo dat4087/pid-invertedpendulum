@@ -32,6 +32,7 @@ class MechanicalParameters:
     gravity_m_s2: float = 9.80665
 
     def validate(self):
+        """Reject nonphysical parameters before they reach matrix operations."""
         positive = (
             self.arm_inertia_kg_m2,
             self.pendulum_mass_kg,
@@ -60,10 +61,12 @@ class PlantState:
     pendulum_velocity_rad_s: float = 0.0
 
     def as_array(self):
+        """Return the canonical four-state float64 vector used by integration."""
         return np.array(dataclasses.astuple(self), dtype=np.float64)
 
     @classmethod
     def from_array(cls, values):
+        """Construct canonical scalar state from an integration-stage vector."""
         return cls(*(float(value) for value in values))
 
 
@@ -152,6 +155,7 @@ class ReducedFurutaPlant:
         start = self.state.as_array()
 
         def derivative(values):
+            """Evaluate one RK4 stage with velocity-dependent motor torque."""
             torque = torque_function(float(values[2]))
             return self.derivative(values, torque)
 

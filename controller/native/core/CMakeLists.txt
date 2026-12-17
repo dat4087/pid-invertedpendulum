@@ -6,3 +6,9 @@ target_include_directories(
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 target_link_libraries(pidpendulum_controller_core INTERFACE pidpendulum_contracts)
+
+if(BUILD_TESTING)
+  add_executable(controller_runtime_test tests/runtime_test.cpp)
+  target_link_libraries(controller_runtime_test PRIVATE pidpendulum_controller_core)
+  add_test(NAME controller_runtime_test COMMAND controller_runtime_test)
+endif()

@@ -1,0 +1,360 @@
+#pragma once
+
+// Allocation-free building blocks for the native control runtime.
+//
+// These classes contain no clocks, hardware access, IPC, logging, or dynamic
+// allocation. The future daemon will gather runtime events and samples, call
+// these objects in the fixed pipeline order documented in interfaces.hpp, and
+// apply only the final limited action to its backend.
+
+#include <pidpendulum/interfaces.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace pidpendulum {
+
+// Process lifecycle is deliberately separate from ControllerMode. Boot and
+// shutdown describe native process ownership, not portable control-law modes,
+// and therefore do not require a shared contract-schema change.
+/// Native process states that determine whether motor intent may propagate.
+enum class RuntimeState : std::uint8_t {
+    boot = 0,
+    disarmed = 1,
+    armed_manual = 2,
+    fault = 3,
+    shutdown = 4,
+};
+
+/// Construct a zero-duty, diagnostic-off action for a non-DRIVE safe mode.
+constexpr Action safe_action(const BridgeMode mode = BridgeMode::standby) noexcept
+{
+    Action action {};
+    action.bridge_mode = mode;
+    action.duty = 0.0;
+    action.diagnostic_led_on = false;
+    return action;
+}
+
+/// Own fail-closed process lifecycle and latched runtime fault causes.
+class ModeManager {
+public:
+    /// Return the current lifecycle state without changing authorization.
+    RuntimeState state() const noexcept { return state_; }
+    /// Return every runtime fault accumulated since the last authorized reset.
+    Fault latched_faults() const noexcept { return latched_faults_; }
+
+    // Boot completion never arms output. Explicit arming remains a separate
+    // operation after configuration, capability, and self-test checks.
+    bool complete_boot(const bool self_test_passed) noexcept
+    {
+        if (state_ != RuntimeState::boot) {
+            return false;
+        }
+        if (!self_test_passed) {
+            enter_fault(Fault::backend_error);
+            return false;
+        }
+        state_ = RuntimeState::disarmed;
+        return true;
+    }
+
+    // Grant manual authority only from a clean disarmed state after the daemon
+    // has combined its capability, self-test, lease, and operator checks.
+    bool arm_manual(const bool prerequisites_satisfied) noexcept
+    {
+        if (state_ != RuntimeState::disarmed || !prerequisites_satisfied ||
+            latched_faults_ != Fault::none) {
+            return false;
+        }
+        state_ = RuntimeState::armed_manual;
+        return true;
+    }
+
+    // Remove manual authority without clearing faults or entering shutdown.
+    bool disarm() noexcept
+    {
+        if (state_ != RuntimeState::armed_manual) {
+            return false;
+        }
+        state_ = RuntimeState::disarmed;
+        return true;
+    }
+
+    /// Latch a diagnosed cause and revoke authority unless already shut down.
+    void enter_fault(const Fault cause) noexcept
+    {
+        // A fault with no cause would make diagnostics and recovery ambiguous.
+        // Treat it as a backend failure rather than silently entering a state
+        // that cannot explain why motor authority was removed.
+        latched_faults_ = latched_faults_ |
+                          (cause == Fault::none ? Fault::backend_error : cause);
+        if (state_ != RuntimeState::shutdown) {
+            state_ = RuntimeState::fault;
+        }
+    }
+
+    // Faults may be cleared only while already fail-safe. The daemon will call
+    // this after an explicit operator reset and repeated prerequisite checks.
+    bool reset_faults(const bool reset_authorized) noexcept
+    {
+        if (state_ != RuntimeState::fault || !reset_authorized) {
+            return false;
+        }
+        latched_faults_ = Fault::none;
+        state_ = RuntimeState::disarmed;
+        return true;
+    }
+
+    /// Irreversibly remove authority for the remaining process lifetime.
+    void begin_shutdown() noexcept { state_ = RuntimeState::shutdown; }
+
+    /// Report whether the current lifecycle state permits motor intent.
+    bool motor_output_permitted() const noexcept
+    {
+        return state_ == RuntimeState::armed_manual &&
+               latched_faults_ == Fault::none;
+    }
+
+    // Keep lifecycle authorization in the action pipeline rather than relying
+    // on every daemon call site to remember a separate boolean check.
+    Action authorize(const Action& requested) const noexcept
+    {
+        return motor_output_permitted() ? requested : safe_action();
+    }
+
+private:
+    RuntimeState state_ = RuntimeState::boot;
+    Fault latched_faults_ = Fault::none;
+};
+
+/// State requirements and safe bridge response used by the supervisor.
+struct SafetyPolicy {
+    // Phase 3 manual operation requires all state components. Later experiment
+    // profiles may narrow this mask for sensor-specific characterization.
+    Validity required_validity =
+        Validity::arm_position | Validity::pendulum_position |
+        Validity::arm_velocity | Validity::pendulum_velocity;
+    BridgeMode fault_bridge_mode = BridgeMode::standby;
+};
+
+/// Latch invalid state/schema/upstream faults and substitute a safe action.
+class StateSafetySupervisor final : public SafetySupervisor {
+public:
+    /// Copy and sanitize policy so DRIVE can never become a fault response.
+    explicit StateSafetySupervisor(const SafetyPolicy policy = {}) noexcept
+        : policy_(sanitize(policy))
+    {
+    }
+
+    /// Clear supervisor faults; callers may do this only while disarmed.
+    void reset() noexcept override { latched_faults_ = Fault::none; }
+
+    // Validate required state and intent contracts, then either preserve intent
+    // or return the configured safe action. A failure remains latched.
+    Action filter(const EstimatedState& state,
+                  const Action& requested) noexcept override
+    {
+        if (state.schema_version != contract_schema_version ||
+            requested.schema_version != contract_schema_version) {
+            latch(Fault::backend_error);
+        }
+        if (!supports_validity(state.validity, policy_.required_validity)) {
+            latch(Fault::sensor_invalid);
+        }
+        if (!required_values_are_finite(state, policy_.required_validity)) {
+            latch(Fault::sensor_invalid);
+        }
+        latched_faults_ = latched_faults_ | state.faults;
+        if (latched_faults_ != Fault::none) {
+            return safe_action(policy_.fault_bridge_mode);
+        }
+        return requested;
+    }
+
+    /// Return every safety cause accumulated since reset.
+    Fault latched_faults() const noexcept { return latched_faults_; }
+    /// Report whether filtering has entered its latched fail-safe condition.
+    bool faulted() const noexcept { return latched_faults_ != Fault::none; }
+
+private:
+    /// Replace an unsafe DRIVE fault response with fail-closed STANDBY.
+    static constexpr SafetyPolicy sanitize(SafetyPolicy policy) noexcept
+    {
+        // DRIVE is never a safe fault response. Reject it locally even if an
+        // upstream configuration validator should already have done so.
+        if (policy.fault_bridge_mode == BridgeMode::drive) {
+            policy.fault_bridge_mode = BridgeMode::standby;
+        }
+        return policy;
+    }
+
+    /// Return whether every policy-required validity bit is present.
+    static constexpr bool supports_validity(const Validity available,
+                                            const Validity required) noexcept
+    {
+        return (static_cast<std::uint32_t>(available) &
+                static_cast<std::uint32_t>(required)) ==
+               static_cast<std::uint32_t>(required);
+    }
+
+    /// Verify finiteness only for numeric fields required by this policy.
+    static bool required_values_are_finite(const EstimatedState& state,
+                                           const Validity required) noexcept
+    {
+        return (!has_validity(required, Validity::arm_position) ||
+                std::isfinite(state.arm_position_rad)) &&
+               (!has_validity(required, Validity::pendulum_position) ||
+                std::isfinite(state.pendulum_position_rad)) &&
+               (!has_validity(required, Validity::arm_velocity) ||
+                std::isfinite(state.arm_velocity_rad_s)) &&
+               (!has_validity(required, Validity::pendulum_velocity) ||
+                std::isfinite(state.pendulum_velocity_rad_s));
+    }
+
+    /// Accumulate a fault without permitting a later valid sample to clear it.
+    void latch(const Fault cause) noexcept
+    {
+        latched_faults_ = latched_faults_ | cause;
+    }
+
+    SafetyPolicy policy_ {};
+    Fault latched_faults_ = Fault::none;
+};
+
+/// Final normalized-duty magnitude and rate limits in duty units per second.
+struct OutputLimits {
+    double maximum_duty = 0.0;
+    // Maximum absolute duty change per second. Zero prohibits DRIVE authority.
+    double maximum_duty_slew_per_s = 0.0;
+};
+
+/// Apply the final duty clamp and slew limit immediately before backend I/O.
+class DutyOutputLimiter final : public OutputLimiter {
+public:
+    /// Sanitize invalid configuration to zero authority rather than guessing.
+    explicit DutyOutputLimiter(const OutputLimits limits) noexcept
+        : limits_(sanitize(limits))
+    {
+    }
+
+    /// Forget prior DRIVE output so any later re-arm ramps upward from zero.
+    void reset() noexcept override
+    {
+        previous_duty_ = 0.0;
+        previous_was_drive_ = false;
+    }
+
+    // Normalize non-DRIVE duty and fail safe on malformed actions or timing;
+    // otherwise clamp magnitude before applying the configured slew rate.
+    Action apply_limits(const Action& permitted, const double dt_s) noexcept override
+    {
+        if (permitted.schema_version != contract_schema_version ||
+            !valid_bridge_mode(permitted.bridge_mode) ||
+            !std::isfinite(permitted.duty) || !std::isfinite(dt_s) ||
+            dt_s <= 0.0) {
+            reset();
+            return safe_action();
+        }
+
+        if (permitted.bridge_mode != BridgeMode::drive) {
+            // Non-DRIVE modes have no meaningful duty. Resetting history makes
+            // every later re-arm ramp from zero instead of stale authority.
+            reset();
+            Action result = permitted;
+            result.duty = 0.0;
+            return result;
+        }
+
+        const double bounded = std::clamp(
+            permitted.duty, -limits_.maximum_duty, limits_.maximum_duty);
+        const double starting_duty = previous_was_drive_ ? previous_duty_ : 0.0;
+        const double maximum_change = limits_.maximum_duty_slew_per_s * dt_s;
+        const double limited = std::clamp(
+            bounded, starting_duty - maximum_change,
+            starting_duty + maximum_change);
+        Action result = permitted;
+        result.duty = limited;
+        previous_duty_ = limited;
+        previous_was_drive_ = true;
+        return result;
+    }
+
+private:
+    /// Recognize only bridge values defined by the shared contract schema.
+    static constexpr bool valid_bridge_mode(const BridgeMode mode) noexcept
+    {
+        return mode == BridgeMode::standby || mode == BridgeMode::coast ||
+               mode == BridgeMode::brake || mode == BridgeMode::drive;
+    }
+
+    /// Convert malformed limiter configuration into conservative zero authority.
+    static OutputLimits sanitize(OutputLimits limits) noexcept
+    {
+        if (!std::isfinite(limits.maximum_duty) || limits.maximum_duty < 0.0) {
+            limits.maximum_duty = 0.0;
+        }
+        if (!std::isfinite(limits.maximum_duty_slew_per_s) ||
+            limits.maximum_duty_slew_per_s < 0.0) {
+            limits.maximum_duty_slew_per_s = 0.0;
+        }
+        limits.maximum_duty = std::min(limits.maximum_duty, 1.0);
+        return limits;
+    }
+
+    OutputLimits limits_ {};
+    double previous_duty_ = 0.0;
+    bool previous_was_drive_ = false;
+};
+
+/// Controller implementation that requests STANDBY for every input.
+class DisabledController final : public Controller {
+public:
+    /// Disabled control has no internal state to clear.
+    void reset() noexcept override { }
+    /// Ignore state and timing because output always remains safely disabled.
+    Action step(const EstimatedState&, double) noexcept override
+    {
+        return safe_action();
+    }
+};
+
+/// Hold operator test intent for later lifecycle, safety, and limiter filtering.
+class ManualController final : public Controller {
+public:
+    /// Disable output and erase the last operator duty request.
+    void reset() noexcept override
+    {
+        enabled_ = false;
+        requested_duty_ = 0.0;
+    }
+
+    // Store intent without clamping it: the final limiter must remain the one
+    // authoritative location for magnitude and slew constraints.
+    void set_request(const double duty, const bool enabled) noexcept
+    {
+        requested_duty_ = duty;
+        enabled_ = enabled;
+    }
+
+    // Emit DRIVE only for enabled, finite intent and a valid positive interval;
+    // malformed input returns STANDBY before it reaches the safety pipeline.
+    Action step(const EstimatedState&, const double dt_s) noexcept override
+    {
+        if (!enabled_ || !std::isfinite(requested_duty_) ||
+            !std::isfinite(dt_s) || dt_s <= 0.0) {
+            return safe_action();
+        }
+        Action action {};
+        action.bridge_mode = BridgeMode::drive;
+        action.duty = requested_duty_;
+        return action;
+    }
+
+private:
+    double requested_duty_ = 0.0;
+    bool enabled_ = false;
+};
+
+} // namespace pidpendulum

@@ -1,0 +1,33 @@
+# Native controller core
+
+This directory contains dependency-light, allocation-free components intended
+to run inside the future BeagleBone Blue control daemon and in host-native
+tests. It does not access hardware, clocks, IPC, files, or logging.
+
+The Phase 3 foundation is in `include/pidpendulum/runtime.hpp`:
+
+- `ModeManager` owns boot, disarmed, armed-manual, fault, and shutdown process
+  lifecycle. Faults latch until an explicit authorized reset while safe.
+- `StateSafetySupervisor` verifies schema, required validity, finite state
+  values, and upstream faults. Any failure returns the configured non-DRIVE
+  safe action and remains latched until reset.
+- `DutyOutputLimiter` applies the final duty clamp and duty-per-second slew
+  limit. Non-DRIVE output resets its history so later arming ramps from zero.
+- `DisabledController` always requests STANDBY.
+- `ManualController` provides a bounded-test request source; its output is only
+  intent and must still pass through lifecycle authorization, safety, and the
+  output limiter.
+
+The required native pipeline order is:
+
+```text
+controller request
+  -> mode-manager authorization
+  -> safety-supervisor filter
+  -> output limiter
+  -> backend apply
+```
+
+None of these software layers constitutes motor-current protection or an
+independent hardware watchdog. The daemon and BeagleBone adapters will be added
+in later Phase 3 slices, and powered motion remains deferred to Phase 5.

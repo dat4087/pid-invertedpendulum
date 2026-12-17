@@ -38,10 +38,12 @@ from pidpendulum.contracts import (
     ],
 )
 def test_wire_round_trip(value):
+    """Protect lossless decoding for every shared Python contract type."""
     assert type(value).from_wire(value.to_wire()) == value
 
 
 def test_raw_sample_golden_encoding():
+    """Lock raw-sample byte order and widths against native fixture drift."""
     sample = RawSample(
         validity=Validity.ARM_ENCODER,
         sequence=1,
@@ -57,6 +59,7 @@ def test_raw_sample_golden_encoding():
 
 
 def test_estimated_state_golden_encoding():
+    """Lock estimated-state byte order and SI binary64 field representation."""
     state = EstimatedState(
         validity=Validity.ARM_POSITION,
         sequence=1,
@@ -74,11 +77,13 @@ def test_estimated_state_golden_encoding():
 
 
 def test_action_golden_encoding():
+    """Lock bridge enum, signed duty, and diagnostic flag wire positions."""
     action = Action(bridge_mode=BridgeMode.DRIVE, duty=-0.25, diagnostic_led_on=True)
     assert action.to_wire().hex() == "020003000000000000d0bf01"
 
 
 def test_zero_requires_explicit_validity():
+    """Prove unavailable sensor data cannot masquerade as a measured zero."""
     unavailable = RawSample(arm_encoder_count=0)
     measured_zero = dataclasses.replace(unavailable, validity=Validity.ARM_ENCODER)
     assert not (unavailable.validity & Validity.ARM_ENCODER)
@@ -86,11 +91,13 @@ def test_zero_requires_explicit_validity():
 
 
 def test_unknown_schema_is_rejected():
+    """Fail closed when a writer requests unsupported contract semantics."""
     value = RawSample(schema_version=CONTRACT_SCHEMA_VERSION + 1)
     with pytest.raises(ValueError, match="schema version"):
         value.to_wire()
 
 
 def test_action_rejects_out_of_range_duty():
+    """Keep malformed normalized duty outside the native/Python boundary."""
     with pytest.raises(ValueError, match="duty"):
         Action(bridge_mode=BridgeMode.DRIVE, duty=1.01).to_wire()

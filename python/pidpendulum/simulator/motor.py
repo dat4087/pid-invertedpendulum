@@ -39,6 +39,7 @@ class MotorParameters:
     brake_resistance_ohm: float = 0.30
 
     def validate(self):
+        """Reject nonpositive provisional electrical and drivetrain parameters."""
         if min(dataclasses.astuple(self)) <= 0.0:
             raise ValueError("all initial motor parameters must be positive")
 

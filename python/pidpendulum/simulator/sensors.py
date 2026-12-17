@@ -29,6 +29,7 @@ class SensorParameters:
     pendulum_sign: int = 1
 
     def validate(self):
+        """Reject unusable resolutions, polarities, and calibration ordering."""
         if self.encoder_counts_per_revolution <= 0 or self.adc_bits <= 0:
             raise ValueError("sensor resolutions must be positive")
         if self.encoder_sign not in (-1, 1) or self.pendulum_sign not in (-1, 1):
@@ -46,6 +47,7 @@ class SensorModel:
 
     @property
     def adc_max_count(self):
+        """Return the largest unsigned code for the configured ADC width."""
         return (1 << self.parameters.adc_bits) - 1
 
     def sample(self, state, sequence, timestamp_ns, battery_voltage_v):

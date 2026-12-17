@@ -153,6 +153,14 @@ pixi run experiment --backend sim \
 
 ## 5. Phase 3: reusable native runtime
 
+Status: in progress. The first hardware-independent slice implements an
+allocation-free native mode manager, latched state safety supervisor, final
+duty/slew output limiter, and disabled/manual controllers. Native tests cover
+fail-closed lifecycle transitions, explicit fault reset, missing and non-finite
+state, upstream faults, invalid timing, duty clamping, slew limiting, and safe
+controller reset. Scheduling, runtime health inputs, IPC, telemetry transport,
+hardware ownership, and daemon composition remain to be implemented.
+
 ### Deliverables
 
 - Extract scheduling, IPC, telemetry, heartbeat, and safe cleanup from
