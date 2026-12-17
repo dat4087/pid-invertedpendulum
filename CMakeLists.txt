@@ -10,4 +10,5 @@ endif()
 
 if(BUILD_BEAGLEBONE_APPS)
   add_subdirectory(apps/hello_led)
+  add_subdirectory(apps/hello_integration/native)
 endif()
