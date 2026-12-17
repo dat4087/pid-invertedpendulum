@@ -17,8 +17,9 @@ namespace {
 
 timespec from_nanoseconds(const std::int64_t nanoseconds)
 {
-    return timespec{nanoseconds / nanoseconds_per_second,
-                    nanoseconds % nanoseconds_per_second};
+    return timespec{
+        static_cast<time_t>(nanoseconds / nanoseconds_per_second),
+        static_cast<long>(nanoseconds % nanoseconds_per_second)};
 }
 
 bool enable_realtime_scheduling()
