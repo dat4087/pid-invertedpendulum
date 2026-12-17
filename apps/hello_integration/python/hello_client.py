@@ -11,7 +11,6 @@ import argparse
 import socket
 import sys
 
-
 DEFAULT_SOCKET_PATH = "/tmp/pid-inverted-pendulum-hello.sock"
 
 
@@ -64,14 +63,14 @@ def main():
     if arguments.command == "ping":
         command = "PING"
     elif arguments.command == "blink":
-        command = "BLINK {}".format(arguments.count)
+        command = f"BLINK {arguments.count}"
     else:
         command = "SHUTDOWN"
 
     try:
         response = send_command(command, arguments.socket)
     except (OSError, RuntimeError) as error:
-        print("hello_client: {}".format(error), file=sys.stderr)
+        print(f"hello_client: {error}", file=sys.stderr)
         return 1
 
     print(response)

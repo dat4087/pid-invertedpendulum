@@ -11,7 +11,6 @@ import subprocess
 import time
 
 import pytest
-
 from hello_client import send_command
 
 
@@ -23,7 +22,7 @@ def wait_for_socket(socket_path, process, timeout_s=5.0):
             return
         if process.poll() is not None:
             output, _ = process.communicate()
-            pytest.fail("native service exited early:\n{}".format(output))
+            pytest.fail(f"native service exited early:\n{output}")
         time.sleep(0.05)
     pytest.fail("native service did not create its socket")
 

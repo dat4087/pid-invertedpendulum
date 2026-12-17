@@ -13,7 +13,6 @@ import subprocess
 import time
 
 import pytest
-
 from control_loop_client import parse_status, run_supervised, send_command
 
 
@@ -25,7 +24,7 @@ def wait_for_socket(socket_path, process, timeout_s=5.0):
             return
         if process.poll() is not None:
             output, _ = process.communicate()
-            pytest.fail("native service exited early:\n{}".format(output))
+            pytest.fail(f"native service exited early:\n{output}")
         time.sleep(0.05)
     pytest.fail("native service did not create its socket")
 
@@ -38,7 +37,7 @@ def wait_for_state(expected, socket_path, timeout_s=2.0):
         if status["state"] == expected:
             return status
         time.sleep(0.02)
-    pytest.fail("service did not enter state {}".format(expected))
+    pytest.fail(f"service did not enter state {expected}")
 
 
 def test_200_hz_loop_supervision_and_timeout(tmp_path):
@@ -96,9 +95,7 @@ def test_200_hz_loop_supervision_and_timeout(tmp_path):
         # Malformed input must be rejected without terminating the service.
         error = send_command("NOT_A_COMMAND", str(socket_path))
         assert error.startswith("ERR ")
-        assert send_command("SHUTDOWN", str(socket_path)) == (
-            "OK shutdown_requested"
-        )
+        assert send_command("SHUTDOWN", str(socket_path)) == ("OK shutdown_requested")
         assert process.wait(timeout=5.0) == 0
     finally:
         # SHUTDOWN is the normal path; terminate is a test isolation fallback

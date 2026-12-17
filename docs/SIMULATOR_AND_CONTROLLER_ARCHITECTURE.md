@@ -795,6 +795,48 @@ Controller
   OutputLimiter     duty/rate/current-model limits and bridge mode
 ```
 
+Each component has a narrow interface and may be selected by configuration:
+
+```text
+Backend.acquire()                         -> RawSample
+Calibration + Estimator.update(raw, dt)  -> EstimatedState
+Controller.step(state, dt)               -> requested Action
+SafetySupervisor.filter(state, action)   -> permitted Action
+OutputLimiter.apply_limits(action, dt)   -> applied Action
+Backend.apply(action)
+```
+
+The pipeline order is fixed even when an individual implementation is swapped.
+A controller cannot read hardware, a backend cannot select a control law, and
+an estimator cannot command an actuator. Production-candidate estimators and
+controllers are dependency-light C++ modules linked into the native daemon and
+exposed to Python through bindings for simulation and parity tests. Python-only
+reference or experimental modules may run in simulation, but they are not
+eligible for hardware deployment until ported and parity-tested.
+
+The native interfaces begin with these conceptual contracts:
+
+```cpp
+class Estimator {
+public:
+    virtual EstimatedState update(const RawSample&, double dt_s) = 0;
+};
+
+class Controller {
+public:
+    virtual Action step(const EstimatedState&, double dt_s) = 0;
+};
+
+class Backend {
+public:
+    virtual RawSample acquire() = 0;
+    virtual void apply(const Action&) = 0;
+};
+```
+
+Concrete real-time interfaces may avoid virtual dispatch, allocation, and
+exceptions, but must preserve these ownership boundaries.
+
 The in-process safety supervisor has final software authority and can replace
 any control action with COAST, BRAKE, or STANDBY. The configured fault response
 is state dependent: abrupt BRAKE may be less safe than COAST at high mechanical
@@ -802,12 +844,44 @@ energy. Controller modes and transition reasons are always logged. This
 software authority does not protect against a frozen process; independent
 motor-disable hardware is specified in [Safety requirements](#20-safety-requirements).
 
+### 10.1.1 Modes and replaceable modules
+
+The mode manager owns the high-level state machine:
+
+```text
+DISARMED -> CALIBRATE -> CHARACTERIZE -> SWING_UP -> CAPTURE -> BALANCE
+    ^             |             |            |          |          |
+    +-------------+-------------+------------+----------+------ FAULT
+```
+
+Not every run visits every state. Sensor calibration may use ADC only; manual
+encoder characterization requires no motor; motor characterization may require
+the motor, arm encoder, and battery voltage but not the pendulum sensor. Each
+experiment module declares required capabilities instead of assuming a fully
+connected mechanism:
+
+```yaml
+requires:
+  motor: true
+  arm_encoder: true
+  pendulum_adc: false
+  battery_voltage: true
+```
+
+`RawSample` retains a fixed field layout and explicit validity flags. A disabled,
+missing, stale, or faulted channel is marked invalid; it is never represented by
+a plausible zero. The native safety supervisor validates an experiment's
+capabilities before arming and remains authoritative in characterization modes.
+
 ### 10.2 Python phase
 
-The first implementation may place all components in Python. In simulation,
-time is supplied by the deterministic runner. On initial hardware, Python may
-be used only for low-energy characterization and interface tests, not relied on
-for the final balance safety loop.
+Python supplies the deterministic simulator, plant models, reference
+estimators/controllers, experiment runner, system identification, plots, and
+replay tools. Simulation time is supplied by the runner rather than read from
+the wall clock. Python may define new experimental control laws for rapid
+iteration, but hardware experiments send bounded recipes to the native daemon;
+Python never streams timing-sensitive motor commands or owns the final safety
+response.
 
 ### 10.3 Native phase
 
@@ -839,9 +913,12 @@ unless the connector assignment changes.
 
 The Python supervisor handles configuration, experiment scripts, safe arm/disarm
 requests, parameter sweeps, log conversion, plots, and dashboards. It talks to
-the native daemon over a Unix-domain socket. A stale or disconnected supervisor
-must not stop a stable controller, but an expired explicit command lease must
-prevent a new arm operation.
+the native daemon over a Unix-domain socket on the Blue and through an SSH-driven
+remote client from the Mac. A passive monitoring disconnect need not stop an
+otherwise authorized stable controller. Every characterization, swing-up, and
+initial balance experiment does require an explicit renewable command lease;
+lease expiration causes the native state machine to execute the configured safe
+transition and prevents a new arm operation.
 
 ## 11. Simulation/hardware interoperability
 
@@ -872,9 +949,37 @@ C++ controller daemon + BeagleBoneBackend
     -> deployed real-time controller
 ```
 
+The Mac exposes one experiment interface with backend selection rather than
+separate simulation and hardware programs:
+
+```sh
+pixi run experiment --backend sim \
+  --config config/experiments/lqr_balance.yaml
+
+pixi run experiment --backend blue \
+  --host beaglebone-blue \
+  --config config/experiments/lqr_balance.yaml
+
+pixi run experiment --backend replay \
+  --log results/run-001
+```
+
+The `blue` command configures and supervises a native daemon; it does not move
+the feedback loop onto the Mac. All backends produce the same run manifest,
+telemetry schema, metrics, and plots. Multiple simulations may run concurrently.
+The Blue daemon holds an exclusive hardware-owner lock so only one physical
+experiment can arm outputs at a time.
+
 Controller configuration and calibration use the same schema in every mode.
 Backend-only properties such as solver tolerance or ADC channel are separate so
 that control-law behavior does not accidentally depend on the backend.
+
+Characterization is also backend-independent. A motor-step, ADC sweep, free
+decay, or encoder-direction experiment is an experiment module with declared
+capabilities and bounds. The simulator can execute the same recipe against a
+plant/sensor model; the Blue executes its bounded native representation. This
+permits dry runs, expected-response tests, and log comparison before hardware
+motion.
 
 ### 11.3 Parity tests
 
@@ -1402,6 +1507,13 @@ nonlinear.
 
 ## 17. Control algorithms to implement and compare
 
+Algorithms are registered modules selected by immutable configuration ID. A
+module declares its supported modes, required state fields, parameters, reset
+behavior, and numeric version. The mode manager composes modules rather than
+embedding swing-up, capture, and balance into one untestable function. Every
+production module supports deterministic reset and step operations with no
+hardware access, allocation, wall-clock reads, or logging inside `step()`.
+
 Implement controllers in this order:
 
 1. **Open-loop characterization controller.** Bounded steps/chirps with no
@@ -1419,6 +1531,13 @@ Implement controllers in this order:
    nonlinear observer/EKF only after sensor/model residuals justify it.
 7. **Optional robust/MPC experiments.** Only after the classical controller is
    understood, repeatable, and safe.
+
+Characterization controllers are first-class modules, including disabled
+output, fixed bounded pulse, step sequence, chirp, coast/brake comparison, and
+manual-motion acquisition. They pass through the same safety supervisor and
+output limiter as balance controllers. This allows motor, encoder, ADC, and
+coupled tests in any validated combination without adding one-off hardware
+paths.
 
 ### 17.1 LQR upright stabilizer
 
@@ -1728,13 +1847,18 @@ coordinates rather than copied from another project.
 ## 18. Configuration and proposed repository layout
 
 ```text
+contracts/
+  native/                 fixed-layout C++ RawSample/State/Action/Telemetry
+  python/                 Python representations and conversion helpers
+  tests/                  layout, serialization, units, and parity tests
+
 controller/
-  python/                 reference controller and estimator implementation
-  native/                 dependency-light C++ controller/estimator core
-  design/lqr.py           linearize, discretize, solve, and report LQR gains
-  design/validate_lqr.py  independent solver and nonlinear acceptance checks
-  include/                common fixed-layout contracts
-  tests/                  parity, replay, state-machine, safety tests
+  native/core/            estimator, mode, safety, limiter interfaces
+  native/algorithms/      manual, compatibility, LQR, swing-up modules
+  python/reference/       readable reference implementations
+  python/bindings/        pybind11 exposure of production C++ modules
+  design/                 linearization, gain design, independent validation
+  tests/                  algorithm, transition, limiter, and parity tests
 
 simulator/
   plant.py                coupled electromechanical state derivative
@@ -1748,10 +1872,24 @@ simulator/
   visualization.py        standard plots and animation
 
 hardware/beaglebone_blue/
-  backend.cpp             librobotcontrol adapter
-  daemon.cpp              real-time loop and IPC
-  supervisor.py           experiment/arm/log interface
+  io/                     ADC, encoder, motor, battery adapters
+  backend.cpp             composed librobotcontrol backend
+  daemon.cpp              200 Hz runtime, safety, controller, and IPC
+  ipc/                    non-real-time command and telemetry service
   systemd/                eventual service definitions
+
+experiments/
+  motor/                  pulse, step, chirp, coast/brake recipes
+  encoder/                direction, count scale, rollover, rate tests
+  pendulum_adc/           sweep, calibration, noise, and rail tests
+  coupled/                free decay, friction, and model-validation tests
+
+python/pidpendulum/
+  experiment.py           common sim/blue/replay command-line entry point
+  remote.py               Mac-to-Blue deployment and supervision
+  replay.py               canonical log replay
+  logging.py              run manifests and telemetry conversion
+  plotting.py             shared reports and comparison plots
 
 config/
   plant/
@@ -1764,20 +1902,29 @@ config/
     schema.json
     recoverable_tap.yaml
     unrecoverable_tap.yaml
+  experiments/            backend-independent experiment manifests
   calibration/
 
-logs/                     ignored generated data
+results/                  ignored run directories and generated reports
 tools/
-  characterize_motor.py
-  characterize_friction.py
-  calibrate_sensors.py
-  replay.py
-  plot_run.py
+  remote_control_loop_demo.sh
+
+apps/                     staged executable vertical slices and diagnostics
+tests/                    cross-component scenario and acceptance tests
 ```
 
 Configuration files include a schema version, units, provenance, uncertainty,
 and validity status. Controller configuration references a plant/calibration
-profile by immutable ID or content hash.
+profile by immutable ID or content hash. Backend-independent experiment files
+select estimator, controller, characterization recipe, limits, and required
+capabilities. Backend-specific configuration selects only transport, solver, or
+physical channel details.
+
+The native contracts are authoritative for deployed fields and semantics.
+Python conversion/parity tests prevent a second independent interpretation from
+drifting. The control-plane protocol may remain human-readable while evolving,
+because it runs outside the real-time loop; tick telemetry and logs require an
+explicit version, units, endianness, numeric precision, and compatibility test.
 
 ### 18.1 Minimum viable vertical slice
 

@@ -1,0 +1,11 @@
+# Board-side supervisor code runs on Python 3.7. Host simulation code may use a
+# newer interpreter, but repository-wide formatting and lint must not introduce
+# syntax that the reproduced BeagleBone image cannot parse.
+target-version = "py37"
+line-length = 88
+
+exclude = [
+  ".git",
+  ".pixi",
+  "build",
+]

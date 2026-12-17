@@ -3,8 +3,11 @@
 > [!IMPORTANT]
 > This repository is a BeagleBone Blue simulator and controller project that is
 > still in the design phase. No controller has yet been successfully run on the
-> physical pendulum. See `docs/SIMULATOR_AND_CONTROLLER_ARCHITECTURE.md` for the
-> proposed implementation and `docs/BRINGUP.md` before any powered test.
+> physical pendulum. See the
+> [simulator and controller architecture](docs/SIMULATOR_AND_CONTROLLER_ARCHITECTURE.md)
+> for the system design, the [implementation plan](docs/IMPLEMENTATION_PLAN.md)
+> for staged delivery, and the [bring-up guide](docs/BRINGUP.md) before any
+> powered test.
 
 ## Repository provenance
 
@@ -213,6 +216,43 @@ for simulation, replay, and hardware execution.
 The first milestone is a minimal native hardware application built on the Blue
 through VS Code Remote SSH. Simulation and control code will then be added using
 the repository layout proposed in the architecture document.
+
+### Host development with Pixi
+
+[Pixi](https://pixi.sh/) manages the reproducible macOS ARM64 environment for
+simulation, controller design, testing, formatting, and host-native builds:
+
+```sh
+pixi install
+pixi run check
+pixi run build-host
+```
+
+The committed `pixi.lock` fixes host dependency versions. The generated
+`.pixi/` environment is ignored by Git. Pixi is deliberately not used on the
+32-bit ARMv7 BeagleBone; the board continues to use the Debian and native tools
+documented in `docs/BRINGUP.md`.
+
+Remote tasks expect a PII-free SSH alias named `beaglebone-blue`:
+
+```sshconfig
+Host beaglebone-blue
+    HostName beaglebone.local
+    User <development-user>
+    IdentityFile <private-key-path>
+```
+
+With that alias configured, the Mac can drive the reproducible board workflow:
+
+```sh
+pixi run remote-build
+pixi run remote-test
+```
+
+These are convenience wrappers only. CMake, Ninja, and Python commands remain
+directly usable on the Blue without Pixi. Simulator-only Python may target the
+modern version in `pixi.toml`; board-side supervisor code must remain compatible
+with the image's Python 3.7 until that image changes.
 
 ## Historical STM32 development notes
 

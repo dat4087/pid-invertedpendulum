@@ -1,0 +1,85 @@
+# Pixi manages the macOS host-side simulator and developer tools. It is not the
+# BeagleBone Blue package manager: the board is 32-bit ARMv7 and continues to
+# use its documented Debian, CMake, Ninja, and lightweight venv environment.
+[workspace]
+name = "pid-inverted-pendulum"
+description = "Simulation and host-side tools for the BeagleBone Blue pendulum controller"
+channels = ["conda-forge"]
+platforms = ["osx-arm64"]
+
+[dependencies]
+python = "3.12.*"
+
+# Numerical simulation and controller design.
+numpy = ">=2,<3"
+scipy = ">=1.14,<2"
+matplotlib = ">=3.9,<4"
+control = ">=0.10,<0.11"
+pyyaml = ">=6,<7"
+
+# Host development, testing, formatting, and native configuration.
+pytest = ">=8,<10"
+ruff = ">=0.8,<1"
+mypy = ">=1.13,<2"
+cmake = ">=3.30,<5"
+ninja = ">=1.12,<2"
+
+[tasks.configure-host]
+cmd = "cmake -S . -B build/host -G Ninja -DBUILD_BEAGLEBONE_APPS=OFF -DCMAKE_BUILD_TYPE=Debug"
+description = "Configure a hardware-free native build on the Mac"
+
+[tasks.build-host]
+cmd = "cmake --build build/host"
+depends-on = ["configure-host"]
+description = "Build host-native targets"
+
+[tasks.test-host]
+cmd = "python -m pytest -q"
+description = "Run host-compatible Python tests"
+
+[tasks.format]
+cmd = "ruff format ."
+description = "Format Python sources"
+
+[tasks.format-check]
+cmd = "ruff format --check ."
+description = "Check Python formatting without modifying files"
+
+[tasks.lint]
+cmd = "ruff check ."
+description = "Lint Python sources"
+
+[tasks.check]
+depends-on = ["format-check", "lint", "test-host"]
+description = "Run all host-side checks"
+
+# Remote tasks require a PII-free SSH alias named `beaglebone-blue`. Configure
+# that alias in ~/.ssh/config with the board hostname, account, and key.
+[tasks.remote-update]
+cmd = "ssh beaglebone-blue 'cd pid-invertedpendulum && git pull --ff-only'"
+description = "Fast-forward the BeagleBone checkout"
+
+[tasks.remote-configure]
+cmd = "ssh beaglebone-blue 'cd pid-invertedpendulum && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug'"
+depends-on = ["remote-update"]
+description = "Configure the native BeagleBone build"
+
+[tasks.remote-build]
+cmd = "ssh beaglebone-blue 'cd pid-invertedpendulum && CMAKE_BUILD_PARALLEL_LEVEL=1 cmake --build build'"
+depends-on = ["remote-configure"]
+description = "Build serially on the memory-constrained BeagleBone"
+
+[tasks.remote-test]
+cmd = "ssh beaglebone-blue 'cd pid-invertedpendulum && HELLO_LED_SERVICE=\"$PWD/build/apps/hello_integration/native/hello_led_service\" CONTROL_LOOP_HELLO_SERVICE=\"$PWD/build/apps/control_loop_hello/native/control_loop_hello_service\" python3 -m pytest -q apps/hello_integration/python apps/control_loop_hello/python'"
+depends-on = ["remote-build"]
+description = "Build and run native/Python integration tests on the BeagleBone"
+
+[tasks.remote-test-control-loop]
+cmd = "ssh beaglebone-blue 'cd pid-invertedpendulum && CONTROL_LOOP_HELLO_SERVICE=\"$PWD/build/apps/control_loop_hello/native/control_loop_hello_service\" python3 -m pytest -q apps/control_loop_hello/python'"
+depends-on = ["remote-build"]
+description = "Build and dry-run-test the 200 Hz control-loop hello world without hardware I/O"
+
+[tasks.remote-demo-control-loop]
+cmd = "bash tools/remote_control_loop_demo.sh"
+depends-on = ["remote-build"]
+description = "Run the real LED backend under Python supervision on the BeagleBone"

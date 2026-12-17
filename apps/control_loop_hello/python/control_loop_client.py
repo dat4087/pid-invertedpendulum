@@ -15,7 +15,6 @@ import socket
 import sys
 import time
 
-
 DEFAULT_SOCKET_PATH = "/tmp/pid-inverted-pendulum-control-loop.sock"
 
 
@@ -73,7 +72,7 @@ def wait_for_state(expected_state, socket_path, timeout_s=1.0):
         if status.get("state") == expected_state:
             return status
         time.sleep(0.01)
-    raise RuntimeError("native service did not enter {}".format(expected_state))
+    raise RuntimeError(f"native service did not enter {expected_state}")
 
 
 def run_supervised(duration_s, socket_path):
@@ -138,16 +137,14 @@ def main():
                 raise ValueError("duration must be positive")
             status = run_supervised(arguments.duration, arguments.socket)
             # Sort fields to make logs and command-line output deterministic.
-            print("OK " + " ".join(
-                "{}={}".format(key, status[key]) for key in sorted(status)
-            ))
+            print("OK " + " ".join(f"{key}={status[key]}" for key in sorted(status)))
             return 0
 
         response = send_command(command_map[arguments.command], arguments.socket)
         print(response)
         return 0 if response.startswith("OK") else 1
     except (OSError, RuntimeError, ValueError) as error:
-        print("control_loop_client: {}".format(error), file=sys.stderr)
+        print(f"control_loop_client: {error}", file=sys.stderr)
         return 1
 
 

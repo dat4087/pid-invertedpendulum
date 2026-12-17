@@ -33,6 +33,7 @@ Thumbs.db
 .vscode/
 
 # Python simulator/controller state
+.pixi/
 .venv/
 venv/
 __pycache__/
