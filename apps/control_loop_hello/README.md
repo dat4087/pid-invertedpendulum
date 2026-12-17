@@ -72,16 +72,17 @@ supervisor and native service under the unprivileged development account while
 making startup fail unless both `SCHED_FIFO` and memory locking succeed:
 
 ```sh
-sudo setcap cap_sys_nice,cap_ipc_lock=ep \
+sudo /sbin/setcap cap_sys_nice,cap_ipc_lock=ep \
   ./build/apps/control_loop_hello/native/control_loop_hello_service
+/sbin/getcap ./build/apps/control_loop_hello/native/control_loop_hello_service
 ./build/apps/control_loop_hello/native/control_loop_hello_service \
   --require-realtime
 ```
 
 Rebuilding the executable may clear its capabilities. Inspect them with
-`getcap` and remove them when the test is complete with `setcap -r`. Production
-will assign privileges through a reviewed systemd service instead of modifying
-the build artifact.
+`/sbin/getcap` and remove them when the test is complete with
+`sudo /sbin/setcap -r`. Production will assign privileges through a reviewed
+systemd service instead of modifying the build artifact.
 
 The diagnostic socket currently inherits the service account's permissions.
 The production daemon will use a systemd-managed runtime directory, explicit

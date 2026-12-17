@@ -186,7 +186,7 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
   clang-format rsync curl tar ca-certificates \
   python3 python3-dev python3-venv python3-pip python3-setuptools \
   python3-wheel python3-pytest \
-  ccache valgrind cppcheck lcov jq tree i2c-tools
+  ccache valgrind cppcheck lcov jq tree i2c-tools libcap2-bin
 ```
 
 The versions installed from the Buster archive are intentionally old but form
