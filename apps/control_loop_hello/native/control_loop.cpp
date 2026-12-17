@@ -87,20 +87,58 @@ const char* to_string(const StopReason reason)
     return "unknown";
 }
 
+pidpendulum::Capability DryRunBackend::capabilities() const noexcept
+{
+    return pidpendulum::Capability::diagnostic_led;
+}
+
+pidpendulum::RawSample DryRunBackend::acquire() noexcept
+{
+    pidpendulum::RawSample sample;
+    sample.sequence = ++sequence_;
+    sample.timestamp_ns = monotonic_time_ns();
+    return sample;
+}
+
+bool DryRunBackend::apply(const pidpendulum::Action&) noexcept
+{
+    // Accept the same typed action as hardware without touching any output.
+    // This preserves loop and IPC behavior in automated board tests.
+    return true;
+}
+
 RobotControlLedBackend::~RobotControlLedBackend()
 {
     // Safe-state cleanup is deliberately duplicated at ownership boundaries;
     // a redundant off request is harmless, while an energized output is not.
-    set_led(false);
+    pidpendulum::Action safe_action;
+    apply(safe_action);
 }
 
-bool RobotControlLedBackend::set_led(const bool on)
+pidpendulum::Capability RobotControlLedBackend::capabilities() const noexcept
 {
-    return rc_led_set(RC_LED_GREEN, on ? 1 : 0) == 0;
+    return pidpendulum::Capability::diagnostic_led;
+}
+
+pidpendulum::RawSample RobotControlLedBackend::acquire() noexcept
+{
+    pidpendulum::RawSample sample;
+    sample.sequence = ++sequence_;
+    sample.timestamp_ns = monotonic_time_ns();
+    return sample;
+}
+
+bool RobotControlLedBackend::apply(const pidpendulum::Action& action) noexcept
+{
+    // This diagnostic adapter deliberately ignores motor duty and bridge mode:
+    // no motor is connected in the hello-world slice. It maps only the
+    // orthogonal diagnostic flag to the Blue's green LED. The later motor
+    // backend will instead implement every bridge mode explicitly.
+    return rc_led_set(RC_LED_GREEN, action.diagnostic_led_on ? 1 : 0) == 0;
 }
 
 ControlLoop::ControlLoop(CommandMailbox& commands, TelemetryStore& telemetry,
-                         OutputBackend& backend,
+                         pidpendulum::Backend& backend,
                          volatile std::sig_atomic_t& signal_stop,
                          const LoopOptions options)
     : commands_(commands), telemetry_(telemetry), backend_(backend),
@@ -176,6 +214,13 @@ bool ControlLoop::run()
         // more entire periods were missed, skip those deadlines rather than
         // executing a burst of stale control iterations to catch up.
         const std::int64_t now_ns = monotonic_time_ns();
+        // Even this LED-only slice acquires through the common contract. Its
+        // sample has no sensor-validity bits, making absent data unambiguous.
+        const pidpendulum::RawSample sample = backend_.acquire();
+        current.timing.schema_version = pidpendulum::contract_schema_version;
+        current.timing.sequence = current.tick_count + 1;
+        current.timing.release_time_ns = next_deadline_ns;
+        current.timing.acquisition_time_ns = sample.timestamp_ns;
         const std::int64_t lateness_ns = std::max<std::int64_t>(
             0, now_ns - next_deadline_ns);
         current.maximum_lateness_ns =
@@ -186,7 +231,11 @@ bool ControlLoop::run()
             current.missed_deadlines += skipped;
             next_deadline_ns +=
                 static_cast<std::int64_t>(skipped) * control_period_ns;
+            current.timing.skipped_periods = skipped;
+        } else {
+            current.timing.skipped_periods = 0;
         }
+        current.timing.lateness_ns = lateness_ns;
 
         // IPC expresses intent only. The native loop makes the final state
         // decision and independently enforces supervisor-heartbeat freshness.
@@ -220,11 +269,24 @@ bool ControlLoop::run()
         }
         const bool desired_led =
             active && ((active_ticks / blink_half_period_ticks) % 2 == 0);
+        pidpendulum::Action requested_action;
+        requested_action.bridge_mode =
+            desired_led ? pidpendulum::BridgeMode::drive
+                        : pidpendulum::BridgeMode::standby;
+        requested_action.duty = desired_led ? 1.0 : 0.0;
+        requested_action.diagnostic_led_on = desired_led;
+        current.timing.requested_action = requested_action;
+        current.timing.applied_action = requested_action;
         // Avoid redundant hardware writes, but treat any requested transition
         // failure as a latched native fault and immediately request LED off.
+        // DRIVE/duty make the demonstration action resemble a future active
+        // motor command, while diagnostic_led_on is the only field interpreted
+        // by this temporary backend.
         if (desired_led != last_led_command) {
-            if (!backend_.set_led(desired_led)) {
-                backend_.set_led(false);
+            if (!backend_.apply(requested_action)) {
+                const pidpendulum::Action safe_action;
+                backend_.apply(safe_action);
+                current.timing.applied_action = safe_action;
                 last_led_command = false;
                 fault_latched = true;
                 commands_.enable_requested.store(false);
@@ -238,6 +300,8 @@ bool ControlLoop::run()
         // Publish only after state and output decisions for this tick are
         // complete, so Python sees a coherent end-of-iteration snapshot.
         current.led_on = last_led_command;
+        current.timing.execution_time_ns =
+            std::max<std::int64_t>(0, monotonic_time_ns() - now_ns);
         ++current.tick_count;
         ++current.sequence;
         telemetry_.publish(current);
@@ -250,7 +314,7 @@ bool ControlLoop::run()
 
     // Shutdown has a single observable result regardless of why the loop left:
     // output off and a final DISARMED/shutdown telemetry snapshot.
-    backend_.set_led(false);
+    backend_.apply(pidpendulum::Action{});
     current.led_on = false;
     current.state = ControllerState::disarmed;
     current.reason = StopReason::shutdown;

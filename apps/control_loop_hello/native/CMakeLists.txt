@@ -35,6 +35,7 @@ target_include_directories(
 target_link_libraries(
   control_loop_hello_service
   PRIVATE
+    pidpendulum_controller_core
     "${ROBOTCONTROL_LIBRARY}"
     Threads::Threads
 )

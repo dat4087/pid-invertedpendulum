@@ -167,6 +167,12 @@ std::string IpcServer::status_response() const
              << " period_us=" << control_period_ns / 1'000
              << " missed=" << status.missed_deadlines
              << " max_late_us=" << status.maximum_lateness_ns / 1'000
+             << " last_late_us=" << status.timing.lateness_ns / 1'000
+             << " execution_us=" << status.timing.execution_time_ns / 1'000
+             << " skipped=" << status.timing.skipped_periods
+             << " bridge="
+             << static_cast<unsigned>(status.timing.applied_action.bridge_mode)
+             << " duty=" << status.timing.applied_action.duty
              << " realtime=" << (status.realtime_scheduling ? 1 : 0)
              << " memory_locked=" << (status.memory_locked ? 1 : 0)
              << " led=" << (status.led_on ? 1 : 0);

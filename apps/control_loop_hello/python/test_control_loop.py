@@ -62,6 +62,13 @@ def test_200_hz_loop_supervision_and_timeout(tmp_path):
         # source of flaky tests.
         initial = parse_status(send_command("PING", str(socket_path)))
         assert initial["period_us"] == "5000"
+        # Shared TimingTelemetry is projected into the existing text protocol
+        # without changing command framing or the original fields.
+        assert int(initial["last_late_us"]) >= 0
+        assert int(initial["execution_us"]) >= 0
+        assert int(initial["skipped"]) >= 0
+        assert initial["bridge"] == "0"
+        assert float(initial["duty"]) == 0.0
         initial_ticks = int(initial["ticks"])
         time.sleep(0.12)
         later = parse_status(send_command("STATUS", str(socket_path)))
@@ -73,10 +80,14 @@ def test_200_hz_loop_supervision_and_timeout(tmp_path):
         assert send_command("START", str(socket_path)) == "OK start_requested"
         active = wait_for_state("ACTIVE", socket_path)
         assert active["led"] in ("0", "1")
+        assert active["bridge"] == "3"
+        assert float(active["duty"]) == 1.0
 
         timed_out = wait_for_state("DISARMED", socket_path, timeout_s=2.0)
         assert timed_out["reason"] == "heartbeat_timeout"
         assert timed_out["led"] == "0"
+        assert timed_out["bridge"] == "0"
+        assert float(timed_out["duty"]) == 0.0
 
         # Then exercise explicit heartbeat and STOP transitions.
         assert send_command("START", str(socket_path)) == "OK start_requested"

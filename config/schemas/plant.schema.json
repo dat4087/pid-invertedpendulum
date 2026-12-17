@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "plant.schema.json",
+  "title": "Pendulum plant profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "profile_id", "status", "parameters"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "profile_id": {"type": "string", "minLength": 1},
+    "status": {"enum": ["estimated", "characterized", "invalid"]},
+    "provenance": {"type": "string"},
+    "parameters": {
+      "type": "object",
+      "description": "Named SI parameters; parameter names become schema fields as the model is implemented.",
+      "additionalProperties": {"type": "number"}
+    }
+  }
+}

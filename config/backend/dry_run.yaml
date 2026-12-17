@@ -1,0 +1,6 @@
+schema_version: 1
+backend_id: dry-run
+kind: dry_run
+capabilities:
+  - diagnostic_led
+options: {}

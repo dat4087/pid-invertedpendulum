@@ -1,0 +1,102 @@
+#pragma once
+
+// Narrow ownership boundaries for replaceable backends, estimators, and
+// controllers. Concrete real-time implementations may use static dispatch,
+// but must preserve these semantics and must not allocate in step methods.
+
+#include <pidpendulum/contracts.hpp>
+
+namespace pidpendulum {
+
+struct ExperimentRequirements {
+    // Union of every facility that must be available for the complete run.
+    Capability required_capabilities = Capability::none;
+};
+
+constexpr bool supports_capabilities(const Capability available,
+                                     const Capability required) noexcept
+{
+    return (static_cast<std::uint32_t>(available) &
+            static_cast<std::uint32_t>(required)) ==
+           static_cast<std::uint32_t>(required);
+}
+
+constexpr bool admits_experiment(
+    const Capability available,
+    const ExperimentRequirements& requirements) noexcept
+{
+    return supports_capabilities(available,
+                                 requirements.required_capabilities);
+}
+
+class Backend {
+public:
+    virtual ~Backend() = default;
+
+    // Immutable after construction. Called before arming to reject experiments
+    // whose required sensor, actuator, or watchdog facilities are unavailable.
+    virtual Capability capabilities() const noexcept = 0;
+
+    // Acquire exactly one observation. The control thread calls this once per
+    // iteration before estimator update. It must not allocate, block on network
+    // I/O, log, throw, or invent valid zeroes when a channel fails.
+    virtual RawSample acquire() noexcept = 0;
+
+    // Apply one already safety-filtered action and return false if the requested
+    // physical state could not be established. Implementations must fail safe,
+    // avoid allocation and unbounded blocking, and never throw.
+    virtual bool apply(const Action& action) noexcept = 0;
+};
+
+class Estimator {
+public:
+    virtual ~Estimator() = default;
+    // Clear all filter/history state. The runtime calls reset while disarmed,
+    // before the first update of a run or after a discontinuous replay seek.
+    virtual void reset() noexcept = 0;
+
+    // Convert one RawSample to SI state. dt_s is the measured positive interval
+    // represented by the sample, not an invitation to read a wall clock. Invalid
+    // inputs remain invalid in the output unless a documented estimator can
+    // support the estimate. The method must be bounded and allocation-free.
+    virtual EstimatedState update(const RawSample& sample,
+                                  double dt_s) noexcept = 0;
+};
+
+class Controller {
+public:
+    virtual ~Controller() = default;
+    // Clear integrators, differentiators, mode-local memory, and prior outputs.
+    // Called while output is safe before a new run or controller activation.
+    virtual void reset() noexcept = 0;
+
+    // Produce the requested action from state and a positive sample interval.
+    // This method has no hardware, wall-clock, logging, socket, or allocation
+    // access. The safety supervisor and output limiter run after it, so its
+    // return value is requested intent rather than guaranteed applied output.
+    virtual Action step(const EstimatedState& state, double dt_s) noexcept = 0;
+};
+
+class SafetySupervisor {
+public:
+    virtual ~SafetySupervisor() = default;
+    virtual void reset() noexcept = 0;
+
+    // Replace unsafe intent with the configured state-dependent safe action.
+    // This runs after the controller and before the output limiter/backend.
+    virtual Action filter(const EstimatedState& state,
+                          const Action& requested) noexcept = 0;
+};
+
+class OutputLimiter {
+public:
+    virtual ~OutputLimiter() = default;
+    virtual void reset() noexcept = 0;
+
+    // Enforce numeric duty, slew, and model-based limits over positive dt_s.
+    // The returned value is the only action eligible for Backend::apply().
+    virtual Action apply_limits(const Action& permitted,
+                                double dt_s) noexcept = 0;
+};
+
+} // namespace pidpendulum

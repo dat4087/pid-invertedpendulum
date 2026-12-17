@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "scenario.schema.json",
+  "title": "Simulation or replay scenario",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "scenario_id", "duration_s", "seed", "events"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "scenario_id": {"type": "string", "minLength": 1},
+    "duration_s": {"type": "number", "exclusiveMinimum": 0},
+    "seed": {"type": "integer", "minimum": 0},
+    "initial_state": {"type": "object"},
+    "events": {"type": "array", "items": {"type": "object"}}
+  }
+}

@@ -1,0 +1,6 @@
+schema_version: 1
+safety_id: hello
+heartbeat_timeout_s: 1.0
+maximum_duty: 0.0
+fault_bridge_mode: standby
+limits: {}

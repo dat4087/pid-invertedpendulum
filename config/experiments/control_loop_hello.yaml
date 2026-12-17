@@ -1,0 +1,9 @@
+schema_version: 1
+experiment_id: control-loop-hello
+backend: dry_run
+controller: disabled
+safety: hello
+scenario: idle
+required_capabilities:
+  - diagnostic_led
+limits: {}

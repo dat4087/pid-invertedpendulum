@@ -2,37 +2,39 @@
 
 // Deterministic-loop interfaces and output backends.
 //
-// ControlLoop depends on OutputBackend rather than librobotcontrol directly.
-// The same loop can therefore run against real hardware or a no-I/O backend in
-// automated tests. A motor backend will eventually replace the LED backend.
+// ControlLoop depends on the shared Backend contract rather than
+// librobotcontrol directly. The same loop can therefore run against real
+// hardware or a no-I/O backend in automated tests. A motor backend will
+// eventually replace the LED backend.
 
 #include "control_types.hpp"
+
+#include <pidpendulum/interfaces.hpp>
 
 #include <csignal>
 
 namespace control_loop_hello {
 
-class OutputBackend {
+class DryRunBackend final : public pidpendulum::Backend {
 public:
-    virtual ~OutputBackend() = default;
-    // Return false when the requested physical output could not be established.
-    virtual bool set_led(bool on) = 0;
+    pidpendulum::Capability capabilities() const noexcept override;
+    pidpendulum::RawSample acquire() noexcept override;
+    bool apply(const pidpendulum::Action& action) noexcept override;
+
+private:
+    std::uint64_t sequence_ = 0;
 };
 
-class DryRunBackend final : public OutputBackend {
-public:
-    // Accept commands without touching hardware; used by CI and IPC tests.
-    bool set_led(bool) override
-    {
-        return true;
-    }
-};
-
-class RobotControlLedBackend final : public OutputBackend {
+class RobotControlLedBackend final : public pidpendulum::Backend {
 public:
     // Destruction is a final best-effort safe-output boundary.
     ~RobotControlLedBackend() override;
-    bool set_led(bool on) override;
+    pidpendulum::Capability capabilities() const noexcept override;
+    pidpendulum::RawSample acquire() noexcept override;
+    bool apply(const pidpendulum::Action& action) noexcept override;
+
+private:
+    std::uint64_t sequence_ = 0;
 };
 
 struct LoopOptions {
@@ -44,7 +46,8 @@ struct LoopOptions {
 class ControlLoop final {
 public:
     ControlLoop(CommandMailbox& commands, TelemetryStore& telemetry,
-                OutputBackend& backend, volatile std::sig_atomic_t& signal_stop,
+                pidpendulum::Backend& backend,
+                volatile std::sig_atomic_t& signal_stop,
                 LoopOptions options);
 
     // Run on the calling thread until IPC or a signal requests shutdown.
@@ -56,7 +59,7 @@ private:
     // the IPC thread before destroying them.
     CommandMailbox& commands_;
     TelemetryStore& telemetry_;
-    OutputBackend& backend_;
+    pidpendulum::Backend& backend_;
     volatile std::sig_atomic_t& signal_stop_;
     LoopOptions options_;
 };

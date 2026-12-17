@@ -5,6 +5,18 @@ cmake_minimum_required(VERSION 3.13)
 # are C++ and build directly on the ARM board rather than cross-compiling.
 project(pid_inverted_pendulum LANGUAGES CXX)
 
+include(CTest)
+
+# Hardware-independent contracts and controller interfaces build on every
+# platform. This makes the Mac build exercise the exact headers consumed by the
+# BeagleBone daemon rather than maintaining a second host-only definition.
+add_subdirectory(contracts/native)
+add_subdirectory(controller/native/core)
+
+if(BUILD_TESTING)
+  add_subdirectory(contracts/tests/native)
+endif()
+
 # Hardware applications default on only for Linux. This lets a Mac configure
 # the repository for future simulator work without requiring librobotcontrol,
 # while BeagleBone builds include every hardware/toolchain example by default.

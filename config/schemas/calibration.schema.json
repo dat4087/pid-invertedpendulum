@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "calibration.schema.json",
+  "title": "Sensor calibration profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "profile_id", "status", "channels"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "profile_id": {"type": "string", "minLength": 1},
+    "status": {"enum": ["uncalibrated", "characterized", "invalid"]},
+    "provenance": {"type": "string"},
+    "channels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["valid", "units"],
+        "properties": {
+          "valid": {"type": "boolean"},
+          "units": {"type": "string", "minLength": 1},
+          "uncertainty": {"type": "number", "minimum": 0}
+        }
+      }
+    }
+  }
+}

@@ -85,7 +85,7 @@ int main(int argc, char* argv[])
         // the loop; TelemetryStore carries snapshots toward IPC.
         CommandMailbox commands;
         TelemetryStore telemetry;
-        std::unique_ptr<OutputBackend> backend;
+        std::unique_ptr<pidpendulum::Backend> backend;
         if (options.dry_run) {
             backend = std::make_unique<DryRunBackend>();
         } else {

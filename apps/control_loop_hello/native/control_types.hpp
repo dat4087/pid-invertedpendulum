@@ -11,6 +11,8 @@
 #include <cstdint>
 #include <mutex>
 
+#include <pidpendulum/contracts.hpp>
+
 namespace control_loop_hello {
 
 // All timing constants use integer nanoseconds so the native loop does not mix
@@ -57,6 +59,10 @@ struct Telemetry {
     bool led_on = false;
     bool realtime_scheduling = false;
     bool memory_locked = false;
+    // Canonical per-iteration timing and action data shared with future
+    // simulation/replay logs. Existing aggregate fields remain for the stable
+    // hello-world STATUS protocol.
+    pidpendulum::TimingTelemetry timing {};
 };
 
 class TelemetryStore final {

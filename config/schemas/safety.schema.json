@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "safety.schema.json",
+  "title": "Safety limits profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "safety_id", "heartbeat_timeout_s", "maximum_duty", "fault_bridge_mode"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "safety_id": {"type": "string", "minLength": 1},
+    "heartbeat_timeout_s": {"type": "number", "exclusiveMinimum": 0},
+    "maximum_duty": {"type": "number", "minimum": 0, "maximum": 1},
+    "fault_bridge_mode": {"enum": ["standby", "coast", "brake"]},
+    "limits": {"type": "object"}
+  }
+}

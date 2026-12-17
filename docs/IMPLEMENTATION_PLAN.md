@@ -75,6 +75,16 @@ pixi run remote-demo-control-loop
 
 ## 3. Phase 1: contracts and package skeleton
 
+Status: complete. Native and Python contracts define versioned samples, state,
+actions, fault/validity flags, timing telemetry, capabilities, and explicit
+little-endian fixtures. Core backend, estimator, controller, safety, limiter,
+and experiment-admission interfaces are in place. Version-1 schemas and safe
+placeholder profiles cover every planned configuration class. The 200 Hz LED
+service consumes the contracts and publishes shared timing/action telemetry
+without changing command framing. Contract and existing integration tests pass
+on both macOS ARM64 and the ARMv7 BeagleBone Blue; capability and schema tests
+pass in the Pixi host environment.
+
 ### Deliverables
 
 - Create the planned `contracts/`, `controller/`, `simulator/`, `hardware/`,

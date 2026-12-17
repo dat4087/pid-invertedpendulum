@@ -1,0 +1,5 @@
+schema_version: 1
+profile_id: uncharacterized
+status: uncalibrated
+provenance: No mechanism calibration has been measured.
+channels: {}

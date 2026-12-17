@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "controller.schema.json",
+  "title": "Controller profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "controller_id", "implementation", "parameters"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "controller_id": {"type": "string", "minLength": 1},
+    "implementation": {"type": "string", "minLength": 1},
+    "plant_profile": {"type": "string"},
+    "calibration_profile": {"type": "string"},
+    "parameters": {"type": "object"}
+  }
+}

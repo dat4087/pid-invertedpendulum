@@ -16,6 +16,7 @@ scipy = ">=1.14,<2"
 matplotlib = ">=3.9,<4"
 control = ">=0.10,<0.11"
 pyyaml = ">=6,<7"
+jsonschema = ">=4,<5"
 
 # Host development, testing, formatting, and native configuration.
 pytest = ">=8,<10"
@@ -37,6 +38,11 @@ description = "Build host-native targets"
 cmd = "python -m pytest -q"
 description = "Run host-compatible Python tests"
 
+[tasks.test-native]
+cmd = "ctest --test-dir build/host --output-on-failure"
+depends-on = ["build-host"]
+description = "Run hardware-independent native contract tests"
+
 [tasks.format]
 cmd = "ruff format ."
 description = "Format Python sources"
@@ -50,7 +56,7 @@ cmd = "ruff check ."
 description = "Lint Python sources"
 
 [tasks.check]
-depends-on = ["format-check", "lint", "test-host"]
+depends-on = ["format-check", "lint", "test-host", "test-native"]
 description = "Run all host-side checks"
 
 # Remote tasks require a PII-free SSH alias named `beaglebone-blue`. Configure
@@ -70,12 +76,12 @@ depends-on = ["remote-configure"]
 description = "Build serially on the memory-constrained BeagleBone"
 
 [tasks.remote-test]
-cmd = "ssh beaglebone-blue 'cd pid-invertedpendulum && HELLO_LED_SERVICE=\"$PWD/build/apps/hello_integration/native/hello_led_service\" CONTROL_LOOP_HELLO_SERVICE=\"$PWD/build/apps/control_loop_hello/native/control_loop_hello_service\" python3 -m pytest -q apps/hello_integration/python apps/control_loop_hello/python'"
+cmd = "ssh beaglebone-blue 'cd pid-invertedpendulum && (cd build && ctest --output-on-failure) && PYTHONPATH=python HELLO_LED_SERVICE=\"$PWD/build/apps/hello_integration/native/hello_led_service\" CONTROL_LOOP_HELLO_SERVICE=\"$PWD/build/apps/control_loop_hello/native/control_loop_hello_service\" python3 -m pytest -q contracts/tests/python apps/hello_integration/python apps/control_loop_hello/python'"
 depends-on = ["remote-build"]
-description = "Build and run native/Python integration tests on the BeagleBone"
+description = "Run native contracts and Python/native integration tests on the BeagleBone"
 
 [tasks.remote-test-control-loop]
-cmd = "ssh beaglebone-blue 'cd pid-invertedpendulum && CONTROL_LOOP_HELLO_SERVICE=\"$PWD/build/apps/control_loop_hello/native/control_loop_hello_service\" python3 -m pytest -q apps/control_loop_hello/python'"
+cmd = "ssh beaglebone-blue 'cd pid-invertedpendulum && PYTHONPATH=python CONTROL_LOOP_HELLO_SERVICE=\"$PWD/build/apps/control_loop_hello/native/control_loop_hello_service\" python3 -m pytest -q apps/control_loop_hello/python'"
 depends-on = ["remote-build"]
 description = "Build and dry-run-test the 200 Hz control-loop hello world without hardware I/O"
 

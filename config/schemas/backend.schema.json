@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "backend.schema.json",
+  "title": "Backend profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "backend_id", "kind", "capabilities"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "backend_id": {"type": "string", "minLength": 1},
+    "kind": {"enum": ["sim", "blue", "replay", "dry_run"]},
+    "capabilities": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": ["motor", "arm_encoder", "pendulum_adc", "battery_voltage", "motor_current", "watchdog", "diagnostic_led"]
+      }
+    },
+    "options": {"type": "object"}
+  }
+}
