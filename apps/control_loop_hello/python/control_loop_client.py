@@ -43,6 +43,17 @@ def parse_status(response):
     return status
 
 
+def wait_for_state(expected_state, socket_path, timeout_s=1.0):
+    """Poll native telemetry until a requested state is confirmed."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        status = parse_status(send_command("STATUS", socket_path))
+        if status.get("state") == expected_state:
+            return status
+        time.sleep(0.01)
+    raise RuntimeError("native service did not enter {}".format(expected_state))
+
+
 def run_supervised(duration_s, socket_path):
     """Start output, maintain the heartbeat, then request a safe stop."""
     response = send_command("START", socket_path)
@@ -59,7 +70,7 @@ def run_supervised(duration_s, socket_path):
     finally:
         send_command("STOP", socket_path)
 
-    return parse_status(send_command("STATUS", socket_path))
+    return wait_for_state("DISARMED", socket_path)
 
 
 def parse_arguments():

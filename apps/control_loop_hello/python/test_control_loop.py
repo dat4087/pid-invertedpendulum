@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from control_loop_client import parse_status, send_command
+from control_loop_client import parse_status, run_supervised, send_command
 
 
 def wait_for_socket(socket_path, process, timeout_s=5.0):
@@ -70,6 +70,11 @@ def test_200_hz_loop_supervision_and_timeout(tmp_path):
         assert send_command("STOP", str(socket_path)) == "OK stop_requested"
         stopped = wait_for_state("DISARMED", socket_path)
         assert stopped["led"] == "0"
+
+        supervised = run_supervised(0.2, str(socket_path))
+        assert supervised["state"] == "DISARMED"
+        assert supervised["reason"] == "user_request"
+        assert supervised["led"] == "0"
 
         error = send_command("NOT_A_COMMAND", str(socket_path))
         assert error.startswith("ERR ")
