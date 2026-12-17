@@ -1,0 +1,9 @@
+schema_version: 1
+safety_id: sim-smoke
+heartbeat_timeout_s: 1.0
+maximum_duty: 0.05
+fault_bridge_mode: standby
+limits:
+  # Monitor-only simulation threshold. It does not model a current regulator
+  # and is not evidence of physical protection on the BeagleBone Blue.
+  maximum_modeled_motor_current_a: 1.0

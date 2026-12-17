@@ -63,9 +63,15 @@ The design goals are:
 
 | Item | Current value | Basis |
 | --- | ---: | --- |
-| Motor family | MG513P20/MG513P2012V, 12 V nominal | Hardware documentation collected in the root README |
-| Rated current | approximately 0.36 A | Available motor-family information; verify the label/datasheet |
-| Stall current at 12 V | approximately 3.2 A | Available motor-family information; verify experimentally only with a current-limited test |
+| Motor family | MG513P20/MG513P2012V, 12 V nominal, 20:1 reduction | S2ins family listing and published MG513P20 table; exact installed suffix still requires confirmation |
+| No-load output speed | approximately 549 RPM, reported tolerance about +/-40 RPM | S2ins MG513 family listing and published MG513P20 table |
+| Rated output speed | approximately 439 RPM, reported tolerance about +/-32 RPM | Published MG513P20 table |
+| Rated current | approximately 0.36 A | S2ins MG513 family listing and published MG513P20 table |
+| Rated output torque | approximately 0.66 kgf cm = 0.0647 N m | S2ins MG513 family listing and published MG513P20 table |
+| Stall current at 12 V | approximately 3.2 A | S2ins MG513 family listing and published MG513P20 table; do not verify with a prolonged stall |
+| Stall output torque | approximately 3.8 kgf cm = 0.373 N m | S2ins MG513 family listing and published MG513P20 table |
+| Nominal mechanical power | approximately 4 W | Published MG513P20 table |
+| Encoder resolution | likely 260 pulses/channel/output revolution, or 1040 quadrature edges | S2ins listing; consistent with the original firmware's 13 x 4 x 20 calculation |
 | Original motor driver | TB6612FNG channel B | STM32 pin mapping and original lower-board information |
 | Original control interval | 5 ms (200 Hz) | TIM1 configuration and control callback |
 | Original PWM | 10 kHz, period count 7200 | TIM3 configuration |
@@ -102,6 +108,29 @@ The estimate `R_m ~= 12 V / 3.2 A = 3.75 ohm` is useful as an initial
 armature-resistance prior, but it is not a substitute for measurement. At
 8.4 V that estimate predicts about 2.24 A at stall, still above the Blue motor
 connector rating and continuous driver rating.
+
+The 549 RPM output speed and 20:1 reduction imply a motor-shaft no-load speed
+of approximately 1,150 rad/s. Neglecting the unknown no-load current gives
+
+$$
+K_e \approx \frac{12}{1150}=0.0104\ \mathrm{V\,s/rad}.
+$$
+
+The rated output torque and current give the combined gearbox-efficiency and
+torque-constant estimate
+
+$$
+\eta K_t \approx \frac{0.0647}{20(0.36)}
+=0.0090\ \mathrm{N\,m/A}.
+$$
+
+The initial simulator uses `Ke = Kt = 0.0104` in SI units as an ideal-motor
+prior. This is intentionally close to, but somewhat above, the rated-point
+`eta*Kt` estimate; gearbox efficiency/loss is not yet modeled. These are
+family-level estimates, not a datasheet-backed characterization of the exact
+installed unit. No-load current, winding temperature, gearbox loss, driver
+drop, and source sag make the simple derivations uncertain. The former
+`Ke = Kt = 0.030` values had no source and are retired.
 
 ## 3. Overall architecture
 
@@ -553,9 +582,15 @@ A first-order winding/driver temperature proxy can later be added. Current and
 thermal limits in simulation are not proof of hardware protection; initial
 hardware tests require an external current-limited supply and external current
 measurement. Before unrestricted motion, use a fuse or independent current
-limit selected below the safe connector/wiring current. Retaining current
-sensing for operation is strongly preferred because model-based limiting cannot
-protect against a jam or model error.
+limit selected below the safe connector/wiring current. The TB6612FNG does not
+actively regulate motor current, so the plant
+equations must not clip calculated current to a configured safety value. The
+Phase 2 runner instead logs `motor_current_limit_exceeded` against a separately
+configured monitor threshold. A later safety supervisor may respond by changing
+the bridge command, but it must preserve the unconstrained modeled current in
+telemetry and must not masquerade as physical current regulation. Retaining
+current sensing for operation is strongly preferred because model-based
+limiting cannot protect against a jam or model error.
 
 ## 7. Mechanical dynamics
 
@@ -1026,15 +1061,19 @@ boundary. Its record layout, capacity, maximum drain outage, sequence counter,
 and publication memory ordering must be specified and tested so consumers
 cannot observe torn records. A lower-priority process drains it.
 
-The canonical artifact is one versioned experiment bundle containing:
+The initial canonical artifact is one versioned experiment bundle containing:
 
-- `records.parquet`, the typed record stream;
+- `records.jsonl`, a deterministic field-explicit stream whose contract objects
+  use their versioned wire encodings;
 - `manifest.json`, containing schema version, configuration and calibration
   hashes, Git commit, controller/estimator identity, platform, build, random
   seed, timebase, and hashes of bundle members; and
 - optional checkpoints needed to replay stateful processing.
 
-CSV and NPZ are generated exports, never competing sources of truth. Mode
+Promote the record stream to typed `records.parquet` when log volume or analysis
+performance justifies the PyArrow dependency; the manifest version and replay
+tests must make that migration explicit. CSV and NPZ are generated exports,
+never competing sources of truth. Mode
 transitions, faults, reset/arm events, and log-loss intervals are protected
 event records rather than ordinary telemetry that may disappear silently.
 
@@ -1860,7 +1899,7 @@ controller/
   design/                 linearization, gain design, independent validation
   tests/                  algorithm, transition, limiter, and parity tests
 
-simulator/
+python/pidpendulum/simulator/
   plant.py                coupled electromechanical state derivative
   mechanics.py            Furuta mass matrix and energy
   motor.py                full and quasi-static motor/driver models
@@ -2095,6 +2134,13 @@ resistance with safe low-energy methods and enforce a short pulse/current limit.
   authority.
 
 ## 21. External references
+
+- [S2ins MG513 DC 12 V motor/encoder family listing](https://s2ins.com/product/dc-gear-motor-encoder-hall-260ppr-37mm-549rpm-mg513-dc12v-shaft-6mm-pid/)
+  reports the family voltage, 20:1 reduction, speed, current, torque, shaft,
+  encoder-voltage, and encoder-resolution specifications used as initial priors.
+- [Published MG513P20 performance table](https://drpress.org/ojs/index.php/ajst/article/download/18585/18123/21334)
+  independently reproduces the motor-family speed, current, torque, and power
+  values. It is a secondary source rather than a manufacturer datasheet.
 
 - [BeagleBone Blue board documentation](https://www.beagleboard.org/boards/beaglebone-blue)
   describes the integrated motor, encoder, ADC, PRU, and power resources.

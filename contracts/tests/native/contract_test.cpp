@@ -13,7 +13,7 @@ int main()
 
     // Enum widths and version are part of the cross-language schema. An
     // intentional change must update Python fixtures and bump the version.
-    static_assert(contract_schema_version == 1);
+    static_assert(contract_schema_version == 2);
     static_assert(sizeof(BridgeMode) == sizeof(std::uint8_t));
     static_assert(sizeof(Validity) == sizeof(std::uint32_t));
     static_assert(sizeof(Fault) == sizeof(std::uint32_t));
@@ -55,7 +55,7 @@ int main()
     golden.arm_encoder_count = -3;
     golden.pendulum_adc_count = 4;
     constexpr std::array<std::uint8_t, wire::raw_sample_size> expected {{
-        0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0xfd, 0xff, 0xff, 0xff, 0xff, 0xff,
@@ -75,7 +75,7 @@ int main()
     assert(decoded.battery_voltage_v == golden.battery_voltage_v);
 
     auto unsupported = expected;
-    unsupported[0] = 0x02;
+    unsupported[0] = 0x03;
     assert(!wire::decode(unsupported, decoded));
 
     Action drive;
@@ -83,7 +83,7 @@ int main()
     drive.duty = -0.25;
     drive.diagnostic_led_on = true;
     constexpr std::array<std::uint8_t, wire::action_size> expected_action {{
-        0x01, 0x00, 0x03, 0x00, 0x00, 0x00,
+        0x02, 0x00, 0x03, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0xd0, 0xbf, 0x01,
     }};
     assert(wire::encode(drive) == expected_action);

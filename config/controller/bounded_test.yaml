@@ -1,0 +1,8 @@
+schema_version: 1
+controller_id: bounded_test
+implementation: bounded_drive
+plant_profile: initial-estimate
+calibration_profile: simulated-ideal
+parameters:
+  duty: 0.05
+  active_ticks: 20

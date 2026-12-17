@@ -59,6 +59,11 @@ description = "Lint Python sources"
 depends-on = ["format-check", "lint", "test-host", "test-native"]
 description = "Run all host-side checks"
 
+[tasks.experiment]
+cmd = "python -m pidpendulum.experiment"
+env = { PYTHONPATH = "python" }
+description = "Run a simulator experiment; pass --backend, --config, and --output"
+
 # Remote tasks require a PII-free SSH alias named `beaglebone-blue`. Configure
 # that alias in ~/.ssh/config with the board hostname, account, and key.
 [tasks.remote-update]

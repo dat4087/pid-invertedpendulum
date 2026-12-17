@@ -113,6 +113,15 @@ pass in the Pixi host environment.
 
 ## 4. Phase 2: deterministic simulator vertical slice
 
+Status: complete. The `pidpendulum.simulator` package implements fixed-step
+reduced Furuta mechanics, a quasi-static motor and distinct H-bridge modes,
+quantized sensors and estimation, `SimBackend`, disabled and bounded controllers,
+a 4 kHz/200 Hz/50 Hz deterministic runner, canonical JSON-lines bundles,
+manifest hashes, replay, standard plots, and the common Pixi experiment CLI.
+All parameters are explicitly provisional and recorded in each manifest. The
+contract schema advanced to version 2 to correct the pendulum convention to
+zero downward and pi upright before simulator logs were established.
+
 ### Deliverables
 
 - Implement a Python package importable as `pidpendulum` in the Pixi environment.
@@ -128,7 +137,9 @@ pass in the Pixi host environment.
 - Provide the first common experiment CLI:
 
 ```sh
-pixi run experiment --backend sim --config config/experiments/smoke.yaml
+pixi run experiment --backend sim \
+  --config config/experiments/sim_smoke.yaml \
+  --output build/sim-smoke
 ```
 
 ### Acceptance gate

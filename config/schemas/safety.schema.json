@@ -11,6 +11,12 @@
     "heartbeat_timeout_s": {"type": "number", "exclusiveMinimum": 0},
     "maximum_duty": {"type": "number", "minimum": 0, "maximum": 1},
     "fault_bridge_mode": {"enum": ["standby", "coast", "brake"]},
-    "limits": {"type": "object"}
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maximum_modeled_motor_current_a": {"type": "number", "exclusiveMinimum": 0}
+      }
+    }
   }
 }

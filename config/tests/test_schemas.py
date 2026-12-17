@@ -9,15 +9,20 @@ import yaml
 
 CONFIG_ROOT = pathlib.Path(__file__).parents[1]
 
-EXAMPLES = {
-    "plant": "initial_estimate.yaml",
-    "calibration": "uncharacterized.yaml",
-    "controller": "disabled.yaml",
-    "backend": "dry_run.yaml",
-    "safety": "hello.yaml",
-    "scenarios": "idle.yaml",
-    "experiments": "control_loop_hello.yaml",
-}
+CONFIG_KINDS = (
+    "plant",
+    "calibration",
+    "controller",
+    "backend",
+    "safety",
+    "scenarios",
+    "experiments",
+)
+EXAMPLES = tuple(
+    (kind, path.name)
+    for kind in CONFIG_KINDS
+    for path in sorted((CONFIG_ROOT / kind).glob("*.yaml"))
+)
 
 
 def load_schema(kind):
@@ -26,14 +31,14 @@ def load_schema(kind):
         return json.load(stream)
 
 
-@pytest.mark.parametrize("kind,filename", EXAMPLES.items())
+@pytest.mark.parametrize("kind,filename", EXAMPLES)
 def test_committed_example_matches_schema(kind, filename):
     with (CONFIG_ROOT / kind / filename).open() as stream:
         instance = yaml.safe_load(stream)
     jsonschema.Draft202012Validator(load_schema(kind)).validate(instance)
 
 
-@pytest.mark.parametrize("kind,filename", EXAMPLES.items())
+@pytest.mark.parametrize("kind,filename", EXAMPLES)
 def test_unknown_schema_version_is_rejected(kind, filename):
     with (CONFIG_ROOT / kind / filename).open() as stream:
         instance = yaml.safe_load(stream)

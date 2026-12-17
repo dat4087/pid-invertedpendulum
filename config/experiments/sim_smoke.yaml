@@ -1,0 +1,24 @@
+schema_version: 1
+experiment_id: sim-smoke
+backend: sim
+controller: bounded_test
+safety: sim_smoke
+scenario: downward_smoke
+required_capabilities:
+  - motor
+  - arm_encoder
+  - pendulum_adc
+  - battery_voltage
+limits:
+  maximum_duty: 0.05
+simulation:
+  duration_s: 0.2
+  control_period_s: 0.005
+  integration_step_s: 0.00025
+  visualization_period_s: 0.02
+  seed: 0
+  initial_state:
+    arm_position_rad: 0.0
+    pendulum_position_rad: 0.0
+    arm_velocity_rad_s: 0.0
+    pendulum_velocity_rad_s: 0.0

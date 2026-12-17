@@ -213,9 +213,9 @@ deterministic Python simulator with a dependency-light native C++ controller and
 a `librobotcontrol` hardware adapter. The same controller contracts will be used
 for simulation, replay, and hardware execution.
 
-The first milestone is a minimal native hardware application built on the Blue
-through VS Code Remote SSH. Simulation and control code will then be added using
-the repository layout proposed in the architecture document.
+The repository now includes native Blue bring-up applications, shared control
+contracts, and the first deterministic simulator vertical slice. The staged
+delivery status and next gates are tracked in the implementation plan.
 
 ### Host development with Pixi
 
@@ -227,6 +227,18 @@ pixi install
 pixi run check
 pixi run build-host
 ```
+
+Run the deterministic 200 Hz simulation smoke experiment with:
+
+```sh
+pixi run experiment --backend sim \
+  --config config/experiments/sim_smoke.yaml \
+  --output build/sim-smoke
+```
+
+The output contains a versioned manifest and replayable per-control-tick record
+stream. Choose a new output directory for each run; the command will not
+overwrite an existing bundle.
 
 The committed `pixi.lock` fixes host dependency versions. The generated
 `.pixi/` environment is ignored by Git. Pixi is deliberately not used on the

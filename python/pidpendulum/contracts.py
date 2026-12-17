@@ -13,7 +13,7 @@ import dataclasses
 import enum
 import struct
 
-CONTRACT_SCHEMA_VERSION = 1
+CONTRACT_SCHEMA_VERSION = 2
 
 
 class Validity(enum.IntFlag):
@@ -75,6 +75,28 @@ class Capability(enum.IntFlag):
     DIAGNOSTIC_LED = 1 << 6
 
 
+CAPABILITY_NAMES = {
+    "motor": Capability.MOTOR,
+    "arm_encoder": Capability.ARM_ENCODER,
+    "pendulum_adc": Capability.PENDULUM_ADC,
+    "battery_voltage": Capability.BATTERY_VOLTAGE,
+    "motor_current": Capability.MOTOR_CURRENT,
+    "watchdog": Capability.WATCHDOG,
+    "diagnostic_led": Capability.DIAGNOSTIC_LED,
+}
+
+
+def capabilities_from_names(names):
+    """Convert configuration spellings to a capability mask."""
+    result = Capability.NONE
+    for name in names:
+        try:
+            result |= CAPABILITY_NAMES[name]
+        except KeyError as error:
+            raise ValueError(f"unknown capability: {name}") from error
+    return result
+
+
 def _check_schema(version):
     if version != CONTRACT_SCHEMA_VERSION:
         raise ValueError(f"unsupported contract schema version: {version}")
@@ -129,8 +151,9 @@ class EstimatedState:
 
     Positions are radians and velocities are radians per second. Arm sign is
     the calibrated positive encoder direction. Pendulum position is zero
-    upright with positive direction supplied by calibration. Sequence and time
-    normally identify the raw observation that produced this state.
+    downward and pi upright, with positive direction supplied by calibration.
+    Sequence and time normally identify the raw observation that produced this
+    state.
     """
 
     schema_version: int = CONTRACT_SCHEMA_VERSION
@@ -146,7 +169,7 @@ class EstimatedState:
     _WIRE = struct.Struct("<HIIQqdddd")
 
     def to_wire(self):
-        """Encode this state in the version-1 little-endian fixture format."""
+        """Encode this state in the version-2 little-endian fixture format."""
         _check_schema(self.schema_version)
         return self._WIRE.pack(
             self.schema_version,

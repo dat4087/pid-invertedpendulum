@@ -10,8 +10,9 @@ Contract rules:
   and time is signed monotonic nanoseconds;
 - raw encoder and ADC values remain integer counts until calibration;
 - arm position increases in the measured positive encoder direction;
-- pendulum position will be zero upright and positive in the calibrated
-  direction; hardware polarity remains configuration until it is measured;
+- pendulum position is zero vertically downward, pi upright, and positive in
+  the calibrated direction; hardware polarity remains configuration until it
+  is measured;
 - every sample carries a sequence number and schema version;
 - numeric zero is meaningful only when the matching validity flag is set;
 - fault flags preserve the reason that a sample or state became unsafe and may

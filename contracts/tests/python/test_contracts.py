@@ -51,7 +51,7 @@ def test_raw_sample_golden_encoding():
         battery_voltage_v=0.0,
     )
     assert sample.to_wire().hex() == (
-        "0100010000000000000001000000000000000200000000000000"
+        "0200010000000000000001000000000000000200000000000000"
         "fdffffffffffffff04000000000000000000"
     )
 
@@ -67,7 +67,7 @@ def test_estimated_state_golden_encoding():
         pendulum_velocity_rad_s=-0.5,
     )
     assert state.to_wire().hex() == (
-        "0100080000000000000001000000000000000200000000000000"
+        "0200080000000000000001000000000000000200000000000000"
         "000000000000f03f00000000000000c0000000000000e03f"
         "000000000000e0bf"
     )
@@ -75,7 +75,7 @@ def test_estimated_state_golden_encoding():
 
 def test_action_golden_encoding():
     action = Action(bridge_mode=BridgeMode.DRIVE, duty=-0.25, diagnostic_led_on=True)
-    assert action.to_wire().hex() == "010003000000000000d0bf01"
+    assert action.to_wire().hex() == "020003000000000000d0bf01"
 
 
 def test_zero_requires_explicit_validity():

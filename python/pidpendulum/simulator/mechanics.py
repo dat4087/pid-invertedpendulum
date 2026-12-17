@@ -1,0 +1,186 @@
+"""Reduced nonlinear Furuta mechanics in the documented coordinates.
+
+The implementation is the scalar-inertia model in architecture section 7.2,
+not a general rigid-body solver. Parameters use SI units and the state order is
+``[theta, alpha, theta_dot, alpha_dot]``. Alpha is continuous and unwrapped;
+zero is vertically downward and pi is upright.
+"""
+
+import dataclasses
+import math
+
+import numpy as np
+
+
+@dataclasses.dataclass(frozen=True)
+class MechanicalParameters:
+    """Provisional SI parameters for the reduced four-state mechanism model.
+
+    Arm inertia is about the vertical base axis. Pendulum inertia is transverse
+    about its pivot, not its center of mass. The default numbers are explicit
+    engineering placeholders and must be replaced by measured profiles before
+    controller results are transferred to hardware.
+    """
+
+    arm_inertia_kg_m2: float = 0.002
+    pendulum_mass_kg: float = 0.100
+    arm_radius_m: float = 0.100
+    pendulum_com_m: float = 0.100
+    pendulum_pivot_inertia_kg_m2: float = 0.0012
+    arm_viscous_friction_n_m_s: float = 0.002
+    pendulum_viscous_friction_n_m_s: float = 0.0005
+    gravity_m_s2: float = 9.80665
+
+    def validate(self):
+        positive = (
+            self.arm_inertia_kg_m2,
+            self.pendulum_mass_kg,
+            self.arm_radius_m,
+            self.pendulum_com_m,
+            self.pendulum_pivot_inertia_kg_m2,
+            self.gravity_m_s2,
+        )
+        if any(value <= 0.0 for value in positive):
+            raise ValueError(
+                "inertial, geometric, mass, and gravity values must be positive"
+            )
+        if self.arm_viscous_friction_n_m_s < 0.0:
+            raise ValueError("arm friction must be nonnegative")
+        if self.pendulum_viscous_friction_n_m_s < 0.0:
+            raise ValueError("pendulum friction must be nonnegative")
+
+
+@dataclasses.dataclass(frozen=True)
+class PlantState:
+    """Continuous state in the fixed theta, alpha, theta-dot, alpha-dot order."""
+
+    arm_position_rad: float = 0.0
+    pendulum_position_rad: float = 0.0
+    arm_velocity_rad_s: float = 0.0
+    pendulum_velocity_rad_s: float = 0.0
+
+    def as_array(self):
+        return np.array(dataclasses.astuple(self), dtype=np.float64)
+
+    @classmethod
+    def from_array(cls, values):
+        return cls(*(float(value) for value in values))
+
+
+class ReducedFurutaPlant:
+    """Four-state coupled plant using the architecture's reduced equations.
+
+    ``alpha=0`` is vertically downward and ``alpha=pi`` is upright. Positive
+    motor torque initially accelerates positive ``theta``.
+    """
+
+    def __init__(self, parameters=None, initial_state=None):
+        self.parameters = parameters or MechanicalParameters()
+        self.parameters.validate()
+        self.state = initial_state or PlantState()
+        # Reject a parameter set whose mass matrix is singular at any angle.
+        if self._minimum_determinant() <= 0.0:
+            raise ValueError("mechanical parameters produce a singular mass matrix")
+
+    def _constants(self):
+        # These are A, B, C, and D from architecture section 7.2. Keeping the
+        # mapping local makes it harder to confuse COM distance with full length.
+        p = self.parameters
+        a = p.arm_inertia_kg_m2 + p.pendulum_mass_kg * p.arm_radius_m**2
+        b = p.pendulum_pivot_inertia_kg_m2
+        c = p.pendulum_mass_kg * p.arm_radius_m * p.pendulum_com_m
+        d = p.pendulum_mass_kg * p.gravity_m_s2 * p.pendulum_com_m
+        return a, b, c, d
+
+    def _minimum_determinant(self):
+        a, b, c, _ = self._constants()
+        # det is smallest at sin(alpha)=0 for positive parameters.
+        return a * b - c**2
+
+    def mass_matrix(self, alpha_rad):
+        """Return the symmetric 2x2 generalized inertia matrix in kg m^2."""
+        a, b, c, _ = self._constants()
+        sine = math.sin(alpha_rad)
+        cosine = math.cos(alpha_rad)
+        return np.array(
+            [[a + b * sine**2, c * cosine], [c * cosine, b]],
+            dtype=np.float64,
+        )
+
+    def derivative(self, state, motor_torque_n_m=0.0, external_torque=(0.0, 0.0)):
+        """Return ``[theta_dot, alpha_dot, theta_ddot, alpha_ddot]``.
+
+        ``external_torque`` is ordered base then pendulum generalized torque.
+        The velocity-coupling, gravity, and viscous terms below are the U and V
+        right-hand sides documented with the mass matrix in section 7.2.
+        """
+        p = self.parameters
+        _, b, c, d = self._constants()
+        _theta, alpha, theta_dot, alpha_dot = state
+        sine = math.sin(alpha)
+        sine_double = math.sin(2.0 * alpha)
+        base_rhs = (
+            -b * sine_double * theta_dot * alpha_dot
+            + c * sine * alpha_dot**2
+            - p.arm_viscous_friction_n_m_s * theta_dot
+            + motor_torque_n_m
+            + external_torque[0]
+        )
+        pendulum_rhs = (
+            0.5 * b * sine_double * theta_dot**2
+            - d * sine
+            - p.pendulum_viscous_friction_n_m_s * alpha_dot
+            + external_torque[1]
+        )
+        accelerations = np.linalg.solve(
+            self.mass_matrix(alpha), np.array([base_rhs, pendulum_rhs])
+        )
+        return np.array(
+            [theta_dot, alpha_dot, accelerations[0], accelerations[1]],
+            dtype=np.float64,
+        )
+
+    def step_rk4(self, dt_s, torque_function):
+        """Advance one deterministic fixed RK4 step.
+
+        Motor torque is reevaluated at every RK4 stage because back-EMF depends
+        on the stage's arm velocity. The action itself remains zero-order held
+        by the backend across all stages in a controller interval.
+        """
+        if dt_s <= 0.0:
+            raise ValueError("integration step must be positive")
+        start = self.state.as_array()
+
+        def derivative(values):
+            torque = torque_function(float(values[2]))
+            return self.derivative(values, torque)
+
+        k1 = derivative(start)
+        k2 = derivative(start + 0.5 * dt_s * k1)
+        k3 = derivative(start + 0.5 * dt_s * k2)
+        k4 = derivative(start + dt_s * k3)
+        result = start + dt_s * (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0
+        self.state = PlantState.from_array(result)
+        return self.state
+
+    def energy_j(self, state=None):
+        """Return kinetic plus gravitational energy relative to downward rest.
+
+        This uses the same mass matrix as the equations of motion, making it an
+        independent regression oracle for unforced, frictionless integration.
+        """
+        selected = state or self.state
+        velocity = np.array(
+            [selected.arm_velocity_rad_s, selected.pendulum_velocity_rad_s]
+        )
+        kinetic = (
+            0.5 * velocity @ self.mass_matrix(selected.pendulum_position_rad) @ velocity
+        )
+        p = self.parameters
+        potential = (
+            p.pendulum_mass_kg
+            * p.gravity_m_s2
+            * p.pendulum_com_m
+            * (1.0 - math.cos(selected.pendulum_position_rad))
+        )
+        return float(kinetic + potential)

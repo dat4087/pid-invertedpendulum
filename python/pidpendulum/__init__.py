@@ -10,6 +10,7 @@ from .contracts import (
     Fault,
     RawSample,
     Validity,
+    capabilities_from_names,
 )
 
 __all__ = [
@@ -22,4 +23,5 @@ __all__ = [
     "Fault",
     "RawSample",
     "Validity",
+    "capabilities_from_names",
 ]

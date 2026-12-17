@@ -19,6 +19,29 @@
         "enum": ["motor", "arm_encoder", "pendulum_adc", "battery_voltage", "motor_current", "watchdog", "diagnostic_led"]
       }
     },
-    "limits": {"type": "object"}
+    "limits": {"type": "object"},
+    "simulation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "duration_s": {"type": "number", "exclusiveMinimum": 0},
+        "control_period_s": {"type": "number", "exclusiveMinimum": 0},
+        "integration_step_s": {"type": "number", "exclusiveMinimum": 0},
+        "seed": {"type": "integer", "minimum": 0},
+        "visualization_period_s": {"type": "number", "exclusiveMinimum": 0},
+        "duty": {"type": "number", "minimum": -1, "maximum": 1},
+        "active_ticks": {"type": "integer", "minimum": 0},
+        "initial_state": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "arm_position_rad": {"type": "number"},
+            "pendulum_position_rad": {"type": "number"},
+            "arm_velocity_rad_s": {"type": "number"},
+            "pendulum_velocity_rad_s": {"type": "number"}
+          }
+        }
+      }
+    }
   }
 }

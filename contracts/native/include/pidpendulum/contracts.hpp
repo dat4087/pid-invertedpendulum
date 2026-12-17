@@ -11,7 +11,7 @@ namespace pidpendulum {
 
 // Increment only for an incompatible field, unit, or numeric-enum change.
 // Readers must reject versions they do not explicitly support.
-constexpr std::uint16_t contract_schema_version = 1;
+constexpr std::uint16_t contract_schema_version = 2;
 
 // A numeric field is usable only when its corresponding bit is set. This rule
 // prevents a disconnected sensor from masquerading as a legitimate zero. Raw
@@ -142,7 +142,7 @@ struct EstimatedState {
     std::int64_t timestamp_ns = 0;
     // Base-arm angle in radians using the calibrated encoder-positive sign.
     double arm_position_rad = 0.0;
-    // Pendulum angle in radians: zero upright, calibrated positive direction.
+    // Pendulum angle in radians: zero downward, pi upright, calibrated sign.
     double pendulum_position_rad = 0.0;
     // Time derivative of arm_position_rad, in radians per second.
     double arm_velocity_rad_s = 0.0;

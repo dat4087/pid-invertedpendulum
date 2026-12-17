@@ -1,6 +1,6 @@
 #pragma once
 
-// Explicit version-1 little-endian encoders for cross-language fixtures and
+// Explicit version-2 little-endian encoders for cross-language fixtures and
 // logs. These functions serialize fields, never padded C++ object memory.
 
 #include <pidpendulum/contracts.hpp>
@@ -35,7 +35,7 @@ void append_double(std::array<std::uint8_t, Size>& output,
                    std::size_t& offset, const double value) noexcept
 {
     static_assert(sizeof(double) == sizeof(std::uint64_t),
-                  "version-1 wire format requires IEEE-754 binary64");
+                  "version-2 wire format requires IEEE-754 binary64");
     std::uint64_t bits = 0;
     std::memcpy(&bits, &value, sizeof(bits));
     append_integer(output, offset, bits);

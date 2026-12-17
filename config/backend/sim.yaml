@@ -1,0 +1,12 @@
+schema_version: 1
+backend_id: sim
+kind: sim
+capabilities:
+  - motor
+  - arm_encoder
+  - pendulum_adc
+  - battery_voltage
+  - motor_current
+  - watchdog
+options:
+  deterministic: true
