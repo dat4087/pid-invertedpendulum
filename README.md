@@ -1,21 +1,19 @@
 # pid-invertedpendulum
 
 > [!IMPORTANT]
-> This repository began as an unverified vendor archive. The maintained target
-> is now a BeagleBone Blue simulator and controller that is still in the design
-> phase. No controller has yet been successfully run on the physical pendulum.
-> The STM32 projects under `source/` are preserved vendor references, not the
-> production target. See `docs/SIMULATOR_AND_CONTROLLER_ARCHITECTURE.md` for the
+> This repository is a BeagleBone Blue simulator and controller project that is
+> still in the design phase. No controller has yet been successfully run on the
+> physical pendulum. See `docs/SIMULATOR_AND_CONTROLLER_ARCHITECTURE.md` for the
 > proposed implementation and `docs/BRINGUP.md` before any powered test.
 
 ## Repository provenance
 
-This repository was derived from
+This project was derived from
 [playfultechnology/pid-invertedpendulum](https://github.com/playfultechnology/pid-invertedpendulum).
-That repository supplied the original vendor archive, reverse-engineering notes,
-and STM32-oriented project history. This `dat4087` repository is maintained as
-an independent BeagleBone Blue simulator/controller project and is not
-configured to synchronize automatically with the original repository.
+That repository supplied the vendor archive, reverse-engineering notes, and
+STM32-oriented project history. The unmodified vendor material and former STM32
+working tree are preserved on the `original-STM32` branch. `main` is the
+independent BeagleBone Blue simulator/controller project.
 
 This repository contains code to accompany an "Inverted Pendulum" based on an STM32F103C8 controller I bought on AliExpress.
 
@@ -64,11 +62,10 @@ for the pendulum angle sensor and six positions for the motor/encoder assembly.
 
 ### Hardware Pin Mapping
 
-The signal assignments below are confirmed by the supplied source code,
-`download/pins.txt`, the rotary HAL reference
-`source/2.旋转倒立摆STM32源码 (Rotating)/3.WHEELTEC 旋转倒立摆源码（HAL库版本）/WHEELTEC.ioc`,
-and the controller board silkscreen. The physical JST cavity order is not
-documented by the vendor and must be verified before power is applied.
+The signal assignments below were extracted from the vendor source, pin notes,
+CubeMX configuration, and controller-board silkscreen preserved on the
+`original-STM32` branch. The physical JST cavity order is not documented by the
+vendor and must be verified before power is applied.
 
 #### 3-pin pendulum angle sensor
 
@@ -206,8 +203,21 @@ OLED readout shows values as follows:
  - Note that the selected PID parameter that will be edited by the +/- buttons is indicated by a Y, other parameters have an N
 ![](images/OLED_output.png)
 
-## Modifying the Software
-While the above describes the operation of the pendulum as supplied, the main attraction for me was the fact that the source code of the controller could be reprogrammed. It uses an STM32F103C8 board based on an ARM processor, somewhat similar to an Arduino/ESP, except designed more for industrial control. 
+## Development direction
+
+Development targets the BeagleBone Blue. The planned implementation combines a
+deterministic Python simulator with a dependency-light native C++ controller and
+a `librobotcontrol` hardware adapter. The same controller contracts will be used
+for simulation, replay, and hardware execution.
+
+The first milestone is a minimal native hardware application built on the Blue
+through VS Code Remote SSH. Simulation and control code will then be added using
+the repository layout proposed in the architecture document.
+
+## Historical STM32 development notes
+
+The following notes describe the vendor software preserved on the
+`original-STM32` branch; they are not the toolchain for `main`.
 
 ### Using Keil
 The source code comes supplied as a Keil project, so to compile and upload the supplied code to the board, you will need:
@@ -229,7 +239,7 @@ _Project -> Properties -> C/C++ General -> Paths and Symbols -> Source Location_
 - To compile the .hex file that can be uploaded to the board with STMVube32Programmer, go _Project -> Properties -> C/C++ Build -> Settings -> MCU Post Build Outputs_ Check "Convert to Intel Hex file"
 
 
-## Code Structure
+## Historical STM32 code structure
  - The main() program loop is contained in USER\Minibalance.c, but you'll find it quite sparse - it begins by initialising all the hardware and then enters an infinite while() loop whose only function appears to be to update the display.
  - The reason is that the control loop is actually contained in the TIM1_UP_IRQHandler() function defined in BALANCE\CONTROL\control.c, which is an interrupt service routine called every 5ms.
  - Input functionality is defined in the Key() method of BALANCE\CONTROL\control.c

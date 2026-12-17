@@ -1,8 +1,8 @@
 # BeagleBone Blue rotary pendulum bring-up
 
 Status: planned procedure; it has not yet been executed on the physical
-pendulum. This is the production bring-up path. The archived STM32 procedure is
-kept separately in `docs/STM32_LEGACY_BRINGUP.md`.
+pendulum. This is the production bring-up path. Historical STM32 material is
+preserved on the `original-STM32` branch.
 
 Do not connect motor power until the unpowered sensor checks pass. Do not
 attempt balance until the bounded native motor service, independent motor-power
