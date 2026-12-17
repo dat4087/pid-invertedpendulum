@@ -242,6 +242,11 @@ Host beaglebone-blue
     IdentityFile <private-key-path>
 ```
 
+The alias selects the remote account, and the tasks use that account's
+`$HOME/pid-invertedpendulum` checkout. See the
+[SSH alias and repository checkout procedure](docs/BRINGUP.md#421-mac-ssh-alias-and-repository-checkout)
+for key ownership, cloning, path verification, and private-repository guidance.
+
 With that alias configured, the Mac can drive the reproducible board workflow:
 
 ```sh

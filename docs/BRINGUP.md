@@ -16,6 +16,7 @@ cutoff, watchdog, logging, and fault tests have passed.
 - [4. Install and identify the software baseline](#4-install-and-identify-the-software-baseline)
   - [4.1 Reproduced board baseline](#41-reproduced-board-baseline)
   - [4.2 User, SSH, and time setup](#42-user-ssh-and-time-setup)
+    - [4.2.1 Mac SSH alias and repository checkout](#421-mac-ssh-alias-and-repository-checkout)
   - [4.3 Retired Debian repository configuration](#43-retired-debian-repository-configuration)
   - [4.4 Native development and diagnostic packages](#44-native-development-and-diagnostic-packages)
   - [4.5 Robot Control Library verification](#45-robot-control-library-verification)
@@ -151,6 +152,74 @@ Confirm network time before collecting logs:
 ```sh
 timedatectl status
 ```
+
+#### 4.2.1 Mac SSH alias and repository checkout
+
+Repository automation does not store a board username, password, or key path.
+It connects to the PII-free alias `beaglebone-blue`, which each developer
+defines locally in `~/.ssh/config` on the Mac:
+
+```sshconfig
+Host beaglebone-blue
+    HostName beaglebone.local
+    User <development-user>
+    IdentityFile <private-key-path>
+    IdentitiesOnly yes
+```
+
+`User` selects the account on the Blue. `IdentityFile` identifies the private
+key retained on the Mac; only its public key belongs in the selected account's
+`~/.ssh/authorized_keys` on the Blue. Do not commit either the local SSH
+configuration or any private key. Protect them with the normal local file
+permissions:
+
+```sh
+chmod 700 ~/.ssh
+chmod 600 ~/.ssh/config
+chmod 600 ~/.ssh/id_ed25519  # Or the IdentityFile selected above.
+```
+
+Inspect the resolved non-secret connection settings and verify key-only access:
+
+```sh
+ssh -G beaglebone-blue | grep -E '^(hostname|user|identityfile) '
+ssh -o BatchMode=yes beaglebone-blue 'printf "home=%s\n" "$HOME"; id'
+```
+
+The remote tasks require one checkout named `pid-invertedpendulum` directly
+inside that selected account's home directory. Create it from the Blue or
+through an SSH session:
+
+```sh
+ssh beaglebone-blue
+cd "$HOME"
+GITHUB_ACCOUNT=your-github-account
+git clone "https://github.com/$GITHUB_ACCOUNT/pid-invertedpendulum.git" \
+  pid-invertedpendulum
+cd "$HOME/pid-invertedpendulum"
+git switch main
+git pull --ff-only
+```
+
+For a private repository, configure a read-capable GitHub deploy key or another
+approved Git credential on the Blue; do not place a token in the clone URL or
+repository files.
+
+The required path is therefore `$HOME/pid-invertedpendulum`, which resolves
+according to the account selected by the SSH alias. It is intentionally not a
+Mac-style `Documents/GitHub` path. Verify the checkout and commit before using
+automation:
+
+```sh
+ssh beaglebone-blue \
+  'cd "$HOME/pid-invertedpendulum" && pwd && git status --short --branch && git rev-parse HEAD'
+```
+
+The tasks in `pixi.toml` express the same assumption as
+`cd pid-invertedpendulum` after SSH login. `tools/remote_control_loop_demo.sh`
+uses `$HOME/pid-invertedpendulum` explicitly. The Mac and Blue are separate
+working copies synchronized through the Git remote; VS Code Remote SSH should
+open the Blue copy at this path when editing or debugging on the board.
 
 ### 4.3 Retired Debian repository configuration
 
