@@ -12,3 +12,9 @@ maximum_duty_rate_per_s: 20.0
 settling_error_rad: 0.017453292519943295
 # This bound exceeds residual count-scale rate noise; it is not a safety limit.
 settling_rate_rad_s: 0.5
+# Provisional simulation acceptance gates. These are not hardware ratings.
+maximum_peak_current_a: 1.0
+maximum_steady_state_rms_current_a: 0.075
+maximum_steady_state_rms_duty_delta: 0.03
+maximum_steady_state_duty_reversals_per_s: 40.0
+maximum_steady_state_duty_saturation_fraction: 0.01

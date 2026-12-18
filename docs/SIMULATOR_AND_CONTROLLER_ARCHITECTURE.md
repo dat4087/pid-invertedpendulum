@@ -2191,19 +2191,86 @@ are sensitivity assumptions rather than statistical confidence intervals.
 Continuous scheduler jitter and time-localized external torque injection are not
 yet supported by the simulator and remain explicit sweep gaps.
 
+#### 17.1.7.2 Position observer comparison
+
+The second estimator slice implements a steady-state discrete observer around
+the same upright model. It predicts with the prior slew-limited motor voltage
+and corrects using only quantized arm and pendulum positions. It does not consume
+finite-difference velocity fields. Arm-reference and pendulum innovations use
+shortest-path angular errors, and the controller rejects a runtime interval that
+does not match the observer's 5 ms design period.
+
+The versioned provisional covariance tuning is in
+`config/balance/upright_observer.yaml`. Its velocity process covariance remains
+larger than its position process covariance to admit unmodeled acceleration,
+but was reduced after an actuator-activity sweep. Measurement covariance was
+increased to avoid reacting aggressively to individual ADC codes. These remain
+engineering assumptions, not measured noise distributions. The resulting
+measurement-correction gain is:
+
+```text
+L = [[ 0.08128, -0.02928],
+     [-0.00567,  0.19096],
+     [ 0.63357, -0.08413],
+     [-0.34230,  3.68325]]
+```
+
+Independent `python-control.dlqe` and SciPy DARE calculations agree after
+accounting for predictor-versus-corrector gain convention. The observer error
+eigenvalue magnitudes are below 0.934. Repeating all 64 robustness cases with
+the original LQR gain gives these changes:
+
+| Perturbation | Filtered derivative | Position observer |
+|---|---:|---:|
+| Nominal | 4/4 | 4/4 |
+| Pendulum inertia -20% | 0/4 | 4/4 |
+| Pendulum inertia +20% | 2/4 | 4/4 |
+| Pendulum mass -15% | 2/4 | 4/4 |
+| Deterministic ±4-count ADC noise | 0/4 | 4/4 |
+| One 5 ms observation-delay tick | 0/4 | 4/4 |
+| Two 5 ms observation-delay ticks | 0/4 | 3/4 |
+| Combined adverse assumptions | 2/4 | 2/4 |
+
+Actuator activity is measured over the final two seconds using RMS modeled
+current, RMS sample-to-sample duty change, reversals across a 2% duty deadband,
+and duty-saturation fraction. The provisional acceptance limits are 0.075 A,
+0.03 duty/sample, 40 reversals/s, and 1% saturation, in addition to settling,
+no abort, and less than 1 A peak modeled current. In the four-count-noise case,
+tuning reduced RMS current from 0.251 A to about 0.045 A and RMS duty change
+from 0.091 to 0.018. Reversal rate remains about 34/s, making sensor
+characterization and hardware-safe authority limits important follow-up work.
+
+Every ±5 degree observer case passes all current criteria, including the
+combined-adverse case. This establishes a conservative *simulated* ±5 degree
+region for the stated assumptions. It does not establish hardware readiness:
+covariance, activity limits, and parameter bounds remain provisional,
+continuous timing jitter is absent, and ±15 degree robustness still fails under
+weak drive, some 10 ms delay/capture-rate cases, and the combined case.
+
 Any versioned robustness case can be rendered with `pixi run
-balance-animation`. The GIF reruns the same case implementation and shows the
-three-dimensional mechanism synchronized with true upright error, applied duty,
-and modeled current. Plant truth is used only for visualization and metrics; it
-does not enter the estimator or controller. For example:
+balance-animation`. A `.gif` output provides fixed playback; `.html` produces a
+self-contained interactive player with play/pause, forward/reverse stepping, a
+seek slider, loop selection, and playback-speed controls. After seeking, the
+mechanism label reports the exact simulation time of the selected frame. Both
+formats rerun the same case implementation and show the three-dimensional
+mechanism synchronized with true upright error, applied duty, and modeled
+current. Plant truth is used only for visualization and metrics; it does not
+enter the estimator or controller. For example:
 
 ```sh
 pixi run balance-animation \
   --nominal-config config/balance/upright_lqr_nominal.yaml \
   --robustness-config config/balance/upright_lqr_robustness.yaml \
+  --observer-config config/balance/upright_observer.yaml \
   --case nominal --offset-deg 15 \
-  --output build/balance-animations/nominal-plus15.gif
+  --output build/balance-animations/nominal-plus15.html
 ```
+
+Omit `--observer-config` to render the filtered-derivative baseline. Telemetry
+cursor annotations display exact upright error, duty, current, and shared time.
+The noisy animation still makes residual reversals visible even after satisfying
+the new quantitative activity gates; "settled" alone is not an actuator-quality
+claim.
 
 #### 17.1.8 Capture, exit, and bumpless transfer
 

@@ -8,10 +8,14 @@ import pytest
 from pidpendulum.contracts import BridgeMode, EstimatedState, Validity
 from pidpendulum.simulator.balance_design import (
     design_discrete_lqr,
+    design_upright_observer,
     linearize_upright,
     nonlinear_voltage_dynamics,
 )
-from pidpendulum.simulator.controllers import LqrBalanceController
+from pidpendulum.simulator.controllers import (
+    LqrBalanceController,
+    ObserverLqrBalanceController,
+)
 from pidpendulum.simulator.mechanics import MechanicalParameters
 from pidpendulum.simulator.motor import MotorParameters
 
@@ -102,3 +106,46 @@ def test_balance_controller_waits_for_initial_rate_then_aborts_invalid_position(
     invalid = _valid_state(validity=Validity.ARM_POSITION)
     assert controller.step(invalid, 0.005).bridge_mode is BridgeMode.STANDBY
     assert controller.aborted
+
+
+def test_observer_design_is_stable_and_matches_independent_dlqe_solution():
+    """Cross-check correction gain convention and reject unstable estimation."""
+    design = design_discrete_lqr()
+    observer = design_upright_observer(design)
+    discrete_a = np.array(design.discrete_a)
+    output = np.eye(4)[:2]
+    process = np.diag(observer.process_covariance_diagonal)
+    measurement = np.diag(observer.measurement_covariance_diagonal)
+    predictor_gain, _covariance, reference_eigenvalues = control.dlqe(
+        discrete_a, np.eye(4), output, process, measurement
+    )
+    correction_gain = np.array(observer.correction_gain)
+    assert discrete_a @ correction_gain == pytest.approx(predictor_gain, abs=2e-9)
+    assert max(abs(complex(*value)) for value in observer.error_eigenvalues) < 1.0
+    assert max(abs(reference_eigenvalues)) == pytest.approx(
+        max(abs(complex(*value)) for value in observer.error_eigenvalues)
+    )
+
+
+def test_observer_controller_uses_positions_without_rate_validity():
+    """Ensure quantized derivative fields cannot leak into observer feedback."""
+    design = design_discrete_lqr()
+    observer = design_upright_observer(design)
+    controller = ObserverLqrBalanceController(
+        gain_voltage=design.gain_voltage,
+        discrete_a=design.discrete_a,
+        discrete_b_voltage=design.discrete_b_voltage,
+        correction_gain=observer.correction_gain,
+    )
+    positions_only = _valid_state(
+        validity=Validity.ARM_POSITION | Validity.PENDULUM_POSITION,
+        pendulum_position_rad=math.pi + 0.05,
+        arm_velocity_rad_s=999.0,
+        pendulum_velocity_rad_s=-999.0,
+    )
+    action = controller.step(positions_only, 0.005)
+    assert action.bridge_mode is BridgeMode.DRIVE
+    assert action.duty < 0.0
+    assert controller.estimated_state_vector[2:] == (0.0, 0.0)
+    with pytest.raises(ValueError, match="design period"):
+        controller.step(positions_only, 0.010)

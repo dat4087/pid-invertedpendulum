@@ -5,6 +5,8 @@ from pidpendulum.simulator.balance_evaluation import (
     BalanceRobustnessCase,
     load_balance_config,
     load_balance_robustness_config,
+    load_upright_observer_config,
+    meets_balance_acceptance,
     run_balance_evaluation,
     run_balance_robustness_evaluation,
 )
@@ -52,6 +54,47 @@ def test_signed_nominal_case_settles_but_two_tick_delay_exposes_boundary():
     delayed = [item for item in results if item.case_id == "delay"]
     assert all(item.balance.settled and not item.balance.aborted for item in nominal)
     assert all(not item.balance.settled for item in delayed)
+
+
+def test_versioned_observer_recovers_conservative_noisy_delayed_region():
+    """Require the ±5 degree region to survive key estimator stress cases."""
+    nominal = BalanceEvaluationConfig(initial_offsets_deg=(5.0,))
+    observer = load_upright_observer_config("config/balance/upright_observer.yaml")
+    cases = (
+        BalanceRobustnessCase(case_id="noise", sensor_noise_peak_counts=4),
+        BalanceRobustnessCase(case_id="delay", observation_delay_ticks=2),
+        BalanceRobustnessCase(case_id="inertia", pendulum_inertia_scale=1.2),
+    )
+    results = run_balance_robustness_evaluation(
+        nominal,
+        cases,
+        (-5.0, 5.0),
+        use_observer=True,
+        observer_config=observer,
+    )
+    assert all(meets_balance_acceptance(item.balance, nominal) for item in results)
+
+
+def test_actuator_metrics_distinguish_nominal_from_noisy_command_activity():
+    """Keep RMS current, duty motion, and reversal metrics sensitive to chatter."""
+    config = BalanceEvaluationConfig(initial_offsets_deg=(5.0,))
+    observer = load_upright_observer_config("config/balance/upright_observer.yaml")
+    results = run_balance_robustness_evaluation(
+        config,
+        (
+            BalanceRobustnessCase(case_id="nominal"),
+            BalanceRobustnessCase(case_id="noise", sensor_noise_peak_counts=4),
+        ),
+        (5.0,),
+        use_observer=True,
+        observer_config=observer,
+    )
+    nominal = results[0].balance
+    noisy = results[1].balance
+    assert noisy.steady_state_rms_current_a > 4.0 * nominal.steady_state_rms_current_a
+    assert noisy.steady_state_rms_duty_delta > 4.0 * nominal.steady_state_rms_duty_delta
+    assert noisy.steady_state_duty_reversals_per_s > 20.0
+    assert meets_balance_acceptance(noisy, config)
 
 
 def test_balance_evaluation_rejects_nonlocal_or_duplicate_offsets():

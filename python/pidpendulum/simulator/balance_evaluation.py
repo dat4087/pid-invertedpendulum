@@ -16,8 +16,8 @@ import numpy as np
 import yaml
 
 from .backend import SimBackend
-from .balance_design import design_discrete_lqr
-from .controllers import LqrBalanceController
+from .balance_design import design_discrete_lqr, design_upright_observer
+from .controllers import LqrBalanceController, ObserverLqrBalanceController
 from .mechanics import PlantState, ReducedFurutaPlant
 from .motor import MotorParameters, QuasiStaticMotor
 from .runner import SimulationConfig, run_simulation
@@ -39,6 +39,11 @@ class BalanceEvaluationConfig:
     maximum_duty_rate_per_s: float = 20.0
     settling_error_rad: float = math.radians(1.0)
     settling_rate_rad_s: float = 0.5
+    maximum_peak_current_a: float = 1.0
+    maximum_steady_state_rms_current_a: float = 0.075
+    maximum_steady_state_rms_duty_delta: float = 0.03
+    maximum_steady_state_duty_reversals_per_s: float = 40.0
+    maximum_steady_state_duty_saturation_fraction: float = 0.01
 
     def validate(self):
         """Reject empty, duplicate, nonlocal, or physically invalid settings."""
@@ -62,6 +67,11 @@ class BalanceEvaluationConfig:
             self.maximum_duty_rate_per_s,
             self.settling_error_rad,
             self.settling_rate_rad_s,
+            self.maximum_peak_current_a,
+            self.maximum_steady_state_rms_current_a,
+            self.maximum_steady_state_rms_duty_delta,
+            self.maximum_steady_state_duty_reversals_per_s,
+            self.maximum_steady_state_duty_saturation_fraction,
         )
         if any(not math.isfinite(value) or value <= 0.0 for value in positive):
             raise ValueError("balance timing and limits must be finite and positive")
@@ -88,6 +98,10 @@ class BalanceSummary:
     peak_abs_modeled_current_a: float
     peak_abs_arm_velocity_rad_s: float
     peak_abs_arm_excursion_rad: float
+    steady_state_rms_current_a: float
+    steady_state_rms_duty_delta: float
+    steady_state_duty_reversals_per_s: float
+    steady_state_duty_saturation_fraction: float
 
 
 @dataclasses.dataclass(frozen=True)
@@ -191,6 +205,32 @@ class BalanceRobustnessConfig:
             case.validate()
 
 
+@dataclasses.dataclass(frozen=True)
+class UprightObserverConfig:
+    """Versioned covariance tuning assumptions for the upright observer."""
+
+    schema_version: int
+    design_id: str
+    process_covariance_diagonal: tuple
+    measurement_covariance_diagonal: tuple
+
+    def validate(self):
+        """Require supported identity and positive canonical covariance shapes."""
+        if self.schema_version != 1 or not self.design_id:
+            raise ValueError("supported observer schema and identity required")
+        if (
+            len(self.process_covariance_diagonal) != 4
+            or len(self.measurement_covariance_diagonal) != 2
+        ):
+            raise ValueError("observer covariance diagonals require four/two values")
+        values = (
+            *self.process_covariance_diagonal,
+            *self.measurement_covariance_diagonal,
+        )
+        if any(not math.isfinite(value) or value <= 0.0 for value in values):
+            raise ValueError("observer covariances must be finite and positive")
+
+
 class _DelayedStateController:
     """Delay controller observations by a fixed number of complete releases."""
 
@@ -242,7 +282,61 @@ def _settling_time(records, config):
     return earliest
 
 
-def simulate_balance_case(selected, offset_deg, case):
+def _steady_state_actuator_metrics(records, config, window_s=2.0, deadband=0.02):
+    """Measure final-window current and command chatter independently of capture.
+
+    The last two seconds exclude most initial recovery authority while retaining
+    400 samples at 200 Hz. A reversal requires consecutive commands on opposite
+    sides of a 2% duty deadband, so crossings caused only by exact numeric zero
+    do not inflate the count. Saturation uses the configured duty limit.
+    """
+    sample_count = min(len(records), round(window_s / config.control_period_s))
+    selected = records[-sample_count:]
+    duties = np.array([record.applied_action.duty for record in selected])
+    currents = np.array([record.motor_current_a for record in selected])
+    differences = np.diff(duties)
+    active_signs = np.sign(duties[np.abs(duties) >= deadband])
+    reversals = int(np.count_nonzero(np.diff(active_signs) != 0))
+    represented_duration_s = max(
+        config.control_period_s, (len(selected) - 1) * config.control_period_s
+    )
+    return (
+        float(np.sqrt(np.mean(np.square(currents)))),
+        float(np.sqrt(np.mean(np.square(differences)))) if len(differences) else 0.0,
+        reversals / represented_duration_s,
+        float(
+            np.mean(
+                np.isclose(
+                    np.abs(duties),
+                    config.maximum_duty,
+                    rtol=0.0,
+                    atol=1e-12,
+                )
+            )
+        ),
+    )
+
+
+def meets_balance_acceptance(summary, config):
+    """Apply versioned settling, current, and actuator-activity requirements."""
+    return (
+        not summary.aborted
+        and summary.settled
+        and summary.peak_abs_modeled_current_a < config.maximum_peak_current_a
+        and summary.steady_state_rms_current_a
+        <= config.maximum_steady_state_rms_current_a
+        and summary.steady_state_rms_duty_delta
+        <= config.maximum_steady_state_rms_duty_delta
+        and summary.steady_state_duty_reversals_per_s
+        <= config.maximum_steady_state_duty_reversals_per_s
+        and summary.steady_state_duty_saturation_fraction
+        <= config.maximum_steady_state_duty_saturation_fraction
+    )
+
+
+def simulate_balance_case(
+    selected, offset_deg, case, use_observer=False, observer_config=None
+):
     """Return summary and full records for one signed robustness case.
 
     The public record return supports plots and animations without rerunning a
@@ -292,13 +386,32 @@ def simulate_balance_case(selected, offset_deg, case):
             slip_ring_dropout_start_sample=case.dropout_start_sample,
         )
     )
-    gain = design_discrete_lqr(sample_period_s=selected.control_period_s).gain_voltage
-    base_controller = LqrBalanceController(
-        gain_voltage=gain,
-        bus_voltage_v=case.bus_voltage_v,
-        maximum_duty=selected.maximum_duty,
-        maximum_duty_rate_per_s=selected.maximum_duty_rate_per_s,
-    )
+    design = design_discrete_lqr(sample_period_s=selected.control_period_s)
+    controller_settings = {
+        "gain_voltage": design.gain_voltage,
+        "bus_voltage_v": case.bus_voltage_v,
+        "maximum_duty": selected.maximum_duty,
+        "maximum_duty_rate_per_s": selected.maximum_duty_rate_per_s,
+    }
+    if use_observer:
+        if observer_config is None:
+            observer = design_upright_observer(design)
+        else:
+            observer_config.validate()
+            observer = design_upright_observer(
+                design,
+                observer_config.process_covariance_diagonal,
+                observer_config.measurement_covariance_diagonal,
+            )
+        base_controller = ObserverLqrBalanceController(
+            discrete_a=design.discrete_a,
+            discrete_b_voltage=design.discrete_b_voltage,
+            correction_gain=observer.correction_gain,
+            sample_period_s=selected.control_period_s,
+            **controller_settings,
+        )
+    else:
+        base_controller = LqrBalanceController(**controller_settings)
     controller = _DelayedStateController(base_controller, case.observation_delay_ticks)
     result = run_simulation(
         SimBackend(
@@ -320,6 +433,7 @@ def simulate_balance_case(selected, offset_deg, case):
     )
     arm_origin = records[0].true_state.arm_position_rad
     settling_time = _settling_time(records, selected)
+    actuator_metrics = _steady_state_actuator_metrics(records, selected)
     summary = BalanceSummary(
         initial_offset_deg=offset_deg,
         aborted=controller.aborted,
@@ -338,6 +452,10 @@ def simulate_balance_case(selected, offset_deg, case):
         peak_abs_arm_excursion_rad=max(
             abs(record.true_state.arm_position_rad - arm_origin) for record in records
         ),
+        steady_state_rms_current_a=actuator_metrics[0],
+        steady_state_rms_duty_delta=actuator_metrics[1],
+        steady_state_duty_reversals_per_s=actuator_metrics[2],
+        steady_state_duty_saturation_fraction=actuator_metrics[3],
     )
     return summary, result
 
@@ -353,8 +471,14 @@ def run_balance_evaluation(config=None):
     )
 
 
-def run_balance_robustness_evaluation(config, cases, signed_offsets_deg):
-    """Run the fixed nominal LQR across explicit cases and signed offsets."""
+def run_balance_robustness_evaluation(
+    config,
+    cases,
+    signed_offsets_deg,
+    use_observer=False,
+    observer_config=None,
+):
+    """Run a fixed nominal LQR architecture across cases and signed offsets."""
     config.validate()
     case_ids = [case.case_id for case in cases]
     if not cases or len(case_ids) != len(set(case_ids)):
@@ -369,7 +493,13 @@ def run_balance_robustness_evaluation(config, cases, signed_offsets_deg):
         BalanceRobustnessSummary(
             case_id=case.case_id,
             offset_deg=offset_deg,
-            balance=simulate_balance_case(config, offset_deg, case)[0],
+            balance=simulate_balance_case(
+                config,
+                offset_deg,
+                case,
+                use_observer=use_observer,
+                observer_config=observer_config,
+            )[0],
         )
         for case in cases
         for offset_deg in signed_offsets_deg
@@ -419,5 +549,25 @@ def load_balance_robustness_config(path):
         signed_offsets_deg=tuple(payload.get("signed_offsets_deg", ())),
         cases=tuple(cases),
     )
+    config.validate()
+    return config
+
+
+def load_upright_observer_config(path):
+    """Load strict version-one observer covariance tuning from YAML."""
+    payload = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise TypeError("upright observer configuration must be a mapping")
+    known = {field.name for field in dataclasses.fields(UprightObserverConfig)}
+    unknown = set(payload) - known
+    if unknown:
+        raise ValueError(f"unknown upright observer fields: {sorted(unknown)}")
+    for name in (
+        "process_covariance_diagonal",
+        "measurement_covariance_diagonal",
+    ):
+        if name in payload:
+            payload[name] = tuple(payload[name])
+    config = UprightObserverConfig(**payload)
     config.validate()
     return config

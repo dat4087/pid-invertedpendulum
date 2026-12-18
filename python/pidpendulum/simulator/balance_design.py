@@ -41,6 +41,17 @@ class BalanceDesign:
     observability_rank: int
 
 
+@dataclasses.dataclass(frozen=True)
+class UprightObserverDesign:
+    """Steady-state discrete position-observer design and covariance artifacts."""
+
+    process_covariance_diagonal: tuple
+    measurement_covariance_diagonal: tuple
+    correction_gain: tuple
+    prediction_covariance: tuple
+    error_eigenvalues: tuple
+
+
 def _tuple_matrix(matrix):
     """Convert a NumPy matrix to immutable JSON-friendly nested tuples."""
     return tuple(tuple(float(value) for value in row) for row in np.asarray(matrix))
@@ -173,4 +184,55 @@ def design_discrete_lqr(
         ),
         controllability_rank=controllability_rank,
         observability_rank=observability_rank,
+    )
+
+
+def design_upright_observer(
+    balance_design=None,
+    process_covariance_diagonal=(1e-8, 1e-8, 2e-3, 2e-3),
+    measurement_covariance_diagonal=(3.1e-6, 6.0e-7),
+):
+    """Design a steady-state Kalman correction for two position measurements.
+
+    Covariances are tuning assumptions rather than characterized statistics.
+    The arm measurement variance is approximately one encoder-count squared;
+    the pendulum variance is approximately one half ADC-count squared. Larger
+    velocity process terms allow unmodeled acceleration while avoiding direct
+    differentiation of quantized positions.
+    """
+    selected = balance_design or design_discrete_lqr()
+    discrete_a = np.asarray(selected.discrete_a)
+    output = np.array([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]])
+    process_values = np.asarray(process_covariance_diagonal, dtype=float)
+    measurement_values = np.asarray(measurement_covariance_diagonal, dtype=float)
+    if process_values.shape != (4,) or np.any(process_values <= 0.0):
+        raise ValueError("four positive observer process covariances are required")
+    if measurement_values.shape != (2,) or np.any(measurement_values <= 0.0):
+        raise ValueError("two positive observer measurement covariances are required")
+    process_covariance = np.diag(process_values)
+    measurement_covariance = np.diag(measurement_values)
+    prediction_covariance = solve_discrete_are(
+        discrete_a.T, output.T, process_covariance, measurement_covariance
+    )
+    correction_gain = (
+        prediction_covariance
+        @ output.T
+        @ np.linalg.inv(
+            output @ prediction_covariance @ output.T + measurement_covariance
+        )
+    )
+    error_transition = (np.eye(4) - correction_gain @ output) @ discrete_a
+    error_eigenvalues = np.linalg.eigvals(error_transition)
+    if np.max(np.abs(error_eigenvalues)) >= 1.0:
+        raise ValueError("designed upright observer error dynamics are unstable")
+    return UprightObserverDesign(
+        process_covariance_diagonal=tuple(float(value) for value in process_values),
+        measurement_covariance_diagonal=tuple(
+            float(value) for value in measurement_values
+        ),
+        correction_gain=_tuple_matrix(correction_gain),
+        prediction_covariance=_tuple_matrix(prediction_covariance),
+        error_eigenvalues=tuple(
+            (float(value.real), float(value.imag)) for value in error_eigenvalues
+        ),
     )

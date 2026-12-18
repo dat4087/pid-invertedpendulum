@@ -14,7 +14,12 @@
     "maximum_duty",
     "maximum_duty_rate_per_s",
     "settling_error_rad",
-    "settling_rate_rad_s"
+    "settling_rate_rad_s",
+    "maximum_peak_current_a",
+    "maximum_steady_state_rms_current_a",
+    "maximum_steady_state_rms_duty_delta",
+    "maximum_steady_state_duty_reversals_per_s",
+    "maximum_steady_state_duty_saturation_fraction"
   ],
   "properties": {
     "schema_version": {"const": 1},
@@ -32,6 +37,11 @@
     "maximum_duty": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
     "maximum_duty_rate_per_s": {"type": "number", "exclusiveMinimum": 0},
     "settling_error_rad": {"type": "number", "exclusiveMinimum": 0},
-    "settling_rate_rad_s": {"type": "number", "exclusiveMinimum": 0}
+    "settling_rate_rad_s": {"type": "number", "exclusiveMinimum": 0},
+    "maximum_peak_current_a": {"type": "number", "exclusiveMinimum": 0},
+    "maximum_steady_state_rms_current_a": {"type": "number", "exclusiveMinimum": 0},
+    "maximum_steady_state_rms_duty_delta": {"type": "number", "exclusiveMinimum": 0},
+    "maximum_steady_state_duty_reversals_per_s": {"type": "number", "exclusiveMinimum": 0},
+    "maximum_steady_state_duty_saturation_fraction": {"type": "number", "minimum": 0, "maximum": 1}
   }
 }

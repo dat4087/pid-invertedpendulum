@@ -1,0 +1,8 @@
+# Simulation-only steady-state observer tuning. Covariances are engineering
+# assumptions pending stationary sensor and model-residual characterization.
+schema_version: 1
+design_id: upright-position-observer-v1
+# State order: arm error, upright error, arm rate, pendulum rate.
+process_covariance_diagonal: [1.0e-8, 1.0e-8, 2.0e-5, 2.0e-5]
+# Measurement order: arm encoder angle, pendulum ADC angle.
+measurement_covariance_diagonal: [1.24e-5, 2.4e-6]

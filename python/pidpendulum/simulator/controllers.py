@@ -8,6 +8,8 @@ swing-up slice; no balance controller or automatic capture handoff exists.
 import dataclasses
 import math
 
+import numpy as np
+
 from pidpendulum.contracts import Action, BridgeMode, Validity
 
 
@@ -314,4 +316,139 @@ class LqrBalanceController:
             min(self._previous_duty + maximum_change, requested_duty),
         )
         self._previous_duty = duty
+        return Action(bridge_mode=BridgeMode.DRIVE, duty=duty)
+
+
+@dataclasses.dataclass
+class ObserverLqrBalanceController:
+    """Local LQR using a model-based observer and position measurements only.
+
+    The observer predicts with the prior actually requested, slew-limited motor
+    voltage and corrects from arm and pendulum positions. It never consumes the
+    finite-difference velocity fields. The arm reference is latched at reset
+    entry, and angular innovations use shortest-path errors. Position loss,
+    nonfinite input, or leaving the local measured/estimated envelope latches
+    STANDBY until reset.
+    """
+
+    gain_voltage: tuple
+    discrete_a: tuple
+    discrete_b_voltage: tuple
+    correction_gain: tuple
+    sample_period_s: float = 0.005
+    bus_voltage_v: float = 7.4
+    maximum_duty: float = 0.4
+    maximum_duty_rate_per_s: float = 20.0
+    exit_upright_error_rad: float = math.radians(25.0)
+    maximum_arm_velocity_rad_s: float = 15.0
+    maximum_pendulum_velocity_rad_s: float = 15.0
+    controller_id: str = "observer-lqr-balance-sim-v1"
+
+    def __post_init__(self):
+        """Validate matrix shapes, finite values, authority, and safety bounds."""
+        self._a = np.asarray(self.discrete_a, dtype=float)
+        self._b = np.asarray(self.discrete_b_voltage, dtype=float).reshape(4)
+        self._l = np.asarray(self.correction_gain, dtype=float)
+        self._k = np.asarray(self.gain_voltage, dtype=float)
+        if (
+            self._a.shape != (4, 4)
+            or self._l.shape != (4, 2)
+            or self._k.shape != (4,)
+            or not np.all(np.isfinite(self._a))
+            or not np.all(np.isfinite(self._b))
+            or not np.all(np.isfinite(self._l))
+            or not np.all(np.isfinite(self._k))
+        ):
+            raise ValueError("observer/LQR matrices must be finite canonical shapes")
+        positive = (
+            self.sample_period_s,
+            self.bus_voltage_v,
+            self.maximum_duty,
+            self.maximum_duty_rate_per_s,
+            self.exit_upright_error_rad,
+            self.maximum_arm_velocity_rad_s,
+            self.maximum_pendulum_velocity_rad_s,
+        )
+        if any(not math.isfinite(value) or value <= 0.0 for value in positive):
+            raise ValueError("observer balance limits must be finite and positive")
+        if self.maximum_duty > 1.0 or self.exit_upright_error_rad >= math.pi:
+            raise ValueError("observer balance duty/angle exceeds contract range")
+        self.reset()
+
+    @staticmethod
+    def _wrapped_error(value, reference):
+        """Return shortest signed displacement for measurement innovations."""
+        return math.atan2(math.sin(value - reference), math.cos(value - reference))
+
+    def reset(self):
+        """Clear reference, observer state, prior input, slew, and abort latch."""
+        self._arm_reference_rad = None
+        self._estimate = None
+        self._previous_voltage_v = 0.0
+        self._previous_duty = 0.0
+        self.requested_voltage_v = 0.0
+        self.aborted = False
+
+    @property
+    def estimated_state_vector(self):
+        """Return an immutable diagnostic copy in canonical error-state order."""
+        if self._estimate is None:
+            return None
+        return tuple(float(value) for value in self._estimate)
+
+    def step(self, state, dt_s):
+        """Correct the observer, apply LQR and limits, or latch safe STANDBY."""
+        if not math.isfinite(dt_s) or dt_s <= 0.0:
+            raise ValueError("controller interval must be finite and positive")
+        if not math.isclose(dt_s, self.sample_period_s, abs_tol=1e-12):
+            raise ValueError("controller interval must match observer design period")
+        required = Validity.ARM_POSITION | Validity.PENDULUM_POSITION
+        if state.validity & required != required:
+            self.aborted = True
+        positions = (state.arm_position_rad, state.pendulum_position_rad)
+        if any(not math.isfinite(value) for value in positions):
+            self.aborted = True
+        if self.aborted:
+            self._previous_duty = 0.0
+            self._previous_voltage_v = 0.0
+            return Action()
+        if self._arm_reference_rad is None:
+            self._arm_reference_rad = state.arm_position_rad
+        measurement = np.array(
+            [
+                self._wrapped_error(state.arm_position_rad, self._arm_reference_rad),
+                self._wrapped_error(state.pendulum_position_rad, math.pi),
+            ]
+        )
+        if abs(measurement[1]) >= self.exit_upright_error_rad:
+            self.aborted = True
+            return Action()
+        if self._estimate is None:
+            self._estimate = np.array([measurement[0], measurement[1], 0.0, 0.0])
+        else:
+            predicted = self._a @ self._estimate + self._b * self._previous_voltage_v
+            innovation = measurement - predicted[:2]
+            innovation[0] = self._wrapped_error(measurement[0], predicted[0])
+            innovation[1] = self._wrapped_error(measurement[1], predicted[1])
+            self._estimate = predicted + self._l @ innovation
+        if (
+            abs(self._estimate[2]) >= self.maximum_arm_velocity_rad_s
+            or abs(self._estimate[3]) >= self.maximum_pendulum_velocity_rad_s
+        ):
+            self.aborted = True
+            self._previous_duty = 0.0
+            self._previous_voltage_v = 0.0
+            return Action()
+        self.requested_voltage_v = -float(self._k @ self._estimate)
+        requested_duty = max(
+            -self.maximum_duty,
+            min(self.maximum_duty, self.requested_voltage_v / self.bus_voltage_v),
+        )
+        maximum_change = self.maximum_duty_rate_per_s * dt_s
+        duty = max(
+            self._previous_duty - maximum_change,
+            min(self._previous_duty + maximum_change, requested_duty),
+        )
+        self._previous_duty = duty
+        self._previous_voltage_v = duty * self.bus_voltage_v
         return Action(bridge_mode=BridgeMode.DRIVE, duty=duty)
