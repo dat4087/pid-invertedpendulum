@@ -133,8 +133,10 @@ const char* state_name(const RuntimeState state) noexcept
 SupervisorIpcServer::SupervisorIpcServer(
     SupervisorCommandMailbox& commands,
     SupervisorTelemetryExchange& telemetry, MonotonicClock& clock,
-    std::atomic<bool>& shutdown_requested, std::string socket_path)
+    SystemdNotifier& notifier, std::atomic<bool>& shutdown_requested,
+    std::string socket_path)
     : commands_(commands), telemetry_(telemetry), clock_(clock),
+      notifier_(notifier),
       shutdown_requested_(shutdown_requested),
       socket_path_(std::move(socket_path))
 {
@@ -178,12 +180,14 @@ bool SupervisorIpcServer::open_socket()
         close_socket();
         return false;
     }
+    ready_.store(true);
     std::cout << "IPC_READY " << socket_path_ << '\n' << std::flush;
     return true;
 }
 
 void SupervisorIpcServer::close_socket() noexcept
 {
+    ready_.store(false);
     if (descriptor_ >= 0) {
         close(descriptor_);
         descriptor_ = -1;
@@ -220,7 +224,9 @@ std::string SupervisorIpcServer::status_response()
              << " applied_bridge="
              << static_cast<unsigned>(telemetry.timing.applied_action.bridge_mode)
              << " applied_duty=" << telemetry.timing.applied_action.duty
-             << " apply_ok=" << (telemetry.backend_apply_succeeded ? 1 : 0);
+             << " apply_ok=" << (telemetry.backend_apply_succeeded ? 1 : 0)
+             << " realtime=" << (telemetry.realtime_scheduling ? 1 : 0)
+             << " memory_locked=" << (telemetry.memory_locked ? 1 : 0);
     return response.str();
 }
 
@@ -268,6 +274,7 @@ bool SupervisorIpcServer::run()
         shutdown_requested_.store(true);
         return false;
     }
+    std::uint64_t last_watchdog_sequence = 0;
     while (!shutdown_requested_.load()) {
         pollfd event {descriptor_, POLLIN, 0};
         const int result = poll(&event, 1, poll_timeout_ms);
@@ -277,6 +284,18 @@ bool SupervisorIpcServer::run()
             }
             shutdown_requested_.store(true);
             return false;
+        }
+        // Notify systemd only after observing a new control-thread publication.
+        // A frozen control loop therefore stops service watchdog keepalives even
+        // if IPC polling itself remains responsive.
+        SupervisorTelemetry watchdog_telemetry {};
+        if (notifier_.available() && telemetry_.snapshot(watchdog_telemetry) &&
+            watchdog_telemetry.timing.sequence != 0 &&
+            watchdog_telemetry.timing.sequence != last_watchdog_sequence) {
+            if (notifier_.notify("WATCHDOG=1")) {
+                last_watchdog_sequence =
+                    watchdog_telemetry.timing.sequence;
+            }
         }
         if (result == 0 || !(event.revents & POLLIN)) {
             continue;

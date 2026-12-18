@@ -1,0 +1,5 @@
+# REVIEW-ONLY EXAMPLE. Every directive remains commented so copying this file
+# cannot arm /dev/watchdog0. Complete the documented reset/recovery tests first.
+[Manager]
+# RuntimeWatchdogSec=10s
+# RebootWatchdogSec=10min

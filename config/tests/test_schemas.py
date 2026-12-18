@@ -17,6 +17,7 @@ CONFIG_KINDS = (
     "safety",
     "scenarios",
     "experiments",
+    "runtime",
 )
 EXAMPLES = tuple(
     (kind, path.name)

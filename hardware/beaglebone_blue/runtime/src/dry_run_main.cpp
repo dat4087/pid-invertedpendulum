@@ -1,9 +1,12 @@
 #include <pidpendulum/posix_runtime.hpp>
+#include <pidpendulum/process_runtime.hpp>
 #include <pidpendulum/runtime.hpp>
 #include <pidpendulum/runtime_engine.hpp>
 #include <pidpendulum/scheduling.hpp>
 #include <pidpendulum/supervision.hpp>
 #include <pidpendulum/supervisor_ipc.hpp>
+
+#include <unistd.h>
 
 // Bounded no-I/O daemon skeleton for exercising production scheduling,
 // lifecycle, lease, telemetry, signal cleanup, and ownership on the Blue.
@@ -23,9 +26,6 @@ namespace {
 
 using namespace pidpendulum;
 
-constexpr std::int64_t control_period_ns = 5'000'000;
-constexpr std::int64_t lease_duration_ns = 500'000'000;
-constexpr double control_period_s = 0.005;
 volatile std::sig_atomic_t stop_requested = 0;
 
 /// Async-signal-safe handler that only publishes a stop flag.
@@ -49,10 +49,7 @@ void install_signal_handlers()
 
 /// Startup-only command-line values for a bounded diagnostic run.
 struct Options {
-    std::uint64_t ticks = 0;
-    std::string lock_path = "/tmp/pidpendulum-runtime.lock";
-    std::string socket_path = "/tmp/pidpendulum-runtime.sock";
-    std::int64_t deadline_tolerance_ns = 100'000'000;
+    RuntimeProcessConfig runtime {};
 };
 
 /// Parse bounded options before locking memory or granting runtime authority.
@@ -61,29 +58,40 @@ Options parse_options(const int argc, char* argv[])
     Options options;
     for (int index = 1; index < argc; ++index) {
         const std::string argument = argv[index];
-        if (argument == "--ticks" && index + 1 < argc) {
-            options.ticks = std::stoull(argv[++index]);
+        if (argument == "--config" && index + 1 < argc) {
+            if (!load_runtime_process_config(argv[++index], options.runtime)) {
+                throw std::runtime_error("invalid runtime configuration");
+            }
+        } else if (argument == "--ticks" && index + 1 < argc) {
+            options.runtime.maximum_ticks = std::stoull(argv[++index]);
         } else if (argument == "--lock" && index + 1 < argc) {
-            options.lock_path = argv[++index];
+            options.runtime.owner_lock_path = argv[++index];
         } else if (argument == "--socket" && index + 1 < argc) {
-            options.socket_path = argv[++index];
+            options.runtime.socket_path = argv[++index];
+        } else if (argument == "--require-realtime") {
+            options.runtime.require_realtime = true;
         } else if (argument == "--deadline-tolerance-ms" && index + 1 < argc) {
             const auto milliseconds = std::stoll(argv[++index]);
             if (milliseconds < 0 || milliseconds > 60'000) {
                 throw std::runtime_error("deadline tolerance is out of range");
             }
-            options.deadline_tolerance_ns = milliseconds * 1'000'000;
+            options.runtime.deadline_tolerance_ns = milliseconds * 1'000'000;
         } else {
             throw std::runtime_error(
-                "usage: pidpendulum_runtime_dry_run --ticks N "
-                "[--lock PATH] [--socket PATH] "
+                "usage: pidpendulum_runtime_dry_run [--config PATH] "
+                "[--ticks N] [--lock PATH] [--socket PATH] "
+                "[--require-realtime] "
                 "[--deadline-tolerance-ms N]");
         }
     }
-    if (options.ticks == 0 || options.ticks > 1'000'000 ||
-        options.lock_path.empty() || options.socket_path.empty()) {
+    if (options.runtime.maximum_ticks > 1'000'000 ||
+        options.runtime.owner_lock_path.empty() ||
+        options.runtime.socket_path.empty() ||
+        options.runtime.lease_renewal_period_ns <= 0 ||
+        options.runtime.lease_renewal_period_ns >=
+            options.runtime.lease_duration_ns) {
         throw std::runtime_error(
-            "--ticks must be 1..1000000 and paths must be nonempty");
+            "runtime bounds or paths are invalid");
     }
     return options;
 }
@@ -203,7 +211,8 @@ void consume_supervisor_commands(SupervisorCommandMailbox& mailbox,
 void publish_telemetry(SupervisorTelemetryExchange& exchange,
                        const ScheduledRuntimeResult& result,
                        const ModeManager& mode, const SupervisorLease& lease,
-                       const bool configured) noexcept
+                       const bool configured,
+                       const RealtimeSetupStatus& realtime) noexcept
 {
     SupervisorTelemetry telemetry {};
     telemetry.runtime_state = mode.state();
@@ -214,6 +223,8 @@ void publish_telemetry(SupervisorTelemetryExchange& exchange,
     telemetry.configured = configured;
     telemetry.backend_apply_succeeded =
         result.runtime.primary_apply_succeeded;
+    telemetry.realtime_scheduling = realtime.scheduling_enabled;
+    telemetry.memory_locked = realtime.memory_locked;
     exchange.publish(telemetry);
 }
 
@@ -221,7 +232,7 @@ void publish_telemetry(SupervisorTelemetryExchange& exchange,
 int run(const Options& options)
 {
     ProcessOwnerLock owner;
-    if (!owner.acquire(options.lock_path)) {
+    if (!owner.acquire(options.runtime.owner_lock_path)) {
         std::cerr << "runtime owner lock unavailable errno=" << owner.last_error()
                   << '\n';
         return EXIT_FAILURE;
@@ -231,30 +242,72 @@ int run(const Options& options)
     DryRunBackend backend(clock);
     DryRunEstimator estimator;
     ManualController controller;
-    StateSafetySupervisor safety;
+    StateSafetySupervisor safety(
+        SafetyPolicy {Validity::arm_position | Validity::pendulum_position |
+                          Validity::arm_velocity | Validity::pendulum_velocity,
+                      options.runtime.fault_bridge_mode});
     DutyOutputLimiter limiter(OutputLimits {0.05, 10.0});
     ModeManager mode;
     RuntimeEngine engine(backend, estimator, controller, safety, limiter, mode);
-    SupervisorLease lease(lease_duration_ns);
-    AbsolutePeriodicScheduler scheduler(control_period_ns);
+    SupervisorLease lease(options.runtime.lease_duration_ns);
+    AbsolutePeriodicScheduler scheduler(options.runtime.control_period_ns);
     ScheduledRuntime runtime(engine, clock, lease,
-                             options.deadline_tolerance_ns);
+                             options.runtime.deadline_tolerance_ns);
     SupervisorCommandMailbox commands;
     SupervisorTelemetryExchange telemetry;
     std::atomic<bool> shutdown_requested {false};
-    SupervisorIpcServer ipc(commands, telemetry, clock, shutdown_requested,
-                            options.socket_path);
+    SystemdNotifier notifier;
+    SupervisorIpcServer ipc(commands, telemetry, clock, notifier,
+                            shutdown_requested, options.runtime.socket_path);
 
     if (!mode.complete_boot(true) || !engine.reset_while_disarmed()) {
         return EXIT_FAILURE;
     }
     bool configured = false;
+    bool ipc_success = false;
+    std::atomic<bool> ipc_start_requested {false};
+    std::thread ipc_thread([&] {
+        // Creating this thread before MCL_FUTURE reserves its stack without
+        // exposing a connectable socket. The startup gate prevents clients
+        // from observing missing initial telemetry on a slower target.
+        while (!ipc_start_requested.load() && !shutdown_requested.load()) {
+            usleep(1'000);
+        }
+        if (ipc_start_requested.load()) {
+            ipc_success = ipc.run();
+        }
+    });
+
+    // Create the IPC thread before MCL_FUTURE so its stack allocation cannot
+    // fail against a tight memlock limit. It has no authority and STATUS remains
+    // unavailable until realtime setup and initial telemetry complete.
+    RealtimeSetupStatus realtime {};
+    if (!configure_realtime_process(options.runtime, realtime)) {
+        std::cerr << "required realtime setup failed scheduling_errno="
+                  << realtime.scheduling_error
+                  << " memory_errno=" << realtime.memory_error << '\n';
+        shutdown_requested.store(true);
+        ipc_thread.join();
+        return EXIT_FAILURE;
+    }
     SupervisorTelemetry initial {};
     initial.runtime_state = mode.state();
+    initial.realtime_scheduling = realtime.scheduling_enabled;
+    initial.memory_locked = realtime.memory_locked;
     telemetry.publish(initial);
+    ipc_start_requested.store(true);
+    for (std::uint32_t attempt = 0;
+         attempt < 1'000 && !ipc.ready() && !shutdown_requested.load();
+         ++attempt) {
+        usleep(1'000);
+    }
+    if (!ipc.ready()) {
+        shutdown_requested.store(true);
+        ipc_thread.join();
+        return EXIT_FAILURE;
+    }
+    notifier.notify("READY=1\nSTATUS=disarmed");
 
-    bool ipc_success = false;
-    std::thread ipc_thread([&] { ipc_success = ipc.run(); });
     if (!scheduler.start(clock)) {
         shutdown_requested.store(true);
         ipc_thread.join();
@@ -264,7 +317,11 @@ int run(const Options& options)
     TimingTelemetry last_timing {};
     std::uint64_t completed_ticks = 0;
     bool success = true;
-    while (completed_ticks < options.ticks && !stop_requested &&
+    const double control_period_s =
+        static_cast<double>(options.runtime.control_period_ns) / 1.0e9;
+    while ((options.runtime.maximum_ticks == 0 ||
+            completed_ticks < options.runtime.maximum_ticks) &&
+           !stop_requested &&
            !shutdown_requested.load()) {
         const SchedulerRelease release = scheduler.wait_next(clock);
         if (release.status == ClockWaitStatus::interrupted) {
@@ -283,7 +340,7 @@ int run(const Options& options)
         const ScheduledRuntimeResult result =
             runtime.execute(release, health, control_period_s);
         last_timing = result.timing;
-        publish_telemetry(telemetry, result, mode, lease, configured);
+        publish_telemetry(telemetry, result, mode, lease, configured, realtime);
         if (!result.runtime.primary_apply_succeeded) {
             success = false;
             break;
@@ -297,6 +354,7 @@ int run(const Options& options)
     shutdown.shutdown_requested = true;
     const RuntimeStepResult cleanup = engine.step(shutdown, control_period_s);
     success = cleanup.primary_apply_succeeded && success;
+    notifier.notify("STOPPING=1\nSTATUS=safe shutdown");
     ipc_thread.join();
     success = ipc_success && success;
 

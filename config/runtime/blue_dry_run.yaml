@@ -1,0 +1,30 @@
+# Inert deployment profile for the no-I/O Phase 3 daemon. Merely copying this
+# file does not enable its systemd service or the AM335x hardware watchdog.
+# Configuration format version; incompatible readers must reject it.
+schema_version: 1
+# Human-readable identity recorded with this particular runtime profile.
+runtime_id: blue-dry-run-v1
+# Nominal 200 Hz control-loop period, expressed in monotonic nanoseconds.
+control_period_ns: 5000000
+# Lateness beyond the scheduled release that latches a deadline fault.
+deadline_tolerance_ns: 100000000
+# Time after the last valid renewal at which supervisor authority expires.
+lease_duration_ns: 500000000
+# Intended local-supervisor renewal cadence; it must be shorter than the lease.
+lease_renewal_period_ns: 100000000
+# Same-host PDP/1 supervisor socket; the service creates its parent directory.
+socket_path: /run/pidpendulum/runtime.sock
+# Advisory lock that prevents two processes from claiming backend ownership.
+owner_lock_path: /run/pidpendulum/runtime.lock
+# Bridge command requested after a fault; dry-run never applies it to hardware.
+fault_bridge_mode: standby
+# false permits diagnostic best effort; the service overrides this to true.
+require_realtime: false
+# Request mlockall so control-loop memory cannot be paged after startup.
+lock_memory: true
+# Touch 64 KiB of the main-thread stack before periodic execution begins.
+prefault_stack: true
+# SCHED_FIFO priority requested for the control thread (valid range 1--99).
+realtime_priority: 50
+# Zero runs until shutdown; a positive value bounds test/diagnostic releases.
+maximum_ticks: 0

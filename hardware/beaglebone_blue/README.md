@@ -1,14 +1,18 @@
 # BeagleBone Blue hardware runtime
 
 This directory contains BeagleBone-specific process-boundary components. The
-production motor backend and IPC remain future Phase 3/4 work; the earlier LED
-vertical slice remains under `apps/control_loop_hello` during extraction.
+production motor backend remains future work; the earlier LED vertical slice
+remains under `apps/control_loop_hello` during extraction.
 
 `runtime/` currently provides:
 
 - `PosixMonotonicClock`, which implements absolute `CLOCK_MONOTONIC` releases;
 - `ProcessOwnerLock`, a nonblocking advisory lock preventing concurrent backend
-  ownership; and
+  ownership;
+- strict version-1 runtime-profile parsing, locked-memory/stack preparation,
+  and fail-closed `SCHED_FIFO` setup;
+- the bounded `PDP/1` supervisor server and dependency-free systemd readiness,
+  stopping, and service-watchdog notifications; and
 - `pidpendulum_runtime_dry_run`, a bounded 200 Hz no-I/O daemon skeleton that
   exercises scheduling, externally renewed leases, runtime telemetry, signal
   cleanup, and safe shutdown without initializing `librobotcontrol`.
@@ -34,5 +38,7 @@ out a partial client without delaying control. Successful queueing does not mean
 a state transition completed; clients confirm transitions through `STATUS`.
 
 This daemon still cannot authorize real hardware. `CONFIGURE` selects only a
-compiled-in no-I/O diagnostic request; motor-capable configuration remains
-deferred until versioned profiles and hardware adapters are implemented.
+compiled-in no-I/O diagnostic request; motor-capable configuration and hardware
+adapters remain deferred. The reviewed profile is
+`config/runtime/blue_dry_run.yaml`; the inert service template and its security
+assumptions are documented under `deploy/systemd/`.

@@ -167,8 +167,11 @@ POSIX monotonic-clock adapter, single-owner process lock, and bounded no-I/O
 daemon with signal-safe shutdown. A fourth slice adds the bounded versioned
 local supervisor protocol, Python client, lock-free SPSC command mailbox, and
 nonblocking triple-buffer telemetry with lease-expiry/replay/slow-client tests.
-Versioned hardware configuration, realtime capability setup, systemd/watchdog
-packaging, and the production hardware daemon remain to be implemented.
+A fifth slice adds strict versioned runtime configuration, locked-memory and
+stack preparation, fail-closed `SCHED_FIFO` setup, systemd readiness/stopping
+and progress-coupled service-watchdog notification, plus inert hardened
+deployment templates. These templates have not been installed or enabled, and
+the production hardware daemon remains to be implemented.
 
 ### Deliverables
 

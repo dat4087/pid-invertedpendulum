@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "runtime.schema.json",
+  "title": "Native runtime deployment profile",
+  "$comment": "The native loader additionally requires lease_renewal_period_ns < lease_duration_ns; draft 2020-12 cannot compare sibling numeric values.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "runtime_id",
+    "control_period_ns",
+    "deadline_tolerance_ns",
+    "lease_duration_ns",
+    "lease_renewal_period_ns",
+    "socket_path",
+    "owner_lock_path",
+    "fault_bridge_mode",
+    "require_realtime",
+    "lock_memory",
+    "prefault_stack",
+    "realtime_priority",
+    "maximum_ticks"
+  ],
+  "properties": {
+    "schema_version": {"description": "Configuration format version.", "const": 1},
+    "runtime_id": {"description": "Identity recorded for this deployment profile.", "type": "string", "minLength": 1},
+    "control_period_ns": {"description": "Nominal control release period in monotonic nanoseconds.", "type": "integer", "minimum": 1000000},
+    "deadline_tolerance_ns": {"description": "Allowed release lateness in nanoseconds before a deadline fault.", "type": "integer", "minimum": 0},
+    "lease_duration_ns": {"description": "Maximum authority age after the last valid supervisor renewal.", "type": "integer", "exclusiveMinimum": 0},
+    "lease_renewal_period_ns": {"description": "Intended renewal cadence; the native loader requires it to be shorter than lease_duration_ns.", "type": "integer", "exclusiveMinimum": 0},
+    "socket_path": {"description": "Filesystem path of the local PDP/1 Unix socket.", "type": "string", "minLength": 1, "maxLength": 100},
+    "owner_lock_path": {"description": "Advisory process-owner lock path.", "type": "string", "minLength": 1},
+    "fault_bridge_mode": {"description": "Safe bridge command requested after a latched fault.", "enum": ["standby", "coast", "brake"]},
+    "require_realtime": {"description": "Fail startup if requested realtime facilities cannot be established.", "type": "boolean"},
+    "lock_memory": {"description": "Request mlockall for current and future mappings.", "type": "boolean"},
+    "prefault_stack": {"description": "Touch a fixed main-thread stack region before periodic execution.", "type": "boolean"},
+    "realtime_priority": {"description": "Requested SCHED_FIFO priority.", "type": "integer", "minimum": 1, "maximum": 99},
+    "maximum_ticks": {"description": "Diagnostic release bound; zero means run until shutdown.", "type": "integer", "minimum": 0, "maximum": 1000000}
+  }
+}

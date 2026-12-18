@@ -1,0 +1,33 @@
+[Unit]
+Description=PID pendulum native dry-run runtime
+After=local-fs.target
+StartLimitIntervalSec=30
+StartLimitBurst=3
+
+[Service]
+Type=notify
+User=pidpendulum
+Group=pidpendulum
+RuntimeDirectory=pidpendulum
+RuntimeDirectoryMode=0750
+ExecStart=/usr/local/libexec/pidpendulum_runtime_dry_run --config /etc/pidpendulum/runtime.yaml --require-realtime
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=2
+WatchdogSec=1
+NotifyAccess=main
+LimitMEMLOCK=infinity
+AmbientCapabilities=CAP_SYS_NICE CAP_IPC_LOCK
+CapabilityBoundingSet=CAP_SYS_NICE CAP_IPC_LOCK
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX
+DevicePolicy=closed
+
+[Install]
+WantedBy=multi-user.target

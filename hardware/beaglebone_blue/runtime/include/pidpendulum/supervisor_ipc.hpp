@@ -4,6 +4,7 @@
 // strings, and blocking socket syscalls remain on a non-real-time thread.
 
 #include <pidpendulum/posix_runtime.hpp>
+#include <pidpendulum/process_runtime.hpp>
 #include <pidpendulum/supervision.hpp>
 
 #include <atomic>
@@ -19,6 +20,7 @@ public:
     SupervisorIpcServer(SupervisorCommandMailbox& commands,
                         SupervisorTelemetryExchange& telemetry,
                         MonotonicClock& clock,
+                        SystemdNotifier& notifier,
                         std::atomic<bool>& shutdown_requested,
                         std::string socket_path);
 
@@ -33,6 +35,9 @@ public:
     // Serve one-command connections until shutdown. Returns false on socket
     // setup or polling failure; malformed clients receive bounded ERR replies.
     bool run();
+
+    /// Report that bind, permissions, and listen completed successfully.
+    bool ready() const noexcept { return ready_.load(); }
 
 private:
     /// Bind a same-user, mode-0660 Unix socket without replacing regular files.
@@ -50,10 +55,12 @@ private:
     SupervisorCommandMailbox& commands_;
     SupervisorTelemetryExchange& telemetry_;
     MonotonicClock& clock_;
+    SystemdNotifier& notifier_;
     std::atomic<bool>& shutdown_requested_;
     std::string socket_path_;
     int descriptor_ = -1;
     bool owns_path_ = false;
+    std::atomic<bool> ready_ {false};
 };
 
 } // namespace pidpendulum

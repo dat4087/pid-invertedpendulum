@@ -1,6 +1,7 @@
 add_library(
   pidpendulum_blue_runtime
   src/posix_runtime.cpp
+  src/process_runtime.cpp
   src/supervisor_ipc.cpp
 )
 find_package(Threads REQUIRED)
@@ -26,6 +27,15 @@ if(BUILD_TESTING)
   add_executable(blue_posix_runtime_test tests/posix_runtime_test.cpp)
   target_link_libraries(blue_posix_runtime_test PRIVATE pidpendulum_blue_runtime)
   add_test(NAME blue_posix_runtime_test COMMAND blue_posix_runtime_test)
+
+  add_executable(blue_process_runtime_test tests/process_runtime_test.cpp)
+  target_link_libraries(blue_process_runtime_test PRIVATE pidpendulum_blue_runtime)
+  add_test(
+    NAME blue_process_runtime_test
+    COMMAND
+      blue_process_runtime_test
+      "${PROJECT_SOURCE_DIR}/config/runtime/blue_dry_run.yaml"
+  )
 
   add_test(
     NAME blue_runtime_dry_run_test

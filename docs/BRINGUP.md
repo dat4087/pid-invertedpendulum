@@ -468,6 +468,21 @@ defined in architecture section 10.5; do not treat them as interchangeable.
 Do not enable `RuntimeWatchdogSec`, install a daemon systemd unit, or energize
 the motor until the timeout values and recovery procedure have been reviewed.
 
+The repository contains review-only deployment artifacts in `deploy/systemd/`
+and a no-I/O profile in `config/runtime/blue_dry_run.yaml`. Before installation,
+validate the unit on the Blue from the checkout:
+
+```sh
+systemd-analyze verify deploy/systemd/pidpendulum-runtime-dry-run.service
+```
+
+Warnings about the intentionally absent service account, installed binary, or
+configuration are expected during this pre-installation check. Do not copy the
+unit into `/etc`, run `systemctl enable`, or uncomment the hardware-watchdog
+drop-in as part of dry-run validation. The service template passes
+`--require-realtime`; startup must fail rather than silently run best-effort if
+FIFO scheduling or requested memory locking is unavailable.
+
 ## 6. Pendulum ADC bring-up
 
 Keep the motor disconnected. Verify the ADC harness before mating it to the

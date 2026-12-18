@@ -86,6 +86,10 @@ struct SupervisorTelemetry {
     std::int64_t lease_expiry_time_ns = 0;
     bool configured = false;
     bool backend_apply_succeeded = false;
+    /// Whether startup established FIFO scheduling for the control thread.
+    bool realtime_scheduling = false;
+    /// Whether startup locked current and future mappings into physical RAM.
+    bool memory_locked = false;
 };
 
 /// Nonblocking single-writer/single-reader triple-buffer telemetry exchange.

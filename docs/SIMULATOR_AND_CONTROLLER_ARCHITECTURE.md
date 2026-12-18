@@ -1018,16 +1018,20 @@ and telemetry uses a fixed triple buffer, so a slow or failed client cannot
 block the 200 Hz path. Socket disconnect alone neither renews nor immediately
 revokes a lease; absence of valid renewals causes deterministic expiry.
 
-The existing prototype field `heartbeat_timeout_s` represents the maximum
-renewal age, but its name is ambiguous. Before a motor-capable configuration is
-accepted, the configuration schema will replace it with explicit lease duration
-and renewal-period fields and will define which experiment modes require them.
+Runtime schema version 1 now carries explicit `lease_duration_ns` and
+`lease_renewal_period_ns` fields and rejects a renewal period that is not
+strictly shorter than the lease. This deployment profile applies only to the
+no-I/O daemon; motor-capable experiment schemas must still define which modes
+require a renewable lease.
 
 #### 10.5.2 Watchdog ownership and shutdown
 
 The native daemon must never perform blocking watchdog or IPC work in the 200 Hz
-control step. It publishes service-health notifications from a bounded runtime
-path, while systemd owns hardware keepalive. Orderly disarm first establishes
+control step. Its IPC thread sends `WATCHDOG=1` only after observing a newly
+published control sequence; a frozen control thread therefore stops keepalives
+even if socket polling remains alive. The main thread sends `READY=1` only after
+the supervisor socket is listening and realtime setup succeeds. systemd owns
+hardware keepalive. Orderly disarm first establishes
 the physical safe output, then revokes the lease, stops external heartbeat, and
 exits. SIGTERM follows the same safe-output path. SIGKILL or a frozen process
 cannot execute cleanup, so the external motor-power watchdog—not STANDBY and not
