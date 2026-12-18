@@ -164,8 +164,11 @@ state, upstream faults, invalid timing, duty clamping, slew limiting, and safe
 controller reset. A third slice adds an injectable absolute-time scheduler,
 generation/sequence-protected supervisor lease, canonical timing telemetry,
 POSIX monotonic-clock adapter, single-owner process lock, and bounded no-I/O
-daemon with signal-safe shutdown. Production IPC, nonblocking telemetry
-transport, realtime setup, and systemd packaging remain to be implemented.
+daemon with signal-safe shutdown. A fourth slice adds the bounded versioned
+local supervisor protocol, Python client, lock-free SPSC command mailbox, and
+nonblocking triple-buffer telemetry with lease-expiry/replay/slow-client tests.
+Versioned hardware configuration, realtime capability setup, systemd/watchdog
+packaging, and the production hardware daemon remain to be implemented.
 
 ### Deliverables
 

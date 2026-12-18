@@ -36,13 +36,16 @@ int main(int argc, char* argv[])
     assert(argc == 2);
     const std::string lock_path =
         "/tmp/pidpendulum-signal-test-" + std::to_string(getpid());
+    const std::string socket_path = lock_path + ".sock";
     unlink(lock_path.c_str());
+    unlink(socket_path.c_str());
 
     const pid_t child = fork();
     assert(child >= 0);
     if (child == 0) {
         execl(argv[1], argv[1], "--ticks", "100000", "--lock",
-              lock_path.c_str(), static_cast<char*>(nullptr));
+              lock_path.c_str(), "--socket", socket_path.c_str(),
+              static_cast<char*>(nullptr));
         _exit(127);
     }
 
@@ -53,5 +56,6 @@ int main(int argc, char* argv[])
     assert(WIFEXITED(status));
     assert(WEXITSTATUS(status) == 0);
     assert(unlink(lock_path.c_str()) == 0);
+    assert(access(socket_path.c_str(), F_OK) != 0);
     return 0;
 }

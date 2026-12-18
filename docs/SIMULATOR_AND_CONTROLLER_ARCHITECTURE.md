@@ -1009,6 +1009,15 @@ fault or re-arm output. Recovery requires safe-state verification, an explicit
 fault reset, a new lease generation, and a new arm request. Passive monitoring
 does not renew the command lease.
 
+The initial local supervisor protocol is versioned as `PDP/1`. It accepts
+bounded `CONFIGURE`, `START generation`, `RENEW generation sequence`, `STOP`,
+`RESET`, `STATUS`, and `SHUTDOWN` commands over a same-user Unix socket. IPC
+acknowledges queue admission only; Python must observe `STATUS` before assuming
+a transition completed. The control thread consumes a fixed-capacity SPSC ring,
+and telemetry uses a fixed triple buffer, so a slow or failed client cannot
+block the 200 Hz path. Socket disconnect alone neither renews nor immediately
+revokes a lease; absence of valid renewals causes deterministic expiry.
+
 The existing prototype field `heartbeat_timeout_s` represents the maximum
 renewal age, but its name is ambiguous. Before a motor-capable configuration is
 accepted, the configuration schema will replace it with explicit lease duration

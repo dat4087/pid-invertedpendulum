@@ -97,6 +97,7 @@ def _check_cpp_types(path):
         if (
             function
             and not line.lstrip().startswith("return ")
+            and not line.lstrip().startswith("alignas(")
             and not function.group("name").startswith("~")
             and function.group("name") not in {"return", "static_assert"}
             and not _has_leading_cpp_comment(lines, index)

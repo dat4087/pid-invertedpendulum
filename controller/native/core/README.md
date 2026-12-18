@@ -27,6 +27,10 @@ The Phase 3 foundation is in `include/pidpendulum/runtime.hpp`:
   after expiration or explicit revocation.
 - `ScheduledRuntime` converts scheduler lateness and lease state into runtime
   health while filling the shared `TimingTelemetry` contract.
+- `SupervisorCommandMailbox` transfers a bounded FIFO of parsed intent from one
+  IPC producer to the control consumer without locks or allocation.
+- `SupervisorTelemetryExchange` uses three fixed records so the control writer
+  always has a slot that is neither published nor held by the IPC reader.
 
 The required native pipeline order is:
 

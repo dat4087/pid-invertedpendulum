@@ -19,4 +19,8 @@ if(BUILD_TESTING)
   add_executable(controller_scheduling_test tests/scheduling_test.cpp)
   target_link_libraries(controller_scheduling_test PRIVATE pidpendulum_controller_core)
   add_test(NAME controller_scheduling_test COMMAND controller_scheduling_test)
+
+  add_executable(controller_supervision_test tests/supervision_test.cpp)
+  target_link_libraries(controller_supervision_test PRIVATE pidpendulum_controller_core)
+  add_test(NAME controller_supervision_test COMMAND controller_supervision_test)
 endif()

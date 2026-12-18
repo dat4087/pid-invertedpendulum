@@ -43,6 +43,11 @@ cmd = "ctest --test-dir build/host --output-on-failure"
 depends-on = ["build-host"]
 description = "Run hardware-independent native contract tests"
 
+[tasks.test-runtime-integration]
+cmd = "PIDPENDULUM_RUNTIME_DRY_RUN=$PWD/build/host/hardware/beaglebone_blue/runtime/pidpendulum_runtime_dry_run python -m pytest -q tests/runtime"
+depends-on = ["build-host"]
+description = "Test Python supervision against the native dry-run runtime"
+
 [tasks.format]
 cmd = "ruff format ."
 description = "Format Python sources"
@@ -60,7 +65,7 @@ cmd = "python tools/check_documentation.py"
 description = "Require documentation on public Python, native-core types, and tests"
 
 [tasks.check]
-depends-on = ["format-check", "lint", "check-docs", "test-host", "test-native"]
+depends-on = ["format-check", "lint", "check-docs", "test-host", "test-native", "test-runtime-integration"]
 description = "Run all host-side checks"
 
 [tasks.experiment]
