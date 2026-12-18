@@ -2119,6 +2119,92 @@ estimator convergence and delay separately from controller stability. A
 five-state observer may estimate current, but without current sensing its error
 must be checked against external characterization measurements.
 
+The first implemented estimator uses an exact-time one-pole update with an
+8 Hz provisional cutoff. At each valid timestamp interval $\Delta t$, its
+coefficient is $a=\exp(-2\pi f_c\Delta t)$ and the filtered rate is
+$\hat\omega_k=a\hat\omega_{k-1}+(1-a)\Delta q/\Delta t$. Positions remain
+quantized. Pendulum dead-zone propagation uses the filtered rate for at most
+50 ms, and recovery differentiates across the complete outage interval before
+filtering. Reset invalidates both rates until a second observation arrives;
+duplicate or reversed timestamps are rejected. The cutoff is a simulation
+tuning assumption pending measured stationary-noise and constant-speed data.
+
+#### 17.1.7.1 Initial implemented design and nominal result
+
+For the current `initial_estimate` plant, central linearization and exact 5 ms
+ZOH discretization produce the following rounded model. State order is arm
+error, upright error, arm rate, and pendulum rate; input is volts:
+
+```text
+Ac = [[0, 0,       1,       0],
+      [0, 0,       0,       1],
+      [0, 69.7631, -7.0699, -0.1208],
+      [0,181.5462, -9.0131, -0.3144]]
+Bc = [[0], [0], [28.6297], [36.4989]]
+Ad = [[1, 0.000862,  0.004913,  0],
+      [0, 1.002256, -0.000111,  0.005000],
+      [0, 0.342713,  0.965268,  0.000268],
+      [0, 0.899938, -0.044277,  1.000698]]
+Bd = [[0.000354], [0.000451], [0.140646], [0.179302]]
+```
+
+The open-loop unstable pole is approximately `+12.066 1/s` and controllability
+and position-output observability both have rank four. With
+`Q=diag(4, 131.32, 0.04, 0.16)` and `R=1/3.7^2`, independent SciPy and
+python-control solutions agree on
+`K=[-6.03935, 56.78385, -3.24913, 4.47083] V/state-unit`.
+
+The versioned nominal evaluation is
+`config/balance/upright_lqr_nominal.yaml`. It uses the full nonlinear plant,
+quantized sensors, filtered rates, 40% duty, and 20 duty/s slew. Positive
+initial offsets of 1, 2, 5, 10, and 15 degrees all remain inside the local
+controller and settle in the nominal model. The 15-degree case peaks at about
+0.97 A modeled current, 6.0 rad/s arm speed, and 0.71 rad arm excursion. These
+are provisional simulation results, not a characterized robustness or hardware
+safety claim. The sensitivity sweep below probes selected assumptions but does
+not replace characterized uncertainty bounds or hardware validation.
+
+The first robustness sweep is versioned in
+`config/balance/upright_lqr_robustness.yaml`. It runs the unchanged nominal gain
+at -15, -5, +5, and +15 degrees. A case passes only when it does not abort,
+settles under the nominal error/rate definition, and remains below the 1 A
+modeled-current diagnostic threshold. Results from the provisional model are:
+
+| Perturbation | Passing offsets | Principal observation |
+|---|---:|---|
+| Nominal, arm inertia ±20%, mass +15%, damping 0.5--2x | 4/4 | All signed offsets settle |
+| Pendulum inertia -20% | 0/4 | Persistent error/oscillation; no abort |
+| Pendulum inertia +20% | 2/4 | The ±15 degree cases leave the local region |
+| Pendulum mass -15% | 2/4 | All settle, but two exceed the 1 A diagnostic threshold |
+| Weak drive, 6.5 V bus | 2/4 | The ±15 degree cases leave the local region |
+| Deterministic ±4-count ADC noise | 0/4 | Persistent error/oscillation |
+| Two-sample dropout once per second | 4/4 | Bounded propagation bridges this assumed fault |
+| One 5 ms observation-delay tick | 0/4 | Persistent error/oscillation |
+| Two 5 ms observation-delay ticks | 0/4 | ±15 degree cases abort; modeled current exceeds 1 A |
+| Initial rates (+0.5, -0.5) rad/s | 3/4 | -15 degree case aborts and exceeds 1 A |
+| Combined adverse assumptions | 2/4 | Both ±15 degree cases abort |
+
+This rejects the nominal 15-degree simulation as a robust capture claim. It
+also shows that improving/tuning estimation and explicitly designing for delay
+are prerequisites for native or hardware balance work. The one-at-a-time bounds
+are sensitivity assumptions rather than statistical confidence intervals.
+Continuous scheduler jitter and time-localized external torque injection are not
+yet supported by the simulator and remain explicit sweep gaps.
+
+Any versioned robustness case can be rendered with `pixi run
+balance-animation`. The GIF reruns the same case implementation and shows the
+three-dimensional mechanism synchronized with true upright error, applied duty,
+and modeled current. Plant truth is used only for visualization and metrics; it
+does not enter the estimator or controller. For example:
+
+```sh
+pixi run balance-animation \
+  --nominal-config config/balance/upright_lqr_nominal.yaml \
+  --robustness-config config/balance/upright_lqr_robustness.yaml \
+  --case nominal --offset-deg 15 \
+  --output build/balance-animations/nominal-plus15.gif
+```
+
 #### 17.1.8 Capture, exit, and bumpless transfer
 
 LQR is enabled only after all entry conditions remain true for a configured

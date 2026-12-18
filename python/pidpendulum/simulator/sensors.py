@@ -5,7 +5,8 @@ estimation, ensuring controllers cannot accidentally consume plant truth.
 The pendulum potentiometer rotates continuously but has a configurable invalid
 electrical gap. Deterministic count noise and periodic slip-ring dropout allow
 repeatable fault studies without pretending their provisional values have been
-measured. Latency, filtering, and encoder rollover remain later extensions.
+measured. Encoder rollover remains a later extension. Velocity uses a
+configurable first-order low-pass filter driven by monotonic sample timestamps.
 """
 
 import dataclasses
@@ -40,6 +41,7 @@ class SensorParameters:
     slip_ring_dropout_duration_samples: int = 0
     slip_ring_dropout_start_sample: int = 1
     pendulum_max_propagation_s: float = 0.05
+    velocity_filter_cutoff_hz: float = 8.0
 
     def validate(self):
         """Reject unusable resolutions, track spans, and dropout schedules."""
@@ -64,6 +66,11 @@ class SensorParameters:
             or self.pendulum_max_propagation_s < 0.0
         ):
             raise ValueError("pendulum propagation interval must be nonnegative")
+        if (
+            not math.isfinite(self.velocity_filter_cutoff_hz)
+            or self.velocity_filter_cutoff_hz <= 0.0
+        ):
+            raise ValueError("velocity-filter cutoff must be finite and positive")
 
 
 class SensorModel:
@@ -127,17 +134,21 @@ class SensorModel:
 
 
 class QuantizedStateEstimator:
-    """Decode, unwrap valid cyclic angles, and estimate first-difference rates.
+    """Decode positions and estimate timestamp-aware, filtered velocities.
 
     The first observation has valid positions but invalid rates because no
-    previous sample exists. This intentionally simple estimator exposes encoder
-    and ADC quantization in velocity. Across an invalid electrical gap or
+    previous sample exists. Each position difference is divided by elapsed
+    monotonic sample time, then passed through a one-pole low-pass filter whose
+    configured cutoff is in hertz. This suppresses count-to-count velocity
+    impulses while making the resulting phase lag explicit and reproducible.
+
+    Across an invalid electrical gap or
     slip-ring dropout, the last measured rate propagates angle for a configured
     bounded interval. On recovery the wrapped measurement is reconciled to the
     nearest predicted revolution and velocity spans the complete measurement
     interval. Longer outages clear pendulum state validity. This requires
     prediction error below pi radians per outage; the eventual safety profile
-    must bound that assumption. Filtering belongs in a later estimator.
+    must bound that assumption.
     """
 
     def __init__(self, parameters=None):
@@ -148,14 +159,30 @@ class QuantizedStateEstimator:
     def reset(self):
         """Discard history so the next observation cannot report a stale rate."""
         self._previous_arm = None
+        self._previous_timestamp_ns = None
+        self._arm_rate = 0.0
         self._last_valid_pendulum = None
         self._last_valid_pendulum_rate = 0.0
         self._pendulum_elapsed_s = 0.0
 
+    def _filter_rate(self, previous_rate, raw_rate, elapsed_s):
+        """Apply an exact-time one-pole update for irregular sample intervals."""
+        decay = math.exp(
+            -2.0 * math.pi * self.parameters.velocity_filter_cutoff_hz * elapsed_s
+        )
+        return decay * previous_rate + (1.0 - decay) * raw_rate
+
     def update(self, sample, dt_s):
         """Produce SI state while propagating input faults and validity."""
-        if dt_s <= 0.0:
-            raise ValueError("estimator interval must be positive")
+        if not math.isfinite(dt_s) or dt_s <= 0.0:
+            raise ValueError("estimator interval must be finite and positive")
+        if self._previous_timestamp_ns is None:
+            elapsed_s = dt_s
+        else:
+            elapsed_s = (sample.timestamp_ns - self._previous_timestamp_ns) * 1e-9
+            if not math.isfinite(elapsed_s) or elapsed_s <= 0.0:
+                raise ValueError("sample timestamps must increase monotonically")
+        self._previous_timestamp_ns = sample.timestamp_ns
         p = self.parameters
         arm = (
             p.encoder_sign
@@ -173,7 +200,9 @@ class QuantizedStateEstimator:
             validity |= Validity.ARM_POSITION
         arm_rate = 0.0
         if self._previous_arm is not None:
-            arm_rate = (arm - self._previous_arm) / dt_s
+            raw_arm_rate = (arm - self._previous_arm) / elapsed_s
+            self._arm_rate = self._filter_rate(self._arm_rate, raw_arm_rate, elapsed_s)
+            arm_rate = self._arm_rate
             if validity & Validity.ARM_POSITION:
                 validity |= Validity.ARM_VELOCITY
         self._previous_arm = arm
@@ -185,7 +214,7 @@ class QuantizedStateEstimator:
             else self._last_valid_pendulum
         )
         if self._last_valid_pendulum is not None:
-            self._pendulum_elapsed_s += dt_s
+            self._pendulum_elapsed_s += elapsed_s
         if sample.validity & Validity.PENDULUM_ADC:
             validity |= Validity.PENDULUM_POSITION
             if self._last_valid_pendulum is not None:
@@ -194,9 +223,14 @@ class QuantizedStateEstimator:
                 )
                 turns = round((predicted - measured_branch) / (2.0 * math.pi))
                 pendulum = measured_branch + turns * 2.0 * math.pi
-                pendulum_rate = (
+                raw_pendulum_rate = (
                     pendulum - self._last_valid_pendulum
                 ) / self._pendulum_elapsed_s
+                pendulum_rate = self._filter_rate(
+                    self._last_valid_pendulum_rate,
+                    raw_pendulum_rate,
+                    self._pendulum_elapsed_s,
+                )
                 validity |= Validity.PENDULUM_VELOCITY
             else:
                 pendulum = measured_branch
@@ -210,6 +244,9 @@ class QuantizedStateEstimator:
             pendulum = self._last_valid_pendulum + (
                 self._last_valid_pendulum_rate * self._pendulum_elapsed_s
             )
+            # A propagated position and its validity must carry the same held
+            # rate used for prediction, rather than an unsafe numeric zero.
+            pendulum_rate = self._last_valid_pendulum_rate
             validity |= Validity.PENDULUM_POSITION | Validity.PENDULUM_VELOCITY
         return EstimatedState(
             validity=validity,

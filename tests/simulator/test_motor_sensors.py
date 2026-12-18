@@ -87,7 +87,9 @@ def test_estimator_unwraps_forward_and_reverse_across_invalid_track_gap():
     forward = []
     forward_raw = []
     for sequence, angle in enumerate((before_gap, gap, after_gap), start=1):
-        sample = sensors.sample(PlantState(0.0, angle, 0.0, 0.0), sequence, 0, 7.4)
+        sample = sensors.sample(
+            PlantState(0.0, angle, 0.0, 0.0), sequence, sequence * 5_000_000, 7.4
+        )
         forward_raw.append(sample)
         forward.append(estimator.update(sample, 0.005))
     assert forward[0].validity & Validity.PENDULUM_POSITION
@@ -99,7 +101,9 @@ def test_estimator_unwraps_forward_and_reverse_across_invalid_track_gap():
     estimator.reset()
     reverse = []
     for sequence, angle in enumerate((after_gap, gap, before_gap), start=1):
-        sample = sensors.sample(PlantState(0.0, angle, 0.0, 0.0), sequence, 0, 7.4)
+        sample = sensors.sample(
+            PlantState(0.0, angle, 0.0, 0.0), sequence, sequence * 5_000_000, 7.4
+        )
         reverse.append(estimator.update(sample, 0.005))
     assert reverse[2].pendulum_position_rad < reverse[0].pendulum_position_rad
     # A cyclic sensor cannot know the historical turn count at startup. The
@@ -140,23 +144,85 @@ def test_estimator_propagates_short_dropout_then_invalidates_long_outage():
     # Begin after the scheduled dropout to establish a measured state and rate.
     for sequence in (13, 14):
         sample = sensors.sample(
-            PlantState(pendulum_position_rad=valid_angle), sequence, 0, 7.4
+            PlantState(pendulum_position_rad=valid_angle),
+            sequence,
+            sequence * 5_000_000,
+            7.4,
         )
         estimate = estimator.update(sample, 0.005)
         assert estimate.validity & Validity.PENDULUM_POSITION
     short_dropout = sensors.sample(
-        PlantState(pendulum_position_rad=valid_angle), 21, 0, 7.4
+        PlantState(pendulum_position_rad=valid_angle), 21, 75_000_000, 7.4
     )
     short_estimate = estimator.update(short_dropout, 0.005)
     assert short_estimate.validity & Validity.PENDULUM_POSITION
+    assert short_estimate.pendulum_velocity_rad_s == estimate.pendulum_velocity_rad_s
     long_dropout = sensors.sample(
-        PlantState(pendulum_position_rad=valid_angle), 22, 0, 7.4
+        PlantState(pendulum_position_rad=valid_angle), 22, 80_000_000, 7.4
     )
     # Floating representation can place exactly 10 ms infinitesimally above
     # the bound, so use one additional invalid sample to test definite expiry.
     estimator.update(long_dropout, 0.005)
     expired_dropout = sensors.sample(
-        PlantState(pendulum_position_rad=valid_angle), 23, 0, 7.4
+        PlantState(pendulum_position_rad=valid_angle), 23, 85_000_000, 7.4
     )
     expired_estimate = estimator.update(expired_dropout, 0.005)
     assert not expired_estimate.validity & Validity.PENDULUM_POSITION
+
+
+def test_filtered_velocity_tracks_constant_rate_without_count_impulses():
+    """Require useful rate convergence while suppressing encoder quantization spikes."""
+    parameters = SensorParameters(velocity_filter_cutoff_hz=8.0)
+    sensors = SensorModel(parameters)
+    estimator = QuantizedStateEstimator(parameters)
+    estimates = []
+    for tick in range(201):
+        time_s = tick * 0.005
+        sample = sensors.sample(
+            PlantState(
+                arm_position_rad=0.5 * time_s,
+                pendulum_position_rad=math.pi + 0.25 * time_s,
+            ),
+            tick,
+            round(time_s * 1e9),
+            7.4,
+        )
+        estimates.append(estimator.update(sample, 0.005))
+    settled = estimates[-40:]
+    assert max(abs(item.arm_velocity_rad_s) for item in settled) < 0.8
+    assert sum(item.arm_velocity_rad_s for item in settled) / len(
+        settled
+    ) == pytest.approx(0.5, abs=0.03)
+    assert sum(item.pendulum_velocity_rad_s for item in settled) / len(
+        settled
+    ) == pytest.approx(0.25, abs=0.02)
+
+
+def test_estimator_uses_sample_timestamp_and_reset_restores_warmup():
+    """Protect irregular timing semantics and prevent stale rates after reset."""
+    sensors = SensorModel(SensorParameters(velocity_filter_cutoff_hz=8.0))
+    estimator = QuantizedStateEstimator(sensors.parameters)
+    first = sensors.sample(PlantState(), 1, 1_000_000, 7.4)
+    second = sensors.sample(
+        PlantState(arm_position_rad=2.0 * math.pi / 1040.0),
+        2,
+        11_000_000,
+        7.4,
+    )
+    assert not estimator.update(first, 0.005).validity & Validity.ARM_VELOCITY
+    rate = estimator.update(second, 0.005).arm_velocity_rad_s
+    expected_raw_rate = (2.0 * math.pi / 1040.0) / 0.010
+    expected_alpha = 1.0 - math.exp(-2.0 * math.pi * 8.0 * 0.010)
+    assert rate == pytest.approx(expected_alpha * expected_raw_rate)
+    estimator.reset()
+    restarted = estimator.update(second, 0.005)
+    assert not restarted.validity & Validity.ARM_VELOCITY
+
+
+def test_estimator_rejects_duplicate_or_reversed_timestamps():
+    """Fail explicitly when elapsed time cannot define a physical derivative."""
+    sensors = SensorModel()
+    estimator = QuantizedStateEstimator(sensors.parameters)
+    estimator.update(sensors.sample(PlantState(), 1, 10, 7.4), 0.005)
+    with pytest.raises(ValueError, match="timestamps"):
+        estimator.update(sensors.sample(PlantState(), 2, 10, 7.4), 0.005)

@@ -288,6 +288,15 @@ This phase begins only after the powered-test gates in the
 
 ## 9. Phase 7: upright stabilization
 
+Status: the first simulation slice now includes upright linearization, exact-ZOH
+discrete LQR design, an 8 Hz timestamp-aware filtered finite-difference
+estimator, and nominal nonlinear capture evaluation from 1--15 degrees. Native
+parity remains incomplete. The first signed uncertainty/delay/fault sweep shows
+failures under pendulum-inertia error, sensor noise, observation delay, weak
+drive at large offsets, and combined adverse assumptions. The nominal result is
+therefore not a robust capture-region claim, and no hardware balance operation
+is authorized.
+
 ### Deliverables
 
 - Implement filtered finite-difference velocity estimation.

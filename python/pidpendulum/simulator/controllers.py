@@ -204,3 +204,114 @@ class EnergySwingUpController:
         )
         self._previous_duty = duty
         return Action(bridge_mode=BridgeMode.DRIVE, duty=duty)
+
+
+@dataclasses.dataclass
+class LqrBalanceController:
+    """Local upright voltage-feedback controller with bounded duty authority.
+
+    ``gain_voltage`` multiplies arm error, shortest upright error, arm rate, and
+    pendulum rate to request average motor voltage. The arm reference is latched
+    from the first valid state after reset because unlimited rotation makes the
+    capture orientation arbitrary. Missing position validity, leaving the local
+    angle/rate region, or invalid bus/limit settings latches safe STANDBY.
+
+    The first sample normally lacks finite-difference velocity validity; it
+    requests STANDBY without latching a fault so one valid history interval can
+    form. Reset is required after any later terminal abort.
+    """
+
+    gain_voltage: tuple
+    bus_voltage_v: float = 7.4
+    maximum_duty: float = 0.25
+    maximum_duty_rate_per_s: float = 5.0
+    exit_upright_error_rad: float = math.radians(25.0)
+    maximum_arm_velocity_rad_s: float = 15.0
+    maximum_pendulum_velocity_rad_s: float = 15.0
+    controller_id: str = "lqr-balance-sim-v1"
+
+    def __post_init__(self):
+        """Validate gain shape, electrical authority, slew, and local boundaries."""
+        if len(self.gain_voltage) != 4 or any(
+            not math.isfinite(value) for value in self.gain_voltage
+        ):
+            raise ValueError("balance gain must contain four finite values")
+        positive = (
+            self.bus_voltage_v,
+            self.maximum_duty,
+            self.maximum_duty_rate_per_s,
+            self.exit_upright_error_rad,
+            self.maximum_arm_velocity_rad_s,
+            self.maximum_pendulum_velocity_rad_s,
+        )
+        if any(not math.isfinite(value) or value <= 0.0 for value in positive):
+            raise ValueError("balance authority and boundaries must be positive")
+        if self.maximum_duty > 1.0 or self.exit_upright_error_rad >= math.pi:
+            raise ValueError("balance duty/angle boundaries exceed contract range")
+        self.reset()
+
+    @staticmethod
+    def _wrapped_error(value, reference):
+        """Return shortest signed angular displacement from a reference."""
+        return math.atan2(math.sin(value - reference), math.cos(value - reference))
+
+    def reset(self):
+        """Clear the capture-relative arm reference, duty history, and abort latch."""
+        self._arm_reference_rad = None
+        self._previous_duty = 0.0
+        self.aborted = False
+        self.requested_voltage_v = 0.0
+
+    def step(self, state, dt_s):
+        """Apply saturated discrete LQR feedback or request safe STANDBY."""
+        if not math.isfinite(dt_s) or dt_s <= 0.0:
+            raise ValueError("controller interval must be finite and positive")
+        required_positions = Validity.ARM_POSITION | Validity.PENDULUM_POSITION
+        if state.validity & required_positions != required_positions:
+            self.aborted = True
+        if self.aborted:
+            self._previous_duty = 0.0
+            return Action()
+        if self._arm_reference_rad is None:
+            self._arm_reference_rad = state.arm_position_rad
+        required_rates = Validity.ARM_VELOCITY | Validity.PENDULUM_VELOCITY
+        if state.validity & required_rates != required_rates:
+            return Action()
+        values = (
+            state.arm_position_rad,
+            state.pendulum_position_rad,
+            state.arm_velocity_rad_s,
+            state.pendulum_velocity_rad_s,
+        )
+        if any(not math.isfinite(value) for value in values):
+            self.aborted = True
+            return Action()
+        upright_error = self._wrapped_error(state.pendulum_position_rad, math.pi)
+        if (
+            abs(upright_error) >= self.exit_upright_error_rad
+            or abs(state.arm_velocity_rad_s) >= self.maximum_arm_velocity_rad_s
+            or abs(state.pendulum_velocity_rad_s)
+            >= self.maximum_pendulum_velocity_rad_s
+        ):
+            self.aborted = True
+            self._previous_duty = 0.0
+            return Action()
+        state_error = (
+            self._wrapped_error(state.arm_position_rad, self._arm_reference_rad),
+            upright_error,
+            state.arm_velocity_rad_s,
+            state.pendulum_velocity_rad_s,
+        )
+        self.requested_voltage_v = -sum(
+            gain * value
+            for gain, value in zip(self.gain_voltage, state_error, strict=True)
+        )
+        requested_duty = self.requested_voltage_v / self.bus_voltage_v
+        requested_duty = max(-self.maximum_duty, min(self.maximum_duty, requested_duty))
+        maximum_change = self.maximum_duty_rate_per_s * dt_s
+        duty = max(
+            self._previous_duty - maximum_change,
+            min(self._previous_duty + maximum_change, requested_duty),
+        )
+        self._previous_duty = duty
+        return Action(bridge_mode=BridgeMode.DRIVE, duty=duty)
