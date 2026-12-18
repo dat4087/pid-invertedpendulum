@@ -12,6 +12,7 @@ include(CTest)
 # BeagleBone daemon rather than maintaining a second host-only definition.
 add_subdirectory(contracts/native)
 add_subdirectory(controller/native/core)
+add_subdirectory(hardware/beaglebone_blue/runtime)
 
 if(BUILD_TESTING)
   add_subdirectory(contracts/tests/native)

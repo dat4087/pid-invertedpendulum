@@ -20,6 +20,13 @@ The Phase 3 foundation is in `include/pidpendulum/runtime.hpp`:
 - `RuntimeEngine` composes one deterministic release and exposes raw, estimated,
   requested, authorized, permitted, attempted, and applied values for telemetry.
   Scheduler health is supplied explicitly; the engine owns no clock or thread.
+- `AbsolutePeriodicScheduler` uses injected monotonic time, preserves absolute
+  phase, and reports/skips whole missed periods without catch-up bursts.
+- `SupervisorLease` accepts only a strictly newer generation and renewal
+  sequence, uses checked monotonic expiry arithmetic, and cannot be revived
+  after expiration or explicit revocation.
+- `ScheduledRuntime` converts scheduler lateness and lease state into runtime
+  health while filling the shared `TimingTelemetry` contract.
 
 The required native pipeline order is:
 

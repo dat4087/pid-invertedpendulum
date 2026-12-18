@@ -955,6 +955,103 @@ initial balance experiment does require an explicit renewable command lease;
 lease expiration causes the native state machine to execute the configured safe
 transition and prevents a new arm operation.
 
+### 10.5 Authority, lease, and watchdog architecture
+
+The safety design uses four independent layers. They address different failure
+domains and must not be described collectively as a generic "watchdog."
+
+| Layer | Owner and mechanism | Failure detected | Required response | Limitation |
+| --- | --- | --- | --- | --- |
+| Supervisor command lease | Native daemon compares a monotonic expiry against renewals from the local Python supervisor | Python crash, IPC failure, abandoned experiment, or lost renewal | Latch `supervisor_expired`, command the configured safe bridge mode, and require explicit reset plus re-arm | Cannot act if the native process or kernel stops running |
+| AM335x hardware watchdog | systemd/PID 1 exclusively services `/dev/watchdog0` (`OMAP Watchdog`) | PID 1, kernel, scheduler, or broader userspace failure that prevents hardware keepalive | Reset the Blue | Resets the processor; it does not directly disconnect motor power |
+| External motor-power watchdog | Independent circuit, safety MCU, relay, or load switch receives a bounded heartbeat from the native daemon | Daemon, OS, CPU, GPIO heartbeat, or Blue power-domain failure | Remove motor power or force TB6612 STBY independently of Linux | Requires separate hardware, wiring, and bench validation |
+| Physical cutoff | Operator-accessible switch outside the swept volume | Any observed unsafe condition | Directly remove motor power | Depends on operator access and reaction; it is not autonomous protection |
+
+The reproduced Blue exposes `/dev/watchdog0` as the AM335x OMAP hardware
+watchdog and `/dev/watchdog1` as Linux `softdog`. On the reproduced Debian
+Buster image, both reported a 60 s default timeout, the OMAP watchdog was
+inactive, and `nowayout` was disabled. These observations describe the current
+baseline, not the production configuration. `/dev/watchdog1` is not an
+acceptable substitute for the OMAP watchdog because a kernel failure can also
+stop the software timer.
+
+Only one component may own `/dev/watchdog0`. The planned deployed arrangement
+uses systemd `RuntimeWatchdogSec` to service the hardware watchdog. The native
+daemon separately uses the service-level systemd watchdog protocol so PID 1 can
+detect and restart a stalled daemon. Direct daemon ownership of `/dev/watchdog0`
+must not be combined with systemd ownership. Exact timeouts remain provisional
+until reset duration, boot output behavior, filesystem recovery, and external
+motor-power removal have been measured.
+
+#### 10.5.1 Supervisor lease semantics
+
+The lease uses only the Blue's monotonic clock; wall-clock time and Mac/Blue
+clock synchronization never determine authority. `START` creates a new lease
+generation only after configuration, capability, self-test, and explicit arm
+checks pass. Each renewal carries that generation and a strictly increasing
+sequence number, preventing a delayed message from reviving an old experiment.
+The daemon records receipt time and sets
+
+$$
+t_{expiry}=t_{receipt}+T_{lease}.
+$$
+
+The initial target is `T_lease = 500 ms`, renewed at least every `100 ms` by a
+supervisor running locally on the Blue. Those values are conservative design
+defaults, not yet characterized limits. A remote Mac may request or observe an
+experiment, but an SSH/network round trip must not be the timing path that keeps
+motor authority alive.
+
+At the first 200 Hz release for which `now >= t_expiry`, the daemon latches
+`Fault::supervisor_expired` and applies the configured safe transition. A late
+renewal, client reconnection, daemon restart, or board reboot cannot clear the
+fault or re-arm output. Recovery requires safe-state verification, an explicit
+fault reset, a new lease generation, and a new arm request. Passive monitoring
+does not renew the command lease.
+
+The existing prototype field `heartbeat_timeout_s` represents the maximum
+renewal age, but its name is ambiguous. Before a motor-capable configuration is
+accepted, the configuration schema will replace it with explicit lease duration
+and renewal-period fields and will define which experiment modes require them.
+
+#### 10.5.2 Watchdog ownership and shutdown
+
+The native daemon must never perform blocking watchdog or IPC work in the 200 Hz
+control step. It publishes service-health notifications from a bounded runtime
+path, while systemd owns hardware keepalive. Orderly disarm first establishes
+the physical safe output, then revokes the lease, stops external heartbeat, and
+exits. SIGTERM follows the same safe-output path. SIGKILL or a frozen process
+cannot execute cleanup, so the external motor-power watchdog—not STANDBY and not
+the OMAP reset alone—is the required protection.
+
+The service must not automatically arm after restart. Boot, watchdog reset,
+brownout, daemon restart, and supervisor reconnection all begin DISARMED with no
+valid lease. A systemd restart limit must prevent an uncontrolled restart loop.
+
+#### 10.5.3 Safety validation and acceptance criteria
+
+With M1 disconnected, tests must deliberately exercise lease expiry, malformed
+and replayed renewals, IPC loss, SIGTERM, SIGKILL, daemon deadlock, PID 1 failure
+where safely reproducible, OMAP watchdog reset, external-heartbeat loss, orderly
+shutdown, and power cycling. Before motor power is connected, measure M1 output
+during boot, reset, and shutdown with an oscilloscope or suitable logger.
+
+Acceptance requires all of the following:
+
+- lease expiry reaches the configured safe bridge command within one control
+  period after its monotonic deadline;
+- expired or prior-generation renewals never restore authority;
+- SIGTERM reaches the safe command before process exit;
+- SIGKILL/deadlock causes the independent circuit to remove motor power within
+  its documented timeout;
+- OMAP watchdog starvation resets the Blue within its configured tolerance;
+- M1 voltage/current remain within the measured safe-off envelope throughout
+  boot, reset, daemon absence, and orderly shutdown;
+- no reset, restart, reconnection, or heartbeat resumption automatically clears
+  a fault or arms output; and
+- each test logs timestamps, configured timeouts, applied action, motor-power
+  state, reset cause, and operator-observed result.
+
 ## 11. Simulation/hardware interoperability
 
 ### 11.1 Required adapters

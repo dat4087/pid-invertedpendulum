@@ -20,8 +20,14 @@ PYTHON_ROOTS = (
     "apps",
     "tools",
 )
-CPP_PUBLIC_ROOT = REPOSITORY / "controller/native/core/include"
-CPP_TEST_ROOT = REPOSITORY / "controller/native/core/tests"
+CPP_PUBLIC_ROOTS = (
+    REPOSITORY / "controller/native/core/include",
+    REPOSITORY / "hardware/beaglebone_blue/runtime/include",
+)
+CPP_TEST_ROOTS = (
+    REPOSITORY / "controller/native/core/tests",
+    REPOSITORY / "hardware/beaglebone_blue/runtime/tests",
+)
 CPP_TYPE = re.compile(r"^\s*(?:class|struct|enum class)\s+[A-Za-z_]\w*")
 CPP_FUNCTION = re.compile(
     r"^(?: {4})?(?:static\s+)?(?:constexpr\s+)?(?:explicit\s+)?"
@@ -125,10 +131,12 @@ def main():
     errors = []
     for path in sorted(set(_python_files())):
         errors.extend(_check_python(path))
-    for path in sorted(CPP_PUBLIC_ROOT.rglob("*.hpp")):
-        errors.extend(_check_cpp_types(path))
-    for path in sorted(CPP_TEST_ROOT.rglob("*.cpp")):
-        errors.extend(_check_cpp_test_functions(path))
+    for root in CPP_PUBLIC_ROOTS:
+        for path in sorted(root.rglob("*.hpp")):
+            errors.extend(_check_cpp_types(path))
+    for root in CPP_TEST_ROOTS:
+        for path in sorted(root.rglob("*.cpp")):
+            errors.extend(_check_cpp_test_functions(path))
     if errors:
         print("Documentation coverage check failed:", file=sys.stderr)
         for error in errors:

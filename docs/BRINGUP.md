@@ -23,6 +23,7 @@ cutoff, watchdog, logging, and fault tests have passed.
   - [4.6 VS Code Remote SSH compatibility](#46-vs-code-remote-ssh-compatibility)
   - [4.7 Final environment checks](#47-final-environment-checks)
 - [5. Verify safe boot and shutdown](#5-verify-safe-boot-and-shutdown)
+  - [5.1 Verify lease and watchdog layers](#51-verify-lease-and-watchdog-layers)
 - [6. Pendulum ADC bring-up](#6-pendulum-adc-bring-up)
 - [7. Encoder bring-up](#7-encoder-bring-up)
 - [8. Implement the bounded native hardware service](#8-implement-the-bounded-native-hardware-service)
@@ -427,6 +428,45 @@ Keep M1 physically disconnected.
 
 The safe state must be defined as a physical outcome, not only a software
 command. A crashed process cannot issue STANDBY.
+
+### 5.1 Verify lease and watchdog layers
+
+Keep M1 physically disconnected. The four safety layers and their ownership are
+defined in architecture section 10.5; do not treat them as interchangeable.
+
+1. Confirm device identity without opening either watchdog:
+
+   ```sh
+   cat /sys/class/watchdog/watchdog0/identity
+   cat /sys/class/watchdog/watchdog1/identity
+   cat /sys/class/watchdog/watchdog0/state
+   cat /sys/class/watchdog/watchdog0/timeout
+   cat /sys/class/watchdog/watchdog0/nowayout
+   ```
+
+   The reproduced image reports `OMAP Watchdog` for `watchdog0` and
+   `Software Watchdog` for `watchdog1`. Merely reading sysfs does not arm them.
+2. Record the selected systemd hardware-watchdog timeout, daemon service-watchdog
+   timeout, supervisor lease duration/renewal period, and external power-watchdog
+   timeout. Each must name its owner and failure response.
+3. With a dry-run backend, verify normal lease renewal, then withhold renewals.
+   Confirm `supervisor_expired`, STANDBY within one 5 ms control period after
+   expiry, and rejection of late or prior-generation renewals.
+4. Verify SIGTERM performs orderly safe cleanup. Separately use SIGKILL and a
+   deliberate daemon hang to prove the external watchdog removes its test load;
+   software cleanup is impossible in those cases.
+5. Configure systemd as the sole `/dev/watchdog0` owner and test OMAP watchdog
+   starvation using the documented recovery setup. Do not test by opening the
+   device ad hoc while systemd owns it.
+6. Measure M1 during power-on, daemon absence, orderly shutdown, OMAP reset, and
+   reboot. A processor reset is not accepted as proof of motor-power removal.
+7. Verify every recovery returns DISARMED and requires explicit fault reset,
+   a new lease generation, and a new arm command.
+8. Record timestamps, measured response times, M1 voltage/current, motor-power
+   disconnect state, reset cause, and pass/fail result for every case.
+
+Do not enable `RuntimeWatchdogSec`, install a daemon systemd unit, or energize
+the motor until the timeout values and recovery procedure have been reviewed.
 
 ## 6. Pendulum ADC bring-up
 

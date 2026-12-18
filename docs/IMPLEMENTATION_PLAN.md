@@ -161,8 +161,11 @@ deadline, lease, and shutdown health, preserves every action-pipeline stage for
 telemetry, and attempts STANDBY after backend failure. Native tests cover
 fail-closed lifecycle transitions, explicit fault reset, missing and non-finite
 state, upstream faults, invalid timing, duty clamping, slew limiting, and safe
-controller reset. Absolute-time scheduling, IPC, telemetry transport, hardware
-ownership, and daemon composition remain to be implemented.
+controller reset. A third slice adds an injectable absolute-time scheduler,
+generation/sequence-protected supervisor lease, canonical timing telemetry,
+POSIX monotonic-clock adapter, single-owner process lock, and bounded no-I/O
+daemon with signal-safe shutdown. Production IPC, nonblocking telemetry
+transport, realtime setup, and systemd packaging remain to be implemented.
 
 ### Deliverables
 
