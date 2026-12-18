@@ -1,6 +1,7 @@
 schema_version: 1
 experiment_id: control-loop-hello
 backend: dry_run
+plant: initial_estimate
 controller: disabled
 safety: hello
 scenario: idle

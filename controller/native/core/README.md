@@ -4,6 +4,13 @@ This directory contains dependency-light, allocation-free components intended
 to run inside the future BeagleBone Blue control daemon and in host-native
 tests. It does not access hardware, clocks, IPC, files, or logging.
 
+The optional `python/native_controller_bindings.cpp` target exposes these same
+C++ controller classes to host simulation through pybind11. The thin
+`pidpendulum.native_controller` adapter converts shared contracts; it contains
+no controller equations. `BUILD_PYTHON_BINDINGS` is enabled by the Pixi host
+task and remains off in native Blue builds, so Python is never embedded in the
+real-time daemon.
+
 The Phase 3 foundation is in `include/pidpendulum/runtime.hpp`:
 
 - `ModeManager` owns boot, disarmed, armed-manual, fault, and shutdown process

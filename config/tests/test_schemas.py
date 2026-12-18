@@ -10,6 +10,9 @@ import yaml
 CONFIG_ROOT = pathlib.Path(__file__).parents[1]
 
 CONFIG_KINDS = (
+    "analysis",
+    "reversal",
+    "swingup",
     "plant",
     "calibration",
     "controller",
@@ -28,7 +31,9 @@ EXAMPLES = tuple(
 
 def load_schema(kind):
     """Load the schema corresponding to one versioned configuration directory."""
-    schema_name = kind.rstrip("s")
+    # ``rstrip`` handles the historical plural directories, while analysis is
+    # already singular and would otherwise be incorrectly reduced to analysi.
+    schema_name = kind if kind == "analysis" else kind.rstrip("s")
     with (CONFIG_ROOT / "schemas" / f"{schema_name}.schema.json").open() as stream:
         return json.load(stream)
 

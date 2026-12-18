@@ -4,7 +4,8 @@ Status: active plan. This document tracks delivery order and acceptance gates.
 Durable design decisions belong in the
 [simulator and controller architecture](SIMULATOR_AND_CONTROLLER_ARCHITECTURE.md);
 physical setup and powered-test procedures belong in the
-[bring-up guide](BRINGUP.md).
+[bring-up guide](BRINGUP.md). Measurement status, procedures, and provenance
+belong in the [characterization plan](CHARACTERIZATION_PLAN.md).
 
 ## Table of contents
 
@@ -118,9 +119,14 @@ reduced Furuta mechanics, a quasi-static motor and distinct H-bridge modes,
 quantized sensors and estimation, `SimBackend`, disabled and bounded controllers,
 a 4 kHz/200 Hz/50 Hz deterministic runner, canonical JSON-lines bundles,
 manifest hashes, replay, standard plots, and the common Pixi experiment CLI.
-All parameters are explicitly provisional and recorded in each manifest. The
-contract schema advanced to version 2 to correct the pendulum convention to
-zero downward and pi upright before simulator logs were established.
+All parameters are recorded in each manifest. Initial GL-001 geometry,
+pendulum mass, COM, and video-derived inertia now replace their original
+placeholders; arm composite inertia/friction and video-derived damping remain
+explicit estimates. A deterministic 0.5--8 Hz stepped-sine PWM analysis now
+exports arm/pendulum fundamental gain, phase, fit residuals, extrema, and plots;
+its configuration is explicitly simulation-only. The contract schema advanced
+to version 2 to correct the pendulum convention to zero downward and pi upright
+before simulator logs were established.
 
 ### Deliverables
 
@@ -171,7 +177,11 @@ A fifth slice adds strict versioned runtime configuration, locked-memory and
 stack preparation, fail-closed `SCHED_FIFO` setup, systemd readiness/stopping
 and progress-coupled service-watchdog notification, plus inert hardened
 deployment templates. These templates have not been installed or enabled, and
-the production hardware daemon remains to be implemented.
+the production hardware daemon remains to be implemented. A sixth slice adds a
+host-only pybind11 controller boundary and Python simulator adapters for the
+native disabled/manual controllers. The adapter owns no control equations;
+future balance and swing-up laws can therefore execute unchanged in host
+simulation and the directly linked Blue daemon.
 
 ### Deliverables
 
@@ -210,8 +220,9 @@ Motor power remains physically disconnected.
 - Implement BeagleBone ADC, eQEP encoder, and battery-voltage adapters.
 - Implement acquisition profiles for ADC only, encoder only, and combined
   sensor observation.
-- Implement pendulum ADC sweep, stationary-noise, rail/disconnect, direction,
-  and repeatability experiments.
+- Implement pendulum ADC multi-revolution sweep, stationary-noise,
+  rail/disconnect, direction, electrical dead-zone, slip-ring artifact, and
+  repeatability experiments.
 - Implement arm encoder direction, counts-per-revolution, rollover, reset,
   illegal-rate, and cable-movement experiments.
 - Store calibration profiles with units, uncertainty, hardware identity,
@@ -238,7 +249,7 @@ This phase begins only after the powered-test gates in the
   and STANDBY semantics.
 - Implement native bounded pulse, step sequence, direction, coast/brake, and
   conservative chirp recipes.
-- Require duration, duty, slew, arm-range, encoder-rate, bus-voltage, heartbeat,
+- Require duration, duty, slew, arm-speed, encoder-rate, bus-voltage, heartbeat,
   and cooldown bounds for every powered recipe.
 - Log requested and applied actions separately.
 - Integrate external current observations into experiment records.
@@ -300,12 +311,17 @@ This phase begins only after the powered-test gates in the
 
 ## 10. Phase 8: swing-up and capture
 
+Status: a simulation-only no-balance energy-shaping slice and parameter sweep
+exist. The corrected unlimited-rotation sweep completed without absolute-angle
+aborts but did not enter the capture window, so capture/balance transitions and
+all hardware authority remain unimplemented.
+
 ### Deliverables
 
 - Implement energy estimation consistent with the selected plant model.
 - Implement energy-based swing-up with arm centering and saturation handling.
 - Implement hysteretic SWING_UP/CAPTURE/BALANCE transitions.
-- Add abort paths for excessive angle rate, arm travel, voltage/current proxy,
+- Add abort paths for excessive angle rate, voltage/current proxy,
   timing faults, invalid sensors, and failed capture.
 - Validate no-capture swing motion before enabling capture.
 - Add one approved mass configuration at a time.
@@ -349,7 +365,8 @@ pixi run experiment --backend replay --log <run-directory>
 The following remain deferred until measurement or residual evidence requires
 them:
 
-- full motor inductive dynamics in the fast iteration model;
+- full motor inductive dynamics in the default fast iteration model (a
+  simulation-only five-state acceleration/reversal analysis now exists);
 - detailed battery SOC and thermal models;
 - Stribeck friction;
 - EKF or nonlinear observer;

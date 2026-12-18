@@ -97,3 +97,52 @@ class QuasiStaticMotor:
         # gearbox friction will be added only after characterization data exists.
         torque = p.reduction_ratio * p.torque_constant_n_m_a * current
         return MotorResult(action.bridge_mode, voltage, current, torque)
+
+
+class InductiveDriveMotor:
+    """Five-state-analysis motor with continuous DRIVE-mode current.
+
+    This model evaluates the averaged-PWM winding equation
+    ``L di/dt = duty*Vbus - (Rm+Rdriver)*i - Ke*N*theta_dot``.  Inductance is
+    supplied by each analysis case because it has not been measured on the
+    installed motor.  The class intentionally supports DRIVE only: correct
+    current recirculation in BRAKE, COAST, and STANDBY requires bridge-topology
+    measurements and must not be invented for this operating-envelope study.
+    """
+
+    def __init__(self, inductance_h, parameters=None):
+        if not math.isfinite(inductance_h) or inductance_h <= 0.0:
+            raise ValueError("motor inductance must be finite and positive")
+        self.inductance_h = float(inductance_h)
+        self.parameters = parameters or MotorParameters()
+        self.parameters.validate()
+
+    def current_derivative(self, action, arm_velocity_rad_s, current_a):
+        """Return armature-current slope in A/s for an averaged DRIVE command."""
+        if not isinstance(action, Action):
+            raise TypeError("motor action must use the shared Action contract")
+        if action.bridge_mode != BridgeMode.DRIVE:
+            raise ValueError("inductive envelope model supports DRIVE mode only")
+        if not math.isfinite(action.duty) or not -1.0 <= action.duty <= 1.0:
+            raise ValueError("duty must be finite and in [-1, 1]")
+        if not math.isfinite(arm_velocity_rad_s) or not math.isfinite(current_a):
+            raise ValueError("motor velocity and current must be finite")
+        p = self.parameters
+        applied_voltage = action.duty * p.bus_voltage_v
+        back_emf = p.back_emf_v_s_rad * p.reduction_ratio * arm_velocity_rad_s
+        resistance = p.resistance_ohm + p.driver_resistance_ohm
+        return (applied_voltage - resistance * current_a - back_emf) / (
+            self.inductance_h
+        )
+
+    def evaluate(self, action, current_a):
+        """Return voltage, continuous current, and torque without advancing state."""
+        if action.bridge_mode != BridgeMode.DRIVE:
+            raise ValueError("inductive envelope model supports DRIVE mode only")
+        p = self.parameters
+        return MotorResult(
+            bridge_mode=action.bridge_mode,
+            armature_voltage_v=action.duty * p.bus_voltage_v,
+            current_a=float(current_a),
+            arm_torque_n_m=p.reduction_ratio * p.torque_constant_n_m_a * current_a,
+        )

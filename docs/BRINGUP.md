@@ -4,6 +4,9 @@ Status: planned procedure; it has not yet been executed on the physical
 pendulum. This is the production bring-up path. Historical STM32 material is
 preserved on the `original-STM32` branch.
 
+The authoritative test ledger, required measurements, and result-recording
+rules are in the [characterization plan](CHARACTERIZATION_PLAN.md).
+
 Do not connect motor power until the unpowered sensor checks pass. Do not
 attempt balance until the bounded native motor service, independent motor-power
 cutoff, watchdog, logging, and fault tests have passed.
@@ -69,8 +72,8 @@ With all power disconnected:
 
 1. Photograph the Blue, adapter, mechanism connectors, and every pin-1 view.
 2. Record the Blue revision and visible board identifiers.
-3. Inspect for damage, solder bridges, loose weights, cable abrasion, and
-   mechanical interference through the complete arm travel.
+3. Inspect for damage, solder bridges, loose weights, slip-ring damage, and
+   mechanical interference throughout multiple complete rotations.
 4. Continuity-test all grounds and adapter connections.
 5. Verify that motor leads are isolated from encoder and ADC conductors.
 6. Record fuse, wire gauge, connector types, supply limit, and watchdog wiring.
@@ -492,13 +495,13 @@ Blue:
    the actual board orientation.
 2. Confirm the 5 kohm potentiometer load is acceptable for VDD_ADC; otherwise
    use the approved quiet 1.8 V buffer/reference.
-3. Measure the wiper throughout safe pendulum travel and prove it never exceeds
-   the ADC rails.
+3. Measure the wiper throughout several complete pendulum rotations and prove
+   it never exceeds the ADC rails.
 4. Connect the ADC harness and run `rc_test_adc` or the installed version's
    equivalent diagnostic.
-5. Record raw counts at downward, upright, and travel endpoints; determine
-   direction, usable electrical range, dead region, stationary noise, and
-   repeatability.
+5. Record raw counts at downward, upright, and throughout multiple forward and
+   reverse rotations; determine direction, wrap discontinuity, usable
+   electrical sectors, dead region, stationary noise, and repeatability.
 6. Determine whether the proposed analog RC network is required from measured
    motor-off and later motor-on spectra; do not select its cutoff blindly.
 
@@ -529,7 +532,7 @@ the architecture document. It must initially provide only:
 - a disabled-output default;
 - bounded, time-limited characterization pulses;
 - final duty and slew limiting;
-- stale-sample, deadline, arm-range, encoder-rate, and voltage faults;
+- stale-sample, deadline, overspeed, encoder-rate, and voltage faults;
 - signal/exception cleanup;
 - watchdog heartbeat; and
 - nonblocking telemetry to the canonical experiment log.
@@ -570,13 +573,17 @@ Using conservative bounded tests, identify or bound:
 - pendulum damping and coupled response; and
 - timing latency, jitter, and worst-case execution time under load.
 
+Execute and record these measurements under the stable IDs in the
+[characterization plan](CHARACTERIZATION_PLAN.md); do not treat this summary as
+a substitute for that ledger.
+
 Update the characterized plant profile and rerun all simulator regression,
 disturbance, LQR, saturation, and uncertainty tests before closed-loop motion.
 
 ## 11. Closed-loop bring-up gates
 
 The next stage may begin only when a versioned acceptance profile gives numeric
-limits for travel, speed, current, temperature, ADC validity, encoder rate,
+limits for speed, acceleration, current, temperature, ADC validity, encoder rate,
 battery voltage, duty, pulse duration, loop jitter, missed deadlines, and fault
 response time.
 

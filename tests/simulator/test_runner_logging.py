@@ -84,6 +84,13 @@ def test_experiment_cli_writes_versioned_bundle(tmp_path):
     manifest = json.loads((output / "manifest.json").read_text())
     assert manifest["contract_schema_version"] == 2
     assert manifest["record_count"] == 40
+    mechanics = manifest["configuration"]["mechanics"]
+    # This proves the CLI resolves the committed measured/estimated plant
+    # profile instead of silently falling back to dataclass defaults.
+    assert mechanics["pendulum_mass_kg"] == 0.154
+    assert mechanics["arm_radius_m"] == 0.135
+    assert mechanics["pendulum_com_m"] == 0.065
+    assert mechanics["pendulum_pivot_inertia_kg_m2"] == 0.00106
 
 
 def _copy_config_tree(tmp_path):

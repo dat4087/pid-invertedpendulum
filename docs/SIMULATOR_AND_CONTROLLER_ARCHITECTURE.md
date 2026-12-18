@@ -1,8 +1,13 @@
 # Rotary Inverted Pendulum Simulator and Controller Architecture
 
-Status: proposed architecture; hardware and model parameters remain to be
-measured. This document deliberately separates confirmed repository facts from
-assumptions and proposed implementation.
+Status: active architecture. Initial geometry and pendulum properties have now
+been measured; motor, arm-composite, friction, and safety-limit characterization
+remain incomplete. This document deliberately separates measurements from
+estimates and proposed implementation.
+
+Measurement procedures, current status, uncertainty, and required result
+artifacts are maintained in the authoritative
+[characterization plan](CHARACTERIZATION_PLAN.md).
 
 ## Table of contents
 
@@ -77,6 +82,7 @@ The design goals are:
 | Original PWM | 10 kHz, period count 7200 | TIM3 configuration |
 | Motor encoder scale assumed by firmware | 13 edges/rev, quadrature x4, 20:1 gearbox = 1040 counts/output rev | Comment in `control.c` |
 | Pendulum sensor | WDD35D4-5K potentiometer | Root README |
+| Arm and pendulum rotation | Unlimited complete rotations and reversals; pendulum analog signal uses a slip ring | Direct inspection of the installed mechanism |
 | STM32 pendulum ADC | 12-bit, 0 to 3.3 V | STM32F103 and firmware configuration |
 | BeagleBone pendulum ADC | 12-bit, 0 to 1.8 V | BeagleBone Blue ADC interface |
 | BeagleBone motor rail | 2S battery rail, normally 6 to 8.4 V | BeagleBone Blue documentation and schematic |
@@ -101,7 +107,7 @@ or configuration identifier:
 - actual quadrature counts per arm revolution and sign;
 - potentiometer electrical travel, offset, direction, noise, and linearity;
 - ADC sample latency and effective noise;
-- maximum safe arm travel, motor current, temperature, and speed; and
+- maximum safe angular speed/acceleration, motor current, and temperature; and
 - BeagleBone control-loop timing distribution under the selected OS image.
 
 The estimate `R_m ~= 12 V / 3.2 A = 3.75 ohm` is useful as an initial
@@ -123,6 +129,49 @@ $$
 \eta K_t \approx \frac{0.0647}{20(0.36)}
 =0.0090\ \mathrm{N\,m/A}.
 $$
+
+### 2.3 Current GL-001 geometry and pendulum estimates
+
+The supplied one-page `Robot Kit User Manual` identifies the mechanism as a
+GoLingLing GL-001 and contains a dimensioned three-view drawing. It reports a
+135 mm base-axis-to-pendulum-pivot arm radius, 156 mm pendulum pivot-to-end
+length, 189.5 mm overall horizontal envelope, 297 mm upright height, and 63 mm
+base width. Direct inspection measured both ferromagnetic plates as 36 mm wide
+and 3 mm thick. The drawing dimensions are seller documentation and have no
+published tolerance; critical dimensions should eventually be checked with
+calipers on the local unit.
+
+The complete removable pendulum assembly weighed 154 g. A knife-edge balance
+test located its COM at `65.0 +/- 0.5 mm` from the pivot. The remainder of the
+assembly weighed 576 g, giving a 730 g total, but that remainder is not a usable
+arm dynamic mass: it combines the stationary base and motor casing with the
+rotating arm, hub, potentiometer body, rotor/gears, and hardware.
+
+A 41.002 s, 30 fps free-decay video was analyzed by tracking the fixed pivot
+screw pattern and the two holes in the pendulum plate. A damped-sinusoid fit to
+the lower-amplitude portion gave approximately 1.534 Hz, or a 0.652 s period.
+The earlier large-angle motion was slower, explaining a manual estimate near
+0.8 s; that nonlinear large-angle period must not be used in the small-angle
+inertia equation. With `m_p = 0.154 kg`, `l_p = 0.065 m`, and standard gravity,
+
+$$
+J_p = m_p g l_p\left(\frac{T}{2\pi}\right)^2
+    \approx 1.06\times10^{-3}\ \mathrm{kg\,m^2}.
+$$
+
+The same hand-held recording produced a preliminary viscous damping estimate
+of approximately `1.7e-4 N m s/rad`. That value has lower confidence because
+base motion, perspective, dry friction, and amplitude-dependent period violate
+the ideal fixed-pivot viscous model. Repeat the decay with the base rigidly
+mounted before treating damping as characterized.
+
+The simulator's `7.1e-4 kg m^2` arm inertia is a lower-bound calculation for a
+uniform 135 x 36 x 3 mm steel plate using `7850 kg/m^3`. Ferromagnetism supports
+but does not prove that material/density assumption, and the calculation omits
+the hub, pendulum-angle sensor body, mounting hardware, and reflected drivetrain
+inertia. The retained `0.002 N m s/rad` arm damping is still an engineering
+placeholder. These limitations are encoded by the plant profile's `estimated`
+status and must be covered by parameter sweeps.
 
 The initial simulator uses `Ke = Kt = 0.0104` in SI units as an ideal-motor
 prior. This is intentionally close to, but somewhat above, the rated-point
@@ -681,7 +730,7 @@ irrelevant. Arbitrary finite, off-axis weights require a full inertia-tensor
 derivation; merely changing scalar $J_p$ is then insufficient because their
 orientation also changes base-axis inertia and coupling.
 
-### 7.3 Friction and hard limits
+### 7.3 Friction and rotation topology
 
 Begin with viscous friction. Add smooth Coulomb/Stribeck friction only after
 hardware data supports it:
@@ -692,9 +741,15 @@ $$
 \tanh(\omega/\omega_\epsilon).
 $$
 
-Model physical cable limits or hard stops as terminal events by default, not as
-elastic impacts. An optional compliant-stop model can be introduced after the
-safe travel is measured.
+The installed arm and pendulum permit unlimited complete rotations and
+reversals. The pendulum analog signal crosses the rotating joint through a slip
+ring, so neither coordinate has a cable-winding or hard-stop travel boundary.
+Both plant coordinates remain continuous and unwrapped. Controllers wrap only
+derived orientation errors when needed. Simulation safety scenarios therefore
+limit speed, acceleration, current, temperature, and swept-volume access rather
+than absolute accumulated position. Optional hard-stop mechanics apply only to
+a future mechanically different configuration and must not be enabled for this
+unit.
 
 ## 8. Added pendulum mass model
 
@@ -756,10 +811,12 @@ direct measurement.
 
 ### 9.2 Pendulum potentiometer and ADC
 
-The potentiometer is an affine sensor over its measured electrical travel, not
-a periodic sensor. Let $\alpha_e$ be the continuous mechanical angle on the
-calibrated electrical branch, with usable endpoints $\alpha_{min}$ and
-$\alpha_{max}$. Before quantization:
+The mechanism rotates continuously, but the three-terminal WDD35D4-5K
+potentiometer may have a resistive-track gap or electrically invalid sector.
+Marketplace claims of 360-degree rotation establish mechanical motion, not a
+trustworthy 360-degree electrical angle. Let $\alpha_e$ be mechanical angle
+modulo one revolution on a measured valid electrical sector, with usable
+endpoints $\alpha_{min}$ and $\alpha_{max}$. Before quantization:
 
 $$
 z_\alpha=\operatorname{clip}\left(
@@ -782,10 +839,13 @@ n_\alpha=\operatorname{clip}\left(
 0,4095\right).
 $$
 
-Angle wrapping occurs only after calibration for controller error calculations.
-The sensor model must represent the measured dead band or invalid region near
-the ends of electrical travel rather than joining those ends with an artificial
-voltage seam.
+Calibration maps each valid ADC branch to wrapped angle. A stateful estimator
+then unwraps valid successive angles into a continuous coordinate and may
+propagate briefly through a measured invalid sector using a bounded motion
+model. It must flag that interval invalid, reject impossible modular jumps, and
+reconcile revolution count when trustworthy samples return. The sensor model
+must represent the measured track gap, slip-ring dropouts/noise, and invalid
+region rather than joining electrical endpoints with an artificial valid seam.
 
 The proposed BeagleBone connection uses the 1.8 V ADC reference rail for both
 $V_{exc}$ and $V_{ref}$. If that rail can safely source the potentiometer, the
@@ -930,6 +990,14 @@ Migrate the controller core to dependency-light C++ when algorithms stabilize:
   CPU affinity, and an RT/preemptive kernel against a measured latency budget;
 - allocate all memory before arming; and
 - put logging/plotting and network access in a non-real-time process.
+
+The first host binding now exposes the native disabled and manual diagnostic
+controllers through `pidpendulum.native_controller`. Its Python classes only
+translate `EstimatedState` and `Action` contracts; they contain no control law.
+The Pixi host build enables this pybind11 module, while Blue builds omit it and
+link the same C++ controller classes directly into the runtime. Future balance
+and swing-up classes must follow this pattern rather than acquire independent
+Python implementations for deployment.
 
 Do not assume that scheduling policy alone provides real-time behavior. Freeze
 the OS/kernel baseline; audit blocking calls, page faults, priority inversion,
@@ -1208,6 +1276,127 @@ Every simulation/hardware run should be renderable by the same command into:
 
 Plotting consumes log files rather than live controller objects. A live
 dashboard is an optional view over the same telemetry schema.
+
+The implemented swing-up animation follows that rule: it reads a completed
+evaluation JSON bundle and renders the Furuta geometry alongside synchronized
+pendulum energy, wrapped upright error, and applied duty. Rendering cannot
+alter or rerun the controller trajectory.
+
+### 12.4 Sinusoidal PWM frequency-response analysis
+
+The host simulator provides a deterministic stepped-sine analysis around the
+stable downward equilibrium. Every frequency starts from downward rest, applies
+zero-mean signed DRIVE duty with a control-rate zero-order hold, discards a
+configured transient interval, and fits
+
+$$
+y(t)=c_0+c_1t+a\sin(2\pi f t)+b\cos(2\pi f t)
+$$
+
+to arm and pendulum truth angles. The reported magnitude is
+`sqrt(a^2+b^2)/A_duty`; phase is `atan2(b,a)` relative to absolute-time PWM
+phase. The arm drift term is necessary because arm angle is a free rotary
+coordinate. Residual RMS, maximum angles, and modeled current accompany every
+point so nonlinearity or incomplete settling is visible rather than hidden by a
+Bode plot.
+
+The initial profile compares 0.5%, 1%, 2%, and 5% peak duty from 0.5 to 8 Hz,
+with 0.02 Hz spacing around the resonant features. It uses a 200 Hz command
+update, 4 kHz plant integration, 30 seconds of settling per case, and at least
+12 measured cycles. Quantized encoder/ADC fundamental amplitudes, harmonics
+two through five, and peak modeled current supplement the truth response.
+
+The first 196-case run places the arm antiresonance at approximately 1.53 Hz.
+Pendulum gain peaks at 2.04 Hz for 0.5--1% duty, 2.02 Hz for 2%, and 1.98 Hz for
+5%, demonstrating mild amplitude dependence. Peak modeled current ranges from
+9.2 mA at 0.5% to 91.6 mA at 5%. Although 0.5% produces about 17 ADC counts at
+pendulum resonance, it is marginal or unobservable in the arm encoder across
+much of the band. One to two percent is therefore the more useful simulation
+identification range; 5% helps reveal nonlinearity. Near an antiresonance, phase
+is intrinsically ill-conditioned because output magnitude approaches zero.
+
+This calculation is a nonlinear time-domain describing function, not a global
+linear transfer function. Its result depends on excitation amplitude and the
+estimated plant, motor, damping, and supply parameters. The configuration is
+not reusable as a hardware recipe: a later Phase 5 native experiment requires
+independent duration, travel, current, temperature, cooldown, lease, and cutoff
+limits before any sinusoidal motor excitation is permitted. Hardware amplitude
+must be established progressively because static friction, backlash, PWM dead
+zone, and electrical and sensor noise are not yet validated by this model.
+
+### 12.5 Acceleration and rapid-reversal current envelope
+
+A separate host analysis integrates the five-state vector
+
+$$
+\mathbf{x}=\begin{bmatrix}\theta&\alpha&\dot\theta&\dot\alpha&i\end{bmatrix}^T
+$$
+
+under averaged-PWM DRIVE voltage. Every case begins at downward rest and zero
+current, holds positive duty for 0.5 s, then commands equal negative duty for
+0.5 s. The instantaneous command change retains continuous current while
+back-EMF from positive arm speed initially adds to the electrical stress of the
+negative command. This targets normal aggressive maneuvering rather than a
+locked-rotor fault.
+
+Because winding inductance is not measured, the committed profile compares
+0.5, 1, and 2 mH assumptions at 10%, 25%, 50%, 75%, and 100% duty. Across that
+inductance range, current peaks vary little because each assumed electrical
+time constant is short relative to the maneuver. At 1 mH the modeled
+start/reversal peaks are 0.18/0.32 A at 10%, 0.45/0.77 A at 25%, 0.91/1.55 A at
+50%, 1.36/2.28 A at 75%, and 1.81/2.92 A at 100%. Whole-case RMS current reaches
+1.48 A at full duty.
+
+The result projects that reversal, not the initial start, is the relevant
+current-capacity case. Commands of 50% or more cross the Blue's approximate
+1 A connector and 1.2 A average-driver reference levels in this model. The
+3.2 A short-peak rating is not an allowable-duration specification and must not
+be used as a software current limit.
+
+This remains an envelope, not a realizable swing-up trajectory: high-duty
+cases rotate the arm through multiple radians at high speed. The actual unit
+allows unlimited rotation, so accumulated position is not itself a violation.
+The model also omits PWM ripple, supply impedance/sag, thermal state, semiconductor drop,
+gearbox efficiency, and detailed current recirculation. Its arm inertia,
+friction, motor constants, and inductance are not fully characterized.
+Therefore it supports controller duty/rate-limit design and prioritizes needed
+measurements, but it does not authorize equivalent Blue commands.
+
+### 12.6 Simulation-only energy swing-up slice
+
+The first swing-up slice estimates pendulum-only energy
+
+$$
+E_p=\frac{1}{2}J_p\dot\alpha^2+m_pgl_p(1-\cos\alpha),
+\qquad E_{up}=2m_pgl_p.
+$$
+
+It switches the pumping command opposite to
+$\dot\alpha\cos\alpha$ under the project's documented Furuta signs, adds arm
+position/velocity centering, and then applies magnitude and slew limits. Exact
+downward rest receives a deterministic startup direction. Capture eligibility
+requires simultaneous upright-angle and pendulum-rate bounds. Capture or
+excessive arm rate latches STANDBY until reset. Absolute arm position is not a
+condition because the mechanism permits unlimited rotation. There is no BALANCE
+transition in this slice.
+
+The initial 15-case simulation compared 10%, 15%, 20%, 25%, and 35% duty with
+arm position gains 0.2, 0.4, and 0.8. No case entered the configured 15-degree,
+3 rad/s capture window. With arm gain 0.4, the 25% case reached 1.02 times the
+upright energy target but approached only within 1.56 rad of upright; the 35%
+case reached 1.49 times target and approached within 1.04 rad. Their peak
+quasi-static currents were 0.39 A and 0.57 A. An initial configuration
+incorrectly stopped weak-centering cases at 4 rad arm position. After removing
+that absolute-position condition, all 15 unlimited-rotation cases completed the
+20 s horizon without an overspeed abort, but none reached capture. The best
+approach remained the 35%, arm-gain-0.4 case at 1.04 rad from upright. This
+confirms that eliminating the artificial boundary does not fix the phase and
+trajectory problem. Arm excursion remains telemetry, not a safety limit.
+
+This negative result is retained: scalar energy acquisition alone does not
+ensure capture-compatible angle, rate, and arm state. The next iteration must
+improve phase/arm trajectory management and evaluate uncertainty before any
+automatic balance handoff. Increasing duty alone is not an accepted remedy.
 
 ## 13. BeagleBone Blue hardware configuration
 
@@ -1972,7 +2161,7 @@ Every generated gain set must produce a machine-readable design report with:
 - predicted local response and nonlinear saturated response;
 - estimator configuration and delay;
 - capture/exit thresholds and tested region of attraction; and
-- peak voltage, duty, current, arm travel, rates, settling time, and RMS upright
+- peak voltage, duty, current, arm excursion, rates, settling time, and RMS upright
   error across nominal and uncertainty scenarios.
 
 The gain is deployable only if the report meets the versioned numeric acceptance
@@ -2130,11 +2319,11 @@ native safety/I/O daemon is not optional for powered closed-loop balancing.
 
 Acceptance metrics include no numerical instability, declared energy residual,
 no limit violation, successful capture percentage across the declared parameter
-envelope, settling time, RMS angle error, peak duty/current, arm travel,
+envelope, settling time, RMS angle error, peak duty/current, arm excursion,
 disturbance recovery time, saturation duration, and deadline budget. Before
 each phase, a versioned acceptance profile must replace
 placeholders with numeric pass/fail limits and their basis. Before powered
-motion it must at least define arm travel, speed, pulse duration, current/fuse,
+motion it must at least define angular speed/acceleration, pulse duration, current/fuse,
 driver and winding temperature, battery voltage, ADC-valid range, encoder-rate,
 loop jitter, WCET, missed-deadline count, and fault-response time. A test cannot
 pass merely because its trace "looks reasonable."
@@ -2149,12 +2338,13 @@ pass merely because its trace "looks reasonable."
    shifter before connecting E1.
 5. Install the selected BeagleBoard image and record OS/kernel/library versions.
 6. Run `rc_test_adc` with the motor disconnected and calibrate pendulum down,
-   upright, direction, full safe travel, noise, and repeatability.
+   upright, direction, multi-revolution mapping, electrical dead zone,
+   slip-ring artifacts, noise, and repeatability.
 7. Run the encoder test while turning the arm by hand; establish direction,
    counts/revolution, maximum observed rate, and reset behavior.
 8. Measure control-loop and ADC latency/jitter with motor output disabled.
-9. Validate logging and replay by feeding a hand-moved hardware log back into
-   both Python and native controller implementations.
+9. Validate logging and replay by feeding a hand-moved hardware log through
+   the native controller via its Python binding and via the Blue runtime.
 10. Verify installed `librobotcontrol` motor-zero semantics and PWM frequency,
     encoder counter width/rollover, ADC latency, VDD_ADC source capability,
     encoder output type, daemon privileges, and boot/reset output states.
@@ -2196,8 +2386,9 @@ resistance with safe low-energy methods and enforce a short pulse/current limit.
 
 1. Deploy only the characterized native backend and safety state machine, with
    balance disabled.
-2. Validate every fault path: stale sample, missed deadline, ADC rail, encoder
-   jump, arm limit, undervoltage, supervisor loss, SIGTERM, and process crash.
+2. Validate every fault path: stale sample, missed deadline, ADC rail/dead zone,
+   encoder jump/rollover, overspeed, undervoltage, supervisor loss, SIGTERM, and
+   process crash.
 3. Link the parity-tested C++ estimator/controller into the native daemon and
    repeat all disabled-output and bounded-output tests. Python remains the
    supervisor, visualizer, and experiment coordinator.

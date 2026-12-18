@@ -1,6 +1,7 @@
 schema_version: 1
 experiment_id: sim-smoke
 backend: sim
+plant: initial_estimate
 controller: bounded_test
 safety: sim_smoke
 scenario: downward_smoke

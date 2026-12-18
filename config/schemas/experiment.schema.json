@@ -4,11 +4,12 @@
   "title": "Backend-independent experiment manifest",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "experiment_id", "backend", "controller", "safety", "required_capabilities"],
+  "required": ["schema_version", "experiment_id", "backend", "plant", "controller", "safety", "required_capabilities"],
   "properties": {
     "schema_version": {"const": 1},
     "experiment_id": {"type": "string", "minLength": 1},
     "backend": {"type": "string", "minLength": 1},
+    "plant": {"description": "Plant profile basename resolved from config/plant.", "type": "string", "minLength": 1},
     "controller": {"type": "string", "minLength": 1},
     "safety": {"type": "string", "minLength": 1},
     "scenario": {"type": "string"},

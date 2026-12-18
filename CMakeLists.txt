@@ -7,6 +7,12 @@ project(pid_inverted_pendulum LANGUAGES CXX)
 
 include(CTest)
 
+# Python bindings are a host-simulation tool, not a dependency of the Blue's
+# native runtime. Host task configuration enables them explicitly; direct Blue
+# builds leave the option off and therefore require neither Python headers nor
+# pybind11.
+option(BUILD_PYTHON_BINDINGS "Build host Python adapters for native control" OFF)
+
 # Hardware-independent contracts and controller interfaces build on every
 # platform. This makes the Mac build exercise the exact headers consumed by the
 # BeagleBone daemon rather than maintaining a second host-only definition.

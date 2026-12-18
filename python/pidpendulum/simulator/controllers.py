@@ -1,11 +1,12 @@
 """Safe diagnostic controllers used to verify the simulator pipeline.
 
-These are intentionally not pendulum-control algorithms. They exercise reset,
-step, bridge-mode, saturation, logging, and bounded-output behavior before LQR
-or swing-up modules exist.
+The disabled and bounded-drive controllers exercise the pipeline without being
+pendulum algorithms. ``EnergySwingUpController`` is a simulation-only first
+swing-up slice; no balance controller or automatic capture handoff exists.
 """
 
 import dataclasses
+import math
 
 from pidpendulum.contracts import Action, BridgeMode
 
@@ -59,3 +60,144 @@ class BoundedDriveController:
         if not active:
             return Action()
         return Action(bridge_mode=BridgeMode.DRIVE, duty=self.duty)
+
+
+@dataclasses.dataclass
+class EnergySwingUpController:
+    """Simulation-only energy shaper with centering and latched boundaries.
+
+    Pendulum energy uses ``alpha=0`` downward and ``alpha=pi`` upright. The
+    pumping term switches torque with ``alpha_dot*cos(alpha)`` so work is added
+    over an oscillation, while arm proportional/derivative feedback discourages
+    unbounded base rotation. Duty magnitude and per-tick change are limited.
+
+    This controller does not balance. Entering the configured upright angle and
+    rate window latches ``capture_ready`` and requests STANDBY. Exceeding arm
+    speed latches ``aborted`` and also requests STANDBY. Absolute arm position
+    is deliberately not a safety or capture condition because the installed
+    mechanism permits unlimited rotation. Reset is the only way to clear either
+    latch, preventing boundary chatter or automatic retry.
+    """
+
+    pendulum_mass_kg: float = 0.154
+    pendulum_com_m: float = 0.065
+    pendulum_inertia_kg_m2: float = 0.00106
+    gravity_m_s2: float = 9.80665
+    energy_gain: float = 1.0
+    arm_position_gain: float = 0.04
+    arm_velocity_gain: float = 0.01
+    maximum_duty: float = 0.25
+    maximum_duty_rate_per_s: float = 2.0
+    startup_duty: float = 0.04
+    startup_rate_threshold_rad_s: float = 0.05
+    capture_angle_rad: float = math.radians(15.0)
+    capture_rate_rad_s: float = 3.0
+    maximum_arm_velocity_rad_s: float = 15.0
+    controller_id: str = "energy-swing-up-sim-v1"
+
+    def __post_init__(self):
+        """Validate physical, authority, slew, capture, and abort parameters."""
+        positive = (
+            self.pendulum_mass_kg,
+            self.pendulum_com_m,
+            self.pendulum_inertia_kg_m2,
+            self.gravity_m_s2,
+            self.energy_gain,
+            self.maximum_duty,
+            self.maximum_duty_rate_per_s,
+            self.capture_angle_rad,
+            self.capture_rate_rad_s,
+            self.maximum_arm_velocity_rad_s,
+        )
+        if any(not math.isfinite(value) or value <= 0.0 for value in positive):
+            raise ValueError("swing-up physical and limit parameters must be positive")
+        if self.maximum_duty > 1.0:
+            raise ValueError("maximum duty must not exceed one")
+        if not 0.0 <= self.startup_duty <= self.maximum_duty:
+            raise ValueError("startup duty must be within the authority limit")
+        if self.startup_rate_threshold_rad_s < 0.0:
+            raise ValueError("startup rate threshold must be nonnegative")
+        if self.arm_position_gain < 0.0 or self.arm_velocity_gain < 0.0:
+            raise ValueError("arm-centering gains must be nonnegative")
+        self.reset()
+
+    @property
+    def target_energy_j(self):
+        """Return gravitational energy required to move down-to-up in joules."""
+        return 2.0 * self.pendulum_mass_kg * self.gravity_m_s2 * self.pendulum_com_m
+
+    def pendulum_energy_j(self, state):
+        """Estimate pendulum-only kinetic plus downward-relative potential energy."""
+        kinetic = 0.5 * self.pendulum_inertia_kg_m2 * state.pendulum_velocity_rad_s**2
+        potential = (
+            self.pendulum_mass_kg
+            * self.gravity_m_s2
+            * self.pendulum_com_m
+            * (1.0 - math.cos(state.pendulum_position_rad))
+        )
+        return kinetic + potential
+
+    def reset(self):
+        """Clear duty history and both terminal latches for a new simulation."""
+        self._previous_duty = 0.0
+        self.capture_ready = False
+        self.aborted = False
+
+    @staticmethod
+    def _upright_error(angle_rad):
+        """Return shortest signed pendulum displacement from upright in radians."""
+        return math.atan2(math.sin(angle_rad - math.pi), math.cos(angle_rad - math.pi))
+
+    def step(self, state, dt_s):
+        """Return bounded energy-shaping duty or latched safe STANDBY output."""
+        if not math.isfinite(dt_s) or dt_s <= 0.0:
+            raise ValueError("controller interval must be finite and positive")
+        values = (
+            state.arm_position_rad,
+            state.pendulum_position_rad,
+            state.arm_velocity_rad_s,
+            state.pendulum_velocity_rad_s,
+        )
+        if any(not math.isfinite(value) for value in values):
+            self.aborted = True
+        if abs(state.arm_velocity_rad_s) >= self.maximum_arm_velocity_rad_s:
+            self.aborted = True
+        upright_error = self._upright_error(state.pendulum_position_rad)
+        if (
+            abs(upright_error) <= self.capture_angle_rad
+            and abs(state.pendulum_velocity_rad_s) <= self.capture_rate_rad_s
+        ):
+            self.capture_ready = True
+        if self.aborted or self.capture_ready:
+            self._previous_duty = 0.0
+            return Action()
+
+        energy_error_fraction = max(
+            0.0,
+            (self.target_energy_j - self.pendulum_energy_j(state))
+            / self.target_energy_j,
+        )
+        phase_rate = state.pendulum_velocity_rad_s * math.cos(
+            state.pendulum_position_rad
+        )
+        if abs(phase_rate) < self.startup_rate_threshold_rad_s:
+            pump_duty = self.startup_duty
+        else:
+            # With the documented Furuta signs, base torque opposite to
+            # alpha_dot*cos(alpha) increases pendulum energy on average.
+            pump_duty = -math.copysign(
+                self.energy_gain * energy_error_fraction, phase_rate
+            )
+        requested = (
+            pump_duty
+            - self.arm_position_gain * state.arm_position_rad
+            - self.arm_velocity_gain * state.arm_velocity_rad_s
+        )
+        requested = max(-self.maximum_duty, min(self.maximum_duty, requested))
+        maximum_change = self.maximum_duty_rate_per_s * dt_s
+        duty = max(
+            self._previous_duty - maximum_change,
+            min(self._previous_duty + maximum_change, requested),
+        )
+        self._previous_duty = duty
+        return Action(bridge_mode=BridgeMode.DRIVE, duty=duty)

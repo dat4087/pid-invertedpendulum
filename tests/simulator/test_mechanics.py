@@ -3,6 +3,7 @@
 import math
 
 import numpy as np
+import pytest
 from pidpendulum.simulator.mechanics import (
     MechanicalParameters,
     PlantState,
@@ -30,6 +31,26 @@ def test_positive_motor_torque_accelerates_positive_arm():
     plant = ReducedFurutaPlant()
     derivative = plant.derivative(np.zeros(4), motor_torque_n_m=0.01)
     assert derivative[2] > 0.0
+
+
+def test_default_pendulum_parameters_reproduce_measured_small_angle_period():
+    """Tie the default inertia to the documented 0.652 s video observation."""
+    parameters = MechanicalParameters()
+    period_s = (
+        2.0
+        * math.pi
+        * math.sqrt(
+            parameters.pendulum_pivot_inertia_kg_m2
+            / (
+                parameters.pendulum_mass_kg
+                * parameters.gravity_m_s2
+                * parameters.pendulum_com_m
+            )
+        )
+    )
+    # The rounded committed parameters reproduce the video fit within its
+    # practical frame-tracking/systematic precision, not bit-for-bit.
+    assert period_s == pytest.approx(0.652, abs=0.002)
 
 
 def test_lossless_energy_is_conserved():

@@ -7,6 +7,29 @@ target_include_directories(
 )
 target_link_libraries(pidpendulum_controller_core INTERFACE pidpendulum_contracts)
 
+if(BUILD_PYTHON_BINDINGS)
+  # Select CMake's current FindPython implementation instead of pybind11's
+  # deprecated compatibility finder. This branch is host-only and uses the
+  # modern CMake supplied by Pixi, while Blue builds never enter it.
+  set(PYBIND11_FINDPYTHON ON)
+  find_package(pybind11 CONFIG REQUIRED)
+  pybind11_add_module(
+    pidpendulum_native_controller
+    MODULE
+    python/native_controller_bindings.cpp
+  )
+  target_link_libraries(
+    pidpendulum_native_controller
+    PRIVATE pidpendulum_controller_core
+  )
+  set_target_properties(
+    pidpendulum_native_controller
+    PROPERTIES
+      OUTPUT_NAME "_pidpendulum_native_controller"
+      LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/python"
+  )
+endif()
+
 if(BUILD_TESTING)
   add_executable(controller_runtime_test tests/runtime_test.cpp)
   target_link_libraries(controller_runtime_test PRIVATE pidpendulum_controller_core)

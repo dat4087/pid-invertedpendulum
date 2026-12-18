@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "swingup.schema.json",
+  "title": "Simulation-only energy swing-up analysis",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "analysis_id", "plant_profile", "duty_limits", "arm_position_gains", "energy_gain", "arm_velocity_gain", "maximum_duty_rate_per_s", "duration_s", "control_period_s", "integration_step_s", "maximum_arm_velocity_rad_s", "capture_angle_rad", "capture_rate_rad_s"],
+  "properties": {
+    "schema_version": {"description": "Analysis configuration format version.", "const": 1},
+    "analysis_id": {"description": "Stable identity included in results.", "type": "string", "minLength": 1},
+    "plant_profile": {"description": "Mechanical profile basename resolved from config/plant.", "type": "string", "minLength": 1},
+    "duty_limits": {"description": "Unique positive controller authority limits compared by the sweep.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}},
+    "arm_position_gains": {"description": "Unique nonnegative arm-centering proportional gains in duty per radian.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "number", "minimum": 0}},
+    "energy_gain": {"description": "Duty gain applied to normalized pendulum energy deficit.", "type": "number", "exclusiveMinimum": 0},
+    "arm_velocity_gain": {"description": "Arm-centering damping gain in duty per radian per second.", "type": "number", "minimum": 0},
+    "maximum_duty_rate_per_s": {"description": "Maximum signed duty change per second.", "type": "number", "exclusiveMinimum": 0},
+    "duration_s": {"description": "Maximum virtual duration of each independent case.", "type": "number", "exclusiveMinimum": 0},
+    "control_period_s": {"description": "Sensor and controller update interval in seconds.", "type": "number", "exclusiveMinimum": 0},
+    "integration_step_s": {"description": "Fixed nonlinear plant integration interval in seconds.", "type": "number", "exclusiveMinimum": 0},
+    "maximum_arm_velocity_rad_s": {"description": "Absolute arm speed that latches a controller abort.", "type": "number", "exclusiveMinimum": 0},
+    "capture_angle_rad": {"description": "Maximum shortest pendulum-angle error from upright for capture readiness.", "type": "number", "exclusiveMinimum": 0},
+    "capture_rate_rad_s": {"description": "Maximum absolute pendulum speed for capture readiness.", "type": "number", "exclusiveMinimum": 0}
+  }
+}

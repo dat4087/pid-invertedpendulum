@@ -1,0 +1,18 @@
+# Simulation-only acceleration and torque-reversal envelope. These commands are
+# not authorization for an equivalent powered test on the physical mechanism.
+schema_version: 1
+analysis_id: acceleration-reversal-envelope-v1
+plant_profile: initial_estimate
+# Duty is held positive for the acceleration interval, then changes immediately
+# to the equal negative value. Full duty is included to expose model/driver
+# incompatibility, not because it is expected to be an acceptable command.
+duty_fractions: [0.1, 0.25, 0.5, 0.75, 1.0]
+acceleration_duration_s: 0.5
+reversal_duration_s: 0.5
+# The installed winding inductance is unknown. This broad provisional range
+# makes peak sensitivity explicit; it must be replaced by measurement.
+motor_inductances_h: [0.0005, 0.001, 0.002]
+# Resolve the shortest assumed electrical time constant with at least five
+# fixed steps while retaining deterministic RK4 integration.
+integration_step_s: 0.000025
+sample_period_s: 0.001

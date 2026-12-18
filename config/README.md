@@ -1,5 +1,18 @@
 # Configuration
 
 Versioned plant, calibration, controller, safety, scenario, and experiment
-profiles will live here. Hardware measurements must include provenance, units,
-uncertainty, and validity status.
+profiles live here. Hardware measurements must include provenance, units,
+uncertainty, and validity status. Simulation experiments name a plant profile;
+the runner resolves its complete SI parameter set rather than silently using a
+second configuration source. `plant/initial_estimate.yaml` mixes measured
+GL-001 geometry and pendulum properties with clearly identified estimates.
+
+`analysis/sinusoidal_pwm.yaml` defines the deterministic stepped-sine PWM
+sweep, including its frequencies, amplitude, integration/control rates,
+discarded settling interval, and fitted observation window. Analysis profiles
+describe host simulation only and do not authorize equivalent Blue experiments.
+`reversal/acceleration_reversal.yaml` separately defines a five-state motor
+current analysis for starts and rapid polarity reversals. Its unmeasured motor
+inductance cases are sensitivity assumptions, not characterized parameters.
+`swingup/energy_sweep.yaml` evaluates a simulation-only energy shaper without a
+balance handoff across duty limits and arm-centering gains.

@@ -14,21 +14,30 @@ import numpy as np
 
 @dataclasses.dataclass(frozen=True)
 class MechanicalParameters:
-    """Provisional SI parameters for the reduced four-state mechanism model.
+    """Measured and provisional SI parameters for the reduced mechanism.
 
     Arm inertia is about the vertical base axis. Pendulum inertia is transverse
-    about its pivot, not its center of mass. The default numbers are explicit
-    engineering placeholders and must be replaced by measured profiles before
-    controller results are transferred to hardware.
+    about its pivot, not its center of mass. Geometry, pendulum mass, COM, and
+    inertia defaults use the documented GL-001 manual and local measurements.
+    Arm inertia/friction and pendulum damping remain lower-confidence estimates;
+    all values remain subject to independent validation before powered control.
     """
 
-    arm_inertia_kg_m2: float = 0.002
-    pendulum_mass_kg: float = 0.100
-    arm_radius_m: float = 0.100
-    pendulum_com_m: float = 0.100
-    pendulum_pivot_inertia_kg_m2: float = 0.0012
+    # Bare steel-plate lower-bound estimate; excludes hub, sensor, and drivetrain.
+    arm_inertia_kg_m2: float = 0.00071
+    # Complete removable pendulum assembly measured on a scale.
+    pendulum_mass_kg: float = 0.154
+    # Base-axis to pendulum-axis spacing from the GL-001 dimensioned drawing.
+    arm_radius_m: float = 0.135
+    # Pivot-to-balance-point distance measured to +/-0.5 mm.
+    pendulum_com_m: float = 0.065
+    # Derived from the video's approximately 0.652 s small-angle decay period.
+    pendulum_pivot_inertia_kg_m2: float = 0.00106
+    # Composite arm friction is still an uncharacterized engineering placeholder.
     arm_viscous_friction_n_m_s: float = 0.002
-    pendulum_viscous_friction_n_m_s: float = 0.0005
+    # Preliminary hand-held video envelope fit; lower confidence than inertia.
+    pendulum_viscous_friction_n_m_s: float = 0.00017
+    # Standard gravity, not a locally measured value.
     gravity_m_s2: float = 9.80665
 
     def validate(self):

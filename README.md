@@ -6,7 +6,9 @@
 > physical pendulum. See the
 > [simulator and controller architecture](docs/SIMULATOR_AND_CONTROLLER_ARCHITECTURE.md)
 > for the system design, the [implementation plan](docs/IMPLEMENTATION_PLAN.md)
-> for staged delivery, and the [bring-up guide](docs/BRINGUP.md) before any
+> for staged delivery, the
+> [characterization plan](docs/CHARACTERIZATION_PLAN.md) for the authoritative
+> measurement ledger, and the [bring-up guide](docs/BRINGUP.md) before any
 > powered test.
 
 ## Repository provenance
@@ -228,6 +230,12 @@ pixi run check
 pixi run build-host
 ```
 
+The host build also creates the pybind11 native-controller extension. Import
+`pidpendulum.native_controller` to run the same dependency-light C++ controller
+classes inside the Python simulator; this is an adapter, not a second Python
+implementation of the control law. The extension is intentionally absent from
+Blue builds because the native daemon links the C++ classes directly.
+
 Run the deterministic 200 Hz simulation smoke experiment with:
 
 ```sh
@@ -235,6 +243,42 @@ pixi run experiment --backend sim \
   --config config/experiments/sim_smoke.yaml \
   --output build/sim-smoke
 ```
+
+Run the downward-equilibrium sinusoidal-PWM frequency sweep with:
+
+```sh
+pixi run frequency-response \
+  --config config/analysis/sinusoidal_pwm.yaml \
+  --output build/sim-frequency-response
+```
+
+This independently excites each configured frequency and duty amplitude from
+downward rest. It writes truth and quantized-sensor response, distortion, and
+modeled current to CSV/JSON plus response and observability plots. It is a
+simulation analysis, not a motor-powered hardware recipe.
+
+Run the inductive acceleration and equal-duty reversal envelope with:
+
+```sh
+pixi run reversal-envelope \
+  --config config/reversal/acceleration_reversal.yaml \
+  --output build/sim-reversal-envelope
+```
+
+This simulation compares start, reversal-peak, and RMS current across duty and
+unmeasured winding-inductance assumptions. It is deliberately not exposed as a
+remote powered-hardware task.
+
+Run the simulation-only energy swing-up evaluation with:
+
+```sh
+pixi run swing-up-evaluation \
+  --config config/swingup/energy_sweep.yaml \
+  --output build/sim-swing-up-evaluation
+```
+
+This records capture-window eligibility but has no balance controller or
+hardware execution path.
 
 The output contains a versioned manifest and replayable per-control-tick record
 stream. Choose a new output directory for each run; the command will not

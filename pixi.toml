@@ -24,9 +24,10 @@ ruff = ">=0.8,<1"
 mypy = ">=1.13,<2"
 cmake = ">=3.30,<5"
 ninja = ">=1.12,<2"
+pybind11 = ">=2.13,<4"
 
 [tasks.configure-host]
-cmd = "cmake -S . -B build/host -G Ninja -DBUILD_BEAGLEBONE_APPS=OFF -DCMAKE_BUILD_TYPE=Debug"
+cmd = "cmake -S . -B build/host -G Ninja -DBUILD_BEAGLEBONE_APPS=OFF -DBUILD_PYTHON_BINDINGS=ON -DCMAKE_BUILD_TYPE=Debug"
 description = "Configure a hardware-free native build on the Mac"
 
 [tasks.build-host]
@@ -36,6 +37,7 @@ description = "Build host-native targets"
 
 [tasks.test-host]
 cmd = "python -m pytest -q"
+depends-on = ["build-host"]
 description = "Run host-compatible Python tests"
 
 [tasks.test-native]
@@ -72,6 +74,26 @@ description = "Run all host-side checks"
 cmd = "python -m pidpendulum.experiment"
 env = { PYTHONPATH = "python" }
 description = "Run a simulator experiment; pass --backend, --config, and --output"
+
+[tasks.frequency-response]
+cmd = "python -m pidpendulum.simulator.frequency_response"
+env = { PYTHONPATH = "python" }
+description = "Run a configured simulated sinusoidal-PWM frequency sweep"
+
+[tasks.reversal-envelope]
+cmd = "python -m pidpendulum.simulator.reversal_envelope"
+env = { PYTHONPATH = "python" }
+description = "Run the simulated acceleration and torque-reversal current envelope"
+
+[tasks.swing-up-evaluation]
+cmd = "python -m pidpendulum.simulator.swing_up_evaluation"
+env = { PYTHONPATH = "python" }
+description = "Evaluate simulation-only energy swing-up without balance handoff"
+
+[tasks.swing-up-animation]
+cmd = "python -m pidpendulum.simulator.swing_up_animation"
+env = { PYTHONPATH = "python" }
+description = "Render a selected completed swing-up evaluation case as a GIF"
 
 # Remote tasks require a PII-free SSH alias named `beaglebone-blue`. Configure
 # that alias in ~/.ssh/config with the board hostname, account, and key.

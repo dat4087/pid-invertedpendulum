@@ -1,0 +1,25 @@
+# Deterministic downward-equilibrium stepped-sine simulation. This profile is
+# not authorization for a powered hardware sweep; Phase 5 requires independent
+# current, travel, duration, temperature, and emergency-stop limits.
+schema_version: 1
+analysis_id: downward-sinusoidal-pwm-v1
+plant_profile: initial_estimate
+# Coarse coverage plus 0.02 Hz spacing around the measured 1.53 Hz fixed-pivot
+# frequency and the coupled resonance predicted near 2 Hz. The explicit list
+# makes every simulated point part of the versioned configuration.
+frequencies_hz: [0.5, 0.65, 0.8, 1.0, 1.2, 1.3, 1.4, 1.42, 1.44, 1.46, 1.48, 1.5, 1.52, 1.53, 1.54, 1.56, 1.58, 1.6, 1.62, 1.64, 1.65, 1.7, 1.8, 1.82, 1.84, 1.86, 1.88, 1.9, 1.92, 1.94, 1.96, 1.98, 2.0, 2.02, 2.04, 2.06, 2.08, 2.1, 2.12, 2.14, 2.16, 2.18, 2.2, 2.3, 2.5, 3.0, 4.0, 6.0, 8.0]
+# Comparing normalized response at four amplitudes exposes model nonlinearity.
+# The largest 5% case remains simulation-only and is not a hardware recipe.
+duty_amplitudes: [0.005, 0.01, 0.02, 0.05]
+# PWM intent is updated at the same 200 Hz rate planned for control.
+control_period_s: 0.005
+# Mechanics retain the simulator's established 4 kHz integration step.
+integration_step_s: 0.00025
+# Each frequency starts from downward rest and discards this transient window.
+settling_duration_s: 30.0
+# Fit at least this many complete excitation cycles after settling.
+measurement_cycles: 12
+# High-frequency points still receive a long enough observation for regression.
+minimum_measurement_duration_s: 8.0
+# Independent cases use separate processes; ordering is restored before output.
+parallel_jobs: 4

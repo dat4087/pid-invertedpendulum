@@ -15,7 +15,11 @@ from pidpendulum.contracts import capabilities_from_names
 from pidpendulum.simulator.backend import SimBackend
 from pidpendulum.simulator.controllers import BoundedDriveController, DisabledController
 from pidpendulum.simulator.logging import write_bundle
-from pidpendulum.simulator.mechanics import PlantState, ReducedFurutaPlant
+from pidpendulum.simulator.mechanics import (
+    MechanicalParameters,
+    PlantState,
+    ReducedFurutaPlant,
+)
 from pidpendulum.simulator.runner import SimulationConfig, run_simulation
 
 
@@ -39,6 +43,7 @@ def run_sim_experiment(config_path, output_directory):
     controller_profile = _load_yaml(
         config_root / "controller" / f"{experiment['controller']}.yaml"
     )
+    plant_profile = _load_yaml(config_root / "plant" / f"{experiment['plant']}.yaml")
     safety_profile = _load_yaml(config_root / "safety" / f"{experiment['safety']}.yaml")
     # Reject duplicated values that could make two users believe different
     # sources were authoritative. Scenario owns these three run semantics.
@@ -46,7 +51,10 @@ def run_sim_experiment(config_path, output_directory):
         if field in simulation and simulation[field] != scenario[field]:
             raise ValueError(f"simulation.{field} conflicts with scenario.{field}")
     initial = PlantState(**scenario.get("initial_state", {}))
-    plant = ReducedFurutaPlant(initial_state=initial)
+    plant = ReducedFurutaPlant(
+        parameters=MechanicalParameters(**plant_profile["parameters"]),
+        initial_state=initial,
+    )
     backend = SimBackend(
         plant=plant,
         integration_step_s=simulation.get("integration_step_s", 0.00025),
