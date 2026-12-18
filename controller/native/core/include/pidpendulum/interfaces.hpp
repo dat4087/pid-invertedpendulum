@@ -87,7 +87,12 @@ public:
 class SafetySupervisor {
 public:
     virtual ~SafetySupervisor() = default;
+    // Clear latched safety causes while disarmed; callers must never use reset
+    // to recover automatically during an armed experiment.
     virtual void reset() noexcept = 0;
+
+    /// Return every safety cause accumulated since the last disarmed reset.
+    virtual Fault latched_faults() const noexcept = 0;
 
     // Replace unsafe intent with the configured state-dependent safe action.
     // This runs after the controller and before the output limiter/backend.
@@ -99,6 +104,8 @@ public:
 class OutputLimiter {
 public:
     virtual ~OutputLimiter() = default;
+    // Clear output history while safe so later arming cannot restore stale
+    // duty or bypass configured slew limits.
     virtual void reset() noexcept = 0;
 
     // Enforce numeric duty, slew, and model-based limits over positive dt_s.

@@ -174,7 +174,7 @@ public:
     }
 
     /// Return every safety cause accumulated since reset.
-    Fault latched_faults() const noexcept { return latched_faults_; }
+    Fault latched_faults() const noexcept override { return latched_faults_; }
     /// Report whether filtering has entered its latched fail-safe condition.
     bool faulted() const noexcept { return latched_faults_ != Fault::none; }
 

@@ -17,6 +17,9 @@ The Phase 3 foundation is in `include/pidpendulum/runtime.hpp`:
 - `ManualController` provides a bounded-test request source; its output is only
   intent and must still pass through lifecycle authorization, safety, and the
   output limiter.
+- `RuntimeEngine` composes one deterministic release and exposes raw, estimated,
+  requested, authorized, permitted, attempted, and applied values for telemetry.
+  Scheduler health is supplied explicitly; the engine owns no clock or thread.
 
 The required native pipeline order is:
 

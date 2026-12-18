@@ -11,4 +11,8 @@ if(BUILD_TESTING)
   add_executable(controller_runtime_test tests/runtime_test.cpp)
   target_link_libraries(controller_runtime_test PRIVATE pidpendulum_controller_core)
   add_test(NAME controller_runtime_test COMMAND controller_runtime_test)
+
+  add_executable(controller_runtime_engine_test tests/runtime_engine_test.cpp)
+  target_link_libraries(controller_runtime_engine_test PRIVATE pidpendulum_controller_core)
+  add_test(NAME controller_runtime_engine_test COMMAND controller_runtime_engine_test)
 endif()
