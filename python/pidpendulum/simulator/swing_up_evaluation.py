@@ -23,6 +23,41 @@ from .backend import SimBackend
 from .controllers import EnergySwingUpController
 from .mechanics import MechanicalParameters, ReducedFurutaPlant
 from .runner import SimulationConfig, run_simulation
+from .sensors import SensorModel, SensorParameters
+
+
+@dataclasses.dataclass(frozen=True)
+class SwingUpSensorCase:
+    """One provisional dead-zone, noise, and dropout sensitivity assumption."""
+
+    case_id: str
+    dead_zone_center_rad: float
+    dead_zone_width_rad: float
+    noise_peak_counts: int = 0
+    dropout_period_samples: int = 0
+    dropout_duration_samples: int = 0
+    dropout_start_sample: int = 1
+    maximum_propagation_s: float = 0.05
+
+    def sensor_parameters(self):
+        """Convert intuitive gap-center/width settings to track parameters."""
+        if not self.case_id:
+            raise ValueError("sensor case identity is required")
+        if not 0.0 < self.dead_zone_width_rad < 2.0 * math.pi:
+            raise ValueError("sensor dead-zone width must be in (0, 2*pi)")
+        parameters = SensorParameters(
+            pendulum_track_start_rad=(
+                self.dead_zone_center_rad + 0.5 * self.dead_zone_width_rad
+            ),
+            pendulum_electrical_span_rad=(2.0 * math.pi - self.dead_zone_width_rad),
+            slip_ring_noise_peak_counts=self.noise_peak_counts,
+            slip_ring_dropout_period_samples=self.dropout_period_samples,
+            slip_ring_dropout_duration_samples=self.dropout_duration_samples,
+            slip_ring_dropout_start_sample=self.dropout_start_sample,
+            pendulum_max_propagation_s=self.maximum_propagation_s,
+        )
+        parameters.validate()
+        return parameters
 
 
 @dataclasses.dataclass(frozen=True)
@@ -41,6 +76,7 @@ class SwingUpEvaluationConfig:
     maximum_arm_velocity_rad_s: float
     capture_angle_rad: float
     capture_rate_rad_s: float
+    sensor_cases: tuple = ()
 
     def validate(self):
         """Reject invalid sweep axes, timing ratios, and nested boundaries."""
@@ -70,6 +106,11 @@ class SwingUpEvaluationConfig:
             raise ValueError("timing, limits, and energy gain must be positive")
         if self.arm_velocity_gain < 0.0:
             raise ValueError("arm velocity gain must be nonnegative")
+        case_ids = [case.case_id for case in self.sensor_cases]
+        if len(case_ids) != len(set(case_ids)):
+            raise ValueError("sensor case identities must be unique")
+        for case in self.sensor_cases:
+            case.sensor_parameters()
         for interval in (self.duration_s, self.control_period_s):
             ratio = interval / self.integration_step_s
             if not math.isclose(ratio, round(ratio), abs_tol=1e-12):
@@ -80,6 +121,7 @@ class SwingUpEvaluationConfig:
 class SwingUpSummary:
     """Outcome and extrema for one duty/arm-centering case."""
 
+    sensor_case_id: str
     duty_limit: float
     arm_position_gain: float
     capture_ready: bool
@@ -100,10 +142,11 @@ def _upright_error(angle_rad):
     return abs(math.atan2(math.sin(angle_rad - math.pi), math.cos(angle_rad - math.pi)))
 
 
-def _run_case(config, plant_parameters, duty_limit, arm_position_gain):
+def _run_case(config, plant_parameters, sensor_case, duty_limit, arm_position_gain):
     """Run one case through the standard estimator/controller/backend pipeline."""
     backend = SimBackend(
         plant=ReducedFurutaPlant(parameters=plant_parameters),
+        sensors=SensorModel(sensor_case.sensor_parameters()),
         integration_step_s=config.integration_step_s,
     )
     controller = EnergySwingUpController(
@@ -147,6 +190,7 @@ def _run_case(config, plant_parameters, duty_limit, arm_position_gain):
     ]
     currents = np.array([record.motor_current_a for record in records])
     summary = SwingUpSummary(
+        sensor_case_id=sensor_case.case_id,
         duty_limit=duty_limit,
         arm_position_gain=arm_position_gain,
         capture_ready=controller.capture_ready,
@@ -186,8 +230,16 @@ def run_swing_up_evaluation(config, plant_parameters=None):
     config.validate()
     selected_plant = plant_parameters or MechanicalParameters()
     selected_plant.validate()
+    sensor_cases = config.sensor_cases or (
+        SwingUpSensorCase(
+            case_id="provisional-side-gap",
+            dead_zone_center_rad=-0.5 * math.pi,
+            dead_zone_width_rad=0.1,
+        ),
+    )
     return tuple(
-        _run_case(config, selected_plant, duty, gain)
+        _run_case(config, selected_plant, sensor_case, duty, gain)
+        for sensor_case in sensor_cases
         for duty in sorted(config.duty_limits)
         for gain in sorted(config.arm_position_gains)
     )
@@ -198,23 +250,31 @@ def _write_plot(path, results):
     import matplotlib.pyplot as plt
 
     figure, axes = plt.subplots(1, 2, figsize=(12, 5))
-    gains = sorted({summary.arm_position_gain for summary, _trace in results})
-    for gain in gains:
+    groups = sorted(
+        {
+            (summary.sensor_case_id, summary.arm_position_gain)
+            for summary, _trace in results
+        }
+    )
+    for sensor_case_id, gain in groups:
         selected = [
-            summary for summary, _trace in results if summary.arm_position_gain == gain
+            summary
+            for summary, _trace in results
+            if summary.sensor_case_id == sensor_case_id
+            and summary.arm_position_gain == gain
         ]
         duty_percent = [100.0 * summary.duty_limit for summary in selected]
         axes[0].plot(
             duty_percent,
             [summary.maximum_pendulum_energy_fraction for summary in selected],
             marker="o",
-            label=f"arm Kp={gain:g}",
+            label=f"{sensor_case_id}, Kp={gain:g}",
         )
         axes[1].plot(
             duty_percent,
             [summary.peak_abs_modeled_current_a for summary in selected],
             marker="o",
-            label=f"arm Kp={gain:g}",
+            label=f"{sensor_case_id}, Kp={gain:g}",
         )
     axes[0].axhline(1.0, color="black", linestyle="--", linewidth=0.8)
     axes[1].axhline(1.0, color="tab:orange", linestyle="--", linewidth=0.8)
@@ -269,10 +329,14 @@ def _load_profile(config_path):
     fields = {
         field.name: analysis[field.name]
         for field in dataclasses.fields(SwingUpEvaluationConfig)
+        if field.name != "sensor_cases"
     }
     fields["duty_limits"] = tuple(float(value) for value in fields["duty_limits"])
     fields["arm_position_gains"] = tuple(
         float(value) for value in fields["arm_position_gains"]
+    )
+    fields["sensor_cases"] = tuple(
+        SwingUpSensorCase(**case) for case in analysis.get("sensor_cases", ())
     )
     config = SwingUpEvaluationConfig(**fields)
     return config, MechanicalParameters(**plant_profile["parameters"]), plant_profile

@@ -313,8 +313,9 @@ This phase begins only after the powered-test gates in the
 
 Status: a simulation-only no-balance energy-shaping slice and parameter sweep
 exist. The corrected unlimited-rotation sweep completed without absolute-angle
-aborts but did not enter the capture window, so capture/balance transitions and
-all hardware authority remain unimplemented.
+aborts. A cyclic potentiometer/dead-zone estimator and sensitivity sweep now
+show that no case reaches target energy or capture. Capture/balance transitions
+and all hardware authority remain unimplemented.
 
 ### Deliverables
 

@@ -2,10 +2,15 @@
 
 import math
 
+import pytest
 from pidpendulum.contracts import Action, BridgeMode, Validity
 from pidpendulum.simulator.mechanics import PlantState
 from pidpendulum.simulator.motor import MotorParameters, QuasiStaticMotor
-from pidpendulum.simulator.sensors import QuantizedStateEstimator, SensorModel
+from pidpendulum.simulator.sensors import (
+    QuantizedStateEstimator,
+    SensorModel,
+    SensorParameters,
+)
 
 
 def test_bridge_modes_are_behaviorally_distinct():
@@ -54,16 +59,104 @@ def test_encoder_and_adc_quantize_then_estimate_in_si_units():
     estimated = estimator.update(raw, 0.005)
     assert math.isclose(estimated.arm_position_rad, state.arm_position_rad)
     adc_resolution = (
-        sensors.parameters.pendulum_max_rad - sensors.parameters.pendulum_min_rad
-    ) / sensors.adc_max_count
+        sensors.parameters.pendulum_electrical_span_rad / sensors.adc_max_count
+    )
     assert abs(estimated.pendulum_position_rad - math.pi) <= (
         adc_resolution / 2.0 + 1e-15
     )
 
 
-def test_adc_outside_calibrated_branch_is_explicitly_invalid():
-    """A clamped rail value must not masquerade as a valid endpoint sample."""
+def test_adc_electrical_gap_is_invalid_despite_continuous_mechanical_rotation():
+    """Prevent the WDD35D4 track gap from masquerading as a valid angle seam."""
     sensors = SensorModel()
-    raw = sensors.sample(PlantState(0.0, 10.0, 0.0, 0.0), 1, 0, 7.4)
+    raw = sensors.sample(PlantState(0.0, -0.5 * math.pi, 0.0, 0.0), 1, 0, 7.4)
     assert not raw.validity & Validity.PENDULUM_ADC
     assert raw.pendulum_adc_count == sensors.adc_max_count
+
+
+def test_estimator_unwraps_forward_and_reverse_across_invalid_track_gap():
+    """Protect continuous multi-turn angle recovery on both gap-crossing directions."""
+    sensors = SensorModel()
+    estimator = QuantizedStateEstimator(sensors.parameters)
+    start = sensors.parameters.pendulum_track_start_rad
+    span = sensors.parameters.pendulum_electrical_span_rad
+    before_gap = start + span - 0.01
+    gap = start + span + 0.05
+    after_gap = start + 2.0 * math.pi + 0.01
+
+    forward = []
+    forward_raw = []
+    for sequence, angle in enumerate((before_gap, gap, after_gap), start=1):
+        sample = sensors.sample(PlantState(0.0, angle, 0.0, 0.0), sequence, 0, 7.4)
+        forward_raw.append(sample)
+        forward.append(estimator.update(sample, 0.005))
+    assert forward[0].validity & Validity.PENDULUM_POSITION
+    assert not forward_raw[1].validity & Validity.PENDULUM_ADC
+    assert forward[1].validity & Validity.PENDULUM_POSITION
+    assert forward[2].pendulum_position_rad > forward[0].pendulum_position_rad
+    assert forward[2].pendulum_position_rad == pytest.approx(after_gap, abs=0.002)
+
+    estimator.reset()
+    reverse = []
+    for sequence, angle in enumerate((after_gap, gap, before_gap), start=1):
+        sample = sensors.sample(PlantState(0.0, angle, 0.0, 0.0), sequence, 0, 7.4)
+        reverse.append(estimator.update(sample, 0.005))
+    assert reverse[2].pendulum_position_rad < reverse[0].pendulum_position_rad
+    # A cyclic sensor cannot know the historical turn count at startup. The
+    # first valid branch anchors this run one revolution below the truth input,
+    # after which reverse continuity must still be correct.
+    assert reverse[2].pendulum_position_rad == pytest.approx(
+        before_gap - 2.0 * math.pi, abs=0.002
+    )
+
+
+def test_slip_ring_noise_and_dropout_are_configurable_and_deterministic():
+    """Make repeatable fault studies possible without claiming measured noise."""
+    parameters = SensorParameters(
+        slip_ring_noise_peak_counts=3,
+        slip_ring_dropout_period_samples=4,
+        slip_ring_dropout_duration_samples=1,
+    )
+    sensors = SensorModel(parameters)
+    state = PlantState(pendulum_position_rad=0.0)
+    first = sensors.sample(state, 1, 0, 7.4)
+    repeated = sensors.sample(state, 1, 0, 7.4)
+    second = sensors.sample(state, 2, 0, 7.4)
+    assert first == repeated
+    assert not first.validity & Validity.PENDULUM_ADC
+    assert second.validity & Validity.PENDULUM_ADC
+
+
+def test_estimator_propagates_short_dropout_then_invalidates_long_outage():
+    """Bound dead-zone bridging so a stale estimate cannot remain valid forever."""
+    parameters = SensorParameters(
+        slip_ring_dropout_period_samples=20,
+        slip_ring_dropout_duration_samples=12,
+        pendulum_max_propagation_s=0.01,
+    )
+    sensors = SensorModel(parameters)
+    estimator = QuantizedStateEstimator(parameters)
+    valid_angle = 0.0
+    # Begin after the scheduled dropout to establish a measured state and rate.
+    for sequence in (13, 14):
+        sample = sensors.sample(
+            PlantState(pendulum_position_rad=valid_angle), sequence, 0, 7.4
+        )
+        estimate = estimator.update(sample, 0.005)
+        assert estimate.validity & Validity.PENDULUM_POSITION
+    short_dropout = sensors.sample(
+        PlantState(pendulum_position_rad=valid_angle), 21, 0, 7.4
+    )
+    short_estimate = estimator.update(short_dropout, 0.005)
+    assert short_estimate.validity & Validity.PENDULUM_POSITION
+    long_dropout = sensors.sample(
+        PlantState(pendulum_position_rad=valid_angle), 22, 0, 7.4
+    )
+    # Floating representation can place exactly 10 ms infinitesimally above
+    # the bound, so use one additional invalid sample to test definite expiry.
+    estimator.update(long_dropout, 0.005)
+    expired_dropout = sensors.sample(
+        PlantState(pendulum_position_rad=valid_angle), 23, 0, 7.4
+    )
+    expired_estimate = estimator.update(expired_dropout, 0.005)
+    assert not expired_estimate.validity & Validity.PENDULUM_POSITION

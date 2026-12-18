@@ -8,7 +8,7 @@ swing-up slice; no balance controller or automatic capture handoff exists.
 import dataclasses
 import math
 
-from pidpendulum.contracts import Action, BridgeMode
+from pidpendulum.contracts import Action, BridgeMode, Validity
 
 
 class DisabledController:
@@ -159,6 +159,9 @@ class EnergySwingUpController:
             state.pendulum_velocity_rad_s,
         )
         if any(not math.isfinite(value) for value in values):
+            self.aborted = True
+        required_positions = Validity.ARM_POSITION | Validity.PENDULUM_POSITION
+        if state.validity & required_positions != required_positions:
             self.aborted = True
         if abs(state.arm_velocity_rad_s) >= self.maximum_arm_velocity_rad_s:
             self.aborted = True

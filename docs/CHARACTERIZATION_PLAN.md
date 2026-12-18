@@ -114,6 +114,12 @@ All tests in this section run with motor power physically disconnected.
 | PEN-007 | Wrap/unwrap estimator | Replay repeated forward/reverse rotations and dead-zone crossings | No false revolution changes; continuous angle and velocity recover after each valid crossing |
 | PEN-008 | Motor interference | Repeat stationary and slow-rotation noise tests during separately approved low-energy motor commands | Quantified conducted/mechanical interference and filter requirement |
 
+The simulator now implements the PEN-003/004/007 behaviors as configurable,
+deterministic sensitivity assumptions: a cyclic valid track, invalid gap,
+count noise, periodic dropout, bounded rate propagation, and wrap recovery in
+both directions. This is implementation status only; every numeric sensor value
+remains provisional until the physical tests above replace it.
+
 The calibration profile must store the raw-to-wrapped-angle mapping, polarity,
 valid sectors, dead-zone hysteresis, noise model, maximum trustworthy angular
 rate, and reset behavior. During an invalid sector the estimator may propagate

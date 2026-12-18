@@ -1,9 +1,11 @@
-"""Deterministic encoder, ADC, and finite-difference estimator models.
+"""Deterministic encoder, cyclic ADC, and finite-difference estimator models.
 
 The sensor boundary exposes integer counts only. Quantization happens before
 estimation, ensuring controllers cannot accidentally consume plant truth.
-Noise, latency, filtering, rollover, and injected faults remain later model
-extensions; their absence is deliberate and recorded by the implementation ID.
+The pendulum potentiometer rotates continuously but has a configurable invalid
+electrical gap. Deterministic count noise and periodic slip-ring dropout allow
+repeatable fault studies without pretending their provisional values have been
+measured. Latency, filtering, and encoder rollover remain later extensions.
 """
 
 import dataclasses
@@ -14,28 +16,54 @@ from pidpendulum.contracts import EstimatedState, RawSample, Validity
 
 @dataclasses.dataclass(frozen=True)
 class SensorParameters:
-    """Resolution, polarity, and calibrated potentiometer branch.
+    """Resolution, polarity, and provisional cyclic-potentiometer behavior.
 
-    Encoder counts accumulate without wrapping in this first simulator. The ADC
-    represents one non-periodic electrical branch. Angles beyond its endpoints
-    clamp to a rail and clear PENDULUM_ADC validity rather than wrapping.
+    ``pendulum_track_start_rad`` is the first valid electrical angle after the
+    resistive-track gap. ``pendulum_electrical_span_rad`` maps monotonically
+    from ADC zero to full scale; the remainder of one revolution is invalid.
+    Defaults place a provisional 0.1 rad gap around -pi/2, away from downward
+    and upright. They are sensitivity assumptions pending PEN-002/003 tests.
+
+    Encoder counts intentionally accumulate without wrapping at this layer.
+    Slip-ring noise is a deterministic integer perturbation. A nonzero dropout
+    period invalidates the first configured number of samples in each period.
     """
 
     encoder_counts_per_revolution: int = 1040
     encoder_sign: int = 1
     adc_bits: int = 12
-    pendulum_min_rad: float = -0.25
-    pendulum_max_rad: float = 2.0 * math.pi + 0.25
+    pendulum_track_start_rad: float = -0.5 * math.pi + 0.05
+    pendulum_electrical_span_rad: float = 2.0 * math.pi - 0.1
     pendulum_sign: int = 1
+    slip_ring_noise_peak_counts: int = 0
+    slip_ring_dropout_period_samples: int = 0
+    slip_ring_dropout_duration_samples: int = 0
+    slip_ring_dropout_start_sample: int = 1
+    pendulum_max_propagation_s: float = 0.05
 
     def validate(self):
-        """Reject unusable resolutions, polarities, and calibration ordering."""
+        """Reject unusable resolutions, track spans, and dropout schedules."""
         if self.encoder_counts_per_revolution <= 0 or self.adc_bits <= 0:
             raise ValueError("sensor resolutions must be positive")
         if self.encoder_sign not in (-1, 1) or self.pendulum_sign not in (-1, 1):
             raise ValueError("sensor signs must be -1 or +1")
-        if self.pendulum_max_rad <= self.pendulum_min_rad:
-            raise ValueError("pendulum calibration range must increase")
+        if not 0.0 < self.pendulum_electrical_span_rad < 2.0 * math.pi:
+            raise ValueError("pendulum electrical span must be in (0, 2*pi)")
+        if self.slip_ring_noise_peak_counts < 0:
+            raise ValueError("slip-ring noise magnitude must be nonnegative")
+        period = self.slip_ring_dropout_period_samples
+        duration = self.slip_ring_dropout_duration_samples
+        if period < 0 or duration < 0:
+            raise ValueError("slip-ring dropout schedule must be nonnegative")
+        if (period == 0 and duration != 0) or (period > 0 and duration >= period):
+            raise ValueError("dropout duration must be zero or shorter than period")
+        if self.slip_ring_dropout_start_sample < 1:
+            raise ValueError("slip-ring dropout start sample must be positive")
+        if (
+            not math.isfinite(self.pendulum_max_propagation_s)
+            or self.pendulum_max_propagation_s < 0.0
+        ):
+            raise ValueError("pendulum propagation interval must be nonnegative")
 
 
 class SensorModel:
@@ -51,7 +79,7 @@ class SensorModel:
         return (1 << self.parameters.adc_bits) - 1
 
     def sample(self, state, sequence, timestamp_ns, battery_voltage_v):
-        """Quantize one observation at an externally supplied virtual time."""
+        """Quantize one observation and flag gap/dropout samples invalid."""
         p = self.parameters
         encoder = round(
             p.encoder_sign
@@ -60,13 +88,31 @@ class SensorModel:
             / (2.0 * math.pi)
         )
         electrical_angle = p.pendulum_sign * state.pendulum_position_rad
-        fraction = (electrical_angle - p.pendulum_min_rad) / (
-            p.pendulum_max_rad - p.pendulum_min_rad
+        phase = (electrical_angle - p.pendulum_track_start_rad) % (2.0 * math.pi)
+        adc_valid = phase <= p.pendulum_electrical_span_rad
+        # An invalid gap has no trustworthy voltage. Retaining the nearest rail
+        # creates a useful raw diagnostic while validity prevents its use as an
+        # angle. The exact installed gap behavior must replace this assumption.
+        fraction = min(phase, p.pendulum_electrical_span_rad) / (
+            p.pendulum_electrical_span_rad
         )
-        # Preserve the rail count for diagnostics while validity distinguishes
-        # a true endpoint measurement from an out-of-range/disconnected model.
-        adc_valid = 0.0 <= fraction <= 1.0
-        adc = round(max(0.0, min(1.0, fraction)) * self.adc_max_count)
+        adc = round(fraction * self.adc_max_count)
+        if p.slip_ring_noise_peak_counts:
+            # A stateless integer hash makes identical sequence/configuration
+            # pairs bitwise reproducible across processes and Python versions.
+            span = 2 * p.slip_ring_noise_peak_counts + 1
+            hashed = (sequence * 1_103_515_245 + 12_345) & 0x7FFFFFFF
+            adc += hashed % span - p.slip_ring_noise_peak_counts
+            adc = max(0, min(self.adc_max_count, adc))
+        if (
+            p.slip_ring_dropout_period_samples
+            and sequence >= p.slip_ring_dropout_start_sample
+        ):
+            offset = (
+                sequence - p.slip_ring_dropout_start_sample
+            ) % p.slip_ring_dropout_period_samples
+            if offset < p.slip_ring_dropout_duration_samples:
+                adc_valid = False
         validity = Validity.ARM_ENCODER | Validity.BATTERY_VOLTAGE
         if adc_valid:
             validity |= Validity.PENDULUM_ADC
@@ -81,12 +127,17 @@ class SensorModel:
 
 
 class QuantizedStateEstimator:
-    """Decode calibration and estimate rates by first differences.
+    """Decode, unwrap valid cyclic angles, and estimate first-difference rates.
 
     The first observation has valid positions but invalid rates because no
     previous sample exists. This intentionally simple estimator exposes encoder
-    and ADC quantization in velocity; filtering belongs in a replaceable later
-    estimator rather than being hidden in the simulated sensors.
+    and ADC quantization in velocity. Across an invalid electrical gap or
+    slip-ring dropout, the last measured rate propagates angle for a configured
+    bounded interval. On recovery the wrapped measurement is reconciled to the
+    nearest predicted revolution and velocity spans the complete measurement
+    interval. Longer outages clear pendulum state validity. This requires
+    prediction error below pi radians per outage; the eventual safety profile
+    must bound that assumption. Filtering belongs in a later estimator.
     """
 
     def __init__(self, parameters=None):
@@ -96,7 +147,10 @@ class QuantizedStateEstimator:
 
     def reset(self):
         """Discard history so the next observation cannot report a stale rate."""
-        self._previous = None
+        self._previous_arm = None
+        self._last_valid_pendulum = None
+        self._last_valid_pendulum_rate = 0.0
+        self._pendulum_elapsed_s = 0.0
 
     def update(self, sample, dt_s):
         """Produce SI state while propagating input faults and validity."""
@@ -111,24 +165,52 @@ class QuantizedStateEstimator:
             / p.encoder_counts_per_revolution
         )
         fraction = sample.pendulum_adc_count / ((1 << p.adc_bits) - 1)
-        pendulum = p.pendulum_sign * (
-            p.pendulum_min_rad + fraction * (p.pendulum_max_rad - p.pendulum_min_rad)
+        measured_branch = p.pendulum_sign * (
+            p.pendulum_track_start_rad + fraction * p.pendulum_electrical_span_rad
         )
         validity = Validity.NONE
         if sample.validity & Validity.ARM_ENCODER:
             validity |= Validity.ARM_POSITION
-        if sample.validity & Validity.PENDULUM_ADC:
-            validity |= Validity.PENDULUM_POSITION
         arm_rate = 0.0
-        pendulum_rate = 0.0
-        if self._previous is not None:
-            arm_rate = (arm - self._previous[0]) / dt_s
-            pendulum_rate = (pendulum - self._previous[1]) / dt_s
+        if self._previous_arm is not None:
+            arm_rate = (arm - self._previous_arm) / dt_s
             if validity & Validity.ARM_POSITION:
                 validity |= Validity.ARM_VELOCITY
-            if validity & Validity.PENDULUM_POSITION:
+        self._previous_arm = arm
+
+        pendulum_rate = 0.0
+        pendulum = (
+            measured_branch
+            if self._last_valid_pendulum is None
+            else self._last_valid_pendulum
+        )
+        if self._last_valid_pendulum is not None:
+            self._pendulum_elapsed_s += dt_s
+        if sample.validity & Validity.PENDULUM_ADC:
+            validity |= Validity.PENDULUM_POSITION
+            if self._last_valid_pendulum is not None:
+                predicted = self._last_valid_pendulum + (
+                    self._last_valid_pendulum_rate * self._pendulum_elapsed_s
+                )
+                turns = round((predicted - measured_branch) / (2.0 * math.pi))
+                pendulum = measured_branch + turns * 2.0 * math.pi
+                pendulum_rate = (
+                    pendulum - self._last_valid_pendulum
+                ) / self._pendulum_elapsed_s
                 validity |= Validity.PENDULUM_VELOCITY
-        self._previous = (arm, pendulum)
+            else:
+                pendulum = measured_branch
+            self._last_valid_pendulum = pendulum
+            self._last_valid_pendulum_rate = pendulum_rate
+            self._pendulum_elapsed_s = 0.0
+        elif (
+            self._last_valid_pendulum is not None
+            and self._pendulum_elapsed_s <= p.pendulum_max_propagation_s
+        ):
+            pendulum = self._last_valid_pendulum + (
+                self._last_valid_pendulum_rate * self._pendulum_elapsed_s
+            )
+            validity |= Validity.PENDULUM_POSITION | Validity.PENDULUM_VELOCITY
         return EstimatedState(
             validity=validity,
             faults=sample.faults,

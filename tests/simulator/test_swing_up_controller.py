@@ -3,13 +3,17 @@
 import math
 
 import pytest
-from pidpendulum.contracts import BridgeMode, EstimatedState
+from pidpendulum.contracts import BridgeMode, EstimatedState, Validity
 from pidpendulum.simulator.controllers import EnergySwingUpController
 
 
 def _state(**changes):
     """Build a valid estimated state with concise per-test field overrides."""
-    return EstimatedState(**changes)
+    fields = {
+        "validity": Validity.ARM_POSITION | Validity.PENDULUM_POSITION,
+        **changes,
+    }
+    return EstimatedState(**fields)
 
 
 def test_swing_up_energy_matches_downward_and_upright_reference_levels():
@@ -56,3 +60,11 @@ def test_swing_up_does_not_abort_or_reject_capture_for_accumulated_arm_angle():
     capture = _state(arm_position_rad=100.0, pendulum_position_rad=math.pi)
     assert controller.step(capture, 0.005).bridge_mode is BridgeMode.STANDBY
     assert controller.capture_ready
+
+
+def test_swing_up_latches_safe_output_after_estimator_position_invalidity():
+    """Prevent continued energy pumping after dead-zone propagation times out."""
+    controller = EnergySwingUpController()
+    invalid = _state(validity=Validity.ARM_POSITION)
+    assert controller.step(invalid, 0.005).bridge_mode is BridgeMode.STANDBY
+    assert controller.aborted

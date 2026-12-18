@@ -19,6 +19,26 @@
     "integration_step_s": {"description": "Fixed nonlinear plant integration interval in seconds.", "type": "number", "exclusiveMinimum": 0},
     "maximum_arm_velocity_rad_s": {"description": "Absolute arm speed that latches a controller abort.", "type": "number", "exclusiveMinimum": 0},
     "capture_angle_rad": {"description": "Maximum shortest pendulum-angle error from upright for capture readiness.", "type": "number", "exclusiveMinimum": 0},
-    "capture_rate_rad_s": {"description": "Maximum absolute pendulum speed for capture readiness.", "type": "number", "exclusiveMinimum": 0}
+    "capture_rate_rad_s": {"description": "Maximum absolute pendulum speed for capture readiness.", "type": "number", "exclusiveMinimum": 0},
+    "sensor_cases": {
+      "description": "Optional provisional cyclic-potentiometer cases compared in the same controller sweep.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["case_id", "dead_zone_center_rad", "dead_zone_width_rad"],
+        "properties": {
+          "case_id": {"description": "Stable sensor sensitivity-case identity.", "type": "string", "minLength": 1},
+          "dead_zone_center_rad": {"description": "Mechanical angle at the center of the invalid electrical sector.", "type": "number"},
+          "dead_zone_width_rad": {"description": "Positive invalid-sector angular width below one revolution.", "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 6.283185307179586},
+          "noise_peak_counts": {"description": "Peak deterministic slip-ring count perturbation.", "type": "integer", "minimum": 0},
+          "dropout_period_samples": {"description": "Periodic dropout interval in sensor samples; zero disables dropout.", "type": "integer", "minimum": 0},
+          "dropout_duration_samples": {"description": "Invalid samples at the start of each dropout period.", "type": "integer", "minimum": 0},
+          "dropout_start_sample": {"description": "One-based first sample eligible for the periodic dropout schedule.", "type": "integer", "minimum": 1},
+          "maximum_propagation_s": {"description": "Maximum estimator dead-reckoning interval through invalid ADC data.", "type": "number", "minimum": 0}
+        }
+      }
+    }
   }
 }

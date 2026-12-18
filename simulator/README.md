@@ -109,18 +109,34 @@ on capture eligibility or arm overspeed. It deliberately has no balance handoff.
 The committed sweep compares 10--35% duty and three arm-centering gains for 20
 virtual seconds from downward rest.
 
-No initial case reached the 15-degree, 3 rad/s capture window. At 25% duty and
-arm gain 0.4, pendulum energy briefly reached 1.02 times the upright target, but
-the closest upright approach was still 1.56 rad. At 35% and arm gain 0.4,
-energy reached 1.49 times target and approached within 1.04 rad. Peak
-quasi-static modeled current in those cases was 0.39 A and 0.57 A respectively.
-The corrected unlimited-rotation sweep completed all 15 cases without an
-absolute-position abort. No case entered capture. At 25% duty the three arm
-gains reached 0.97--1.02 times target energy but remained at least 1.55 rad from
-upright. At 35%, arm gain 0.4 reached 1.49 times target energy and approached
-within 1.04 rad, with 0.57 A peak quasi-static current. Peak arm speed remained
-below the configured 15 rad/s abort threshold in every case. Arm excursion is
-reported for performance analysis but is not treated as a safety boundary.
+The current sensor model maps continuous mechanical rotation through a
+provisional cyclic potentiometer with a 0.1 rad invalid gap centered at
+`-pi/2`. Raw ADC validity clears in the gap; the estimator propagates from its
+last measured rate for at most 50 ms and reconciles revolution count when valid
+data returns. These assumptions are configurable and remain uncharacterized.
+
+With this corrected sensor, no unlimited-rotation case reached the 15-degree,
+3 rad/s capture window or target energy. The best energy case was 20% duty and
+arm gain 0.8 at 0.85 times target, approaching within 1.64 rad of upright with
+0.37 A peak quasi-static current. Increasing duty did not improve the current
+policy: 35% cases reached only 0.25--0.32 times target. No nominal case exceeded
+the 15 rad/s arm-speed abort threshold. Arm excursion remains telemetry, not a
+safety boundary. Earlier results above target energy used the retired
+single-branch sensor model and must not be used for controller conclusions.
+
+Run the focused sensor sensitivity sweep with:
+
+```sh
+pixi run swing-up-evaluation \
+  --config config/swingup/sensor_sensitivity.yaml \
+  --output build/sim-swing-up-sensor-sensitivity
+```
+
+The 0.3 rad side gap caused the 20% case to exceed the 50 ms propagation bound
+and latch safe output. A provisional four-count noise plus 10 ms periodic
+dropout reduced the 25% case from 0.77 to 0.58 times target energy. Moving the
+gap to upright made little difference because this controller never approached
+upright closely enough. These are sensitivity results, not sensor measurements.
 
 The result shows that merely reaching target scalar energy is insufficient:
 the present switching/centering policy does not place angle, angular rate, and
@@ -133,10 +149,10 @@ current best upright approach:
 
 ```sh
 pixi run swing-up-animation \
-  --result build/sim-swing-up-unlimited-rotation/swing_up_evaluation.json \
-  --output build/sim-swing-up-unlimited-rotation/swing_up_35pct_kp_0p4.gif \
-  --duty 0.35 \
-  --arm-position-gain 0.4 \
+  --result build/sim-swing-up-cyclic-sensor/swing_up_evaluation.json \
+  --output build/sim-swing-up-cyclic-sensor/swing_up_20pct_kp_0p8.gif \
+  --duty 0.20 \
+  --arm-position-gain 0.8 \
   --fps 10
 ```
 

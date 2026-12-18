@@ -839,13 +839,15 @@ n_\alpha=\operatorname{clip}\left(
 0,4095\right).
 $$
 
-Calibration maps each valid ADC branch to wrapped angle. A stateful estimator
-then unwraps valid successive angles into a continuous coordinate and may
-propagate briefly through a measured invalid sector using a bounded motion
-model. It must flag that interval invalid, reject impossible modular jumps, and
-reconcile revolution count when trustworthy samples return. The sensor model
-must represent the measured track gap, slip-ring dropouts/noise, and invalid
-region rather than joining electrical endpoints with an artificial valid seam.
+Calibration maps each valid ADC branch to wrapped angle. The implemented
+stateful estimator unwraps valid successive angles into a continuous coordinate
+and propagates the last measured rate through an invalid sector for a bounded
+configured interval. Raw ADC validity remains clear during propagation; the
+estimated position/rate remain valid only until that interval expires. On
+recovery it selects the revolution nearest the predicted angle. The sensor
+model injects configurable deterministic track gaps, count noise, and periodic
+slip-ring dropouts rather than joining electrical endpoints with an artificial
+valid seam. Their defaults are provisional sensitivity values, not measurements.
 
 The proposed BeagleBone connection uses the 1.8 V ADC reference rail for both
 $V_{exc}$ and $V_{ref}$. If that rail can safely source the potentiometer, the
@@ -1380,18 +1382,20 @@ excessive arm rate latches STANDBY until reset. Absolute arm position is not a
 condition because the mechanism permits unlimited rotation. There is no BALANCE
 transition in this slice.
 
-The initial 15-case simulation compared 10%, 15%, 20%, 25%, and 35% duty with
-arm position gains 0.2, 0.4, and 0.8. No case entered the configured 15-degree,
-3 rad/s capture window. With arm gain 0.4, the 25% case reached 1.02 times the
-upright energy target but approached only within 1.56 rad of upright; the 35%
-case reached 1.49 times target and approached within 1.04 rad. Their peak
-quasi-static currents were 0.39 A and 0.57 A. An initial configuration
-incorrectly stopped weak-centering cases at 4 rad arm position. After removing
-that absolute-position condition, all 15 unlimited-rotation cases completed the
-20 s horizon without an overspeed abort, but none reached capture. The best
-approach remained the 35%, arm-gain-0.4 case at 1.04 rad from upright. This
-confirms that eliminating the artificial boundary does not fix the phase and
-trajectory problem. Arm excursion remains telemetry, not a safety limit.
+The current 15-case simulation compares 10%, 15%, 20%, 25%, and 35% duty with
+arm position gains 0.2, 0.4, and 0.8, unlimited rotation, and the provisional
+cyclic sensor. No case entered the configured 15-degree, 3 rad/s capture window
+or reached target energy. The maximum was 0.85 times target at 20% duty and arm
+gain 0.8, with 1.64 rad closest upright error and 0.37 A peak quasi-static
+current. Higher duty performed worse under the current switching policy.
+
+A separate sensitivity sweep moves and widens the gap and adds deterministic
+four-count noise with 10 ms periodic slip-ring dropouts. A 0.3 rad side gap
+caused one 20% case to exceed the 50 ms propagation interval and latch safe
+output. Noise/dropout reduced the 25% case from 0.77 to 0.58 times target. An
+upright-centered gap had little effect because the controller did not approach
+upright closely. Earlier above-target results used the retired non-periodic
+sensor branch and are superseded. Arm excursion remains telemetry, not a limit.
 
 This negative result is retained: scalar energy acquisition alone does not
 ensure capture-compatible angle, rate, and arm state. The next iteration must

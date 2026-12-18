@@ -16,3 +16,5 @@ current analysis for starts and rapid polarity reversals. Its unmeasured motor
 inductance cases are sensitivity assumptions, not characterized parameters.
 `swingup/energy_sweep.yaml` evaluates a simulation-only energy shaper without a
 balance handoff across duty limits and arm-centering gains.
+`swingup/sensor_sensitivity.yaml` repeats selected cases across provisional
+potentiometer-gap and slip-ring assumptions pending physical characterization.
