@@ -48,6 +48,7 @@ def render_balance_animation(
     output_path,
     frames_per_second=15.0,
     observer_config_path=None,
+    controller_implementation="python",
 ):
     """Simulate one configured case and write GIF or interactive HTML output.
 
@@ -76,6 +77,7 @@ def render_balance_animation(
         case,
         use_observer=observer is not None,
         observer_config=observer,
+        controller_implementation=controller_implementation,
     )
     records = result.records
     times = np.array([record.release_time_ns * 1e-9 for record in records])
@@ -185,7 +187,9 @@ def render_balance_animation(
         bbox={"boxstyle": "round,pad=0.2", "facecolor": "white", "alpha": 0.8},
     )
     architecture = (
-        "position observer" if observer is not None else "filtered derivative"
+        f"{controller_implementation} position observer"
+        if observer is not None
+        else "python filtered derivative"
     )
     figure.suptitle(
         f"Balance robustness ({architecture}): {case_id}, {offset_deg:+g} deg; "
@@ -281,6 +285,12 @@ def main(argv=None):
         type=pathlib.Path,
         help="select the position observer using this versioned tuning",
     )
+    parser.add_argument(
+        "--controller",
+        choices=("python", "native"),
+        default="python",
+        help="select reference Python or deployable native C++ feedback",
+    )
     arguments = parser.parse_args(argv)
     summary = render_balance_animation(
         arguments.nominal_config,
@@ -290,6 +300,7 @@ def main(argv=None):
         arguments.output,
         arguments.fps,
         arguments.observer_config,
+        arguments.controller,
     )
     print(
         f"OK animation={arguments.output} settled={summary.settled} "

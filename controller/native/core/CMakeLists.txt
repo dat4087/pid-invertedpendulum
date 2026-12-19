@@ -46,4 +46,8 @@ if(BUILD_TESTING)
   add_executable(controller_supervision_test tests/supervision_test.cpp)
   target_link_libraries(controller_supervision_test PRIVATE pidpendulum_controller_core)
   add_test(NAME controller_supervision_test COMMAND controller_supervision_test)
+
+  add_executable(controller_balance_test tests/balance_controller_test.cpp)
+  target_link_libraries(controller_balance_test PRIVATE pidpendulum_controller_core)
+  add_test(NAME controller_balance_test COMMAND controller_balance_test)
 endif()

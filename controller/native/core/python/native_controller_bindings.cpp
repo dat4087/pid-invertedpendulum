@@ -1,4 +1,4 @@
-#include <pidpendulum/runtime.hpp>
+#include <pidpendulum/balance_controller.hpp>
 
 // Host-only pybind11 boundary for calling deployable native controllers from
 // deterministic Python simulation. Python objects and allocation remain on
@@ -8,6 +8,8 @@
 #include <pybind11/pybind11.h>
 
 #include <cstdint>
+#include <stdexcept>
+#include <string>
 
 namespace py = pybind11;
 
@@ -45,6 +47,63 @@ py::tuple action_tuple(const Action& action)
     return py::make_tuple(action.schema_version,
                           static_cast<std::uint8_t>(action.bridge_mode),
                           action.duty, action.diagnostic_led_on);
+}
+
+/// Copy one Python numeric sequence into fixed native storage at construction.
+template <std::size_t Size>
+std::array<double, Size> fixed_array(const py::sequence& values,
+                                     const char* name)
+{
+    if (values.size() != static_cast<py::ssize_t>(Size)) {
+        throw std::invalid_argument(std::string(name) +
+                                    " has incorrect element count");
+    }
+    std::array<double, Size> result {};
+    for (std::size_t index = 0; index < Size; ++index) {
+        result[index] = values[static_cast<py::ssize_t>(index)].cast<double>();
+    }
+    return result;
+}
+
+/// Construct fixed native configuration from host-owned Python sequences.
+ObserverLqrBalanceController make_observer_lqr(
+    const py::sequence& discrete_a,
+    const py::sequence& discrete_b_voltage,
+    const py::sequence& correction_gain,
+    const py::sequence& gain_voltage,
+    const double sample_period_s,
+    const double bus_voltage_v,
+    const double maximum_duty,
+    const double maximum_duty_rate_per_s,
+    const double exit_upright_error_rad,
+    const double maximum_arm_velocity_rad_s,
+    const double maximum_pendulum_velocity_rad_s)
+{
+    ObserverLqrBalanceConfig config {};
+    config.discrete_a = fixed_array<16>(discrete_a, "discrete_a");
+    config.discrete_b_voltage =
+        fixed_array<4>(discrete_b_voltage, "discrete_b_voltage");
+    config.correction_gain = fixed_array<8>(correction_gain, "correction_gain");
+    config.gain_voltage = fixed_array<4>(gain_voltage, "gain_voltage");
+    config.sample_period_s = sample_period_s;
+    config.bus_voltage_v = bus_voltage_v;
+    config.maximum_duty = maximum_duty;
+    config.maximum_duty_rate_per_s = maximum_duty_rate_per_s;
+    config.exit_upright_error_rad = exit_upright_error_rad;
+    config.maximum_arm_velocity_rad_s = maximum_arm_velocity_rad_s;
+    config.maximum_pendulum_velocity_rad_s =
+        maximum_pendulum_velocity_rad_s;
+    return ObserverLqrBalanceController(config);
+}
+
+/// Convert the fixed diagnostic state without exposing native object memory.
+py::object observer_estimate(const ObserverLqrBalanceController& controller)
+{
+    if (!controller.estimate_initialized()) {
+        return py::none();
+    }
+    const auto& state = controller.estimated_state();
+    return py::make_tuple(state[0], state[1], state[2], state[3]);
 }
 
 /// Bind the common state arguments used by every native controller step.
@@ -93,4 +152,26 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
              "Store unclamped manual duty intent for the next release.")
         .def("step", &step_controller<ManualController>,
              "Evaluate one native controller release from an SI state.");
+
+    py::class_<ObserverLqrBalanceController>(module,
+                                             "ObserverLqrBalanceController")
+        .def(py::init(&make_observer_lqr),
+             py::arg("discrete_a"), py::arg("discrete_b_voltage"),
+             py::arg("correction_gain"), py::arg("gain_voltage"),
+             py::arg("sample_period_s") = 0.005,
+             py::arg("bus_voltage_v") = 7.4,
+             py::arg("maximum_duty") = 0.4,
+             py::arg("maximum_duty_rate_per_s") = 20.0,
+             py::arg("exit_upright_error_rad") = 0.4363323129985824,
+             py::arg("maximum_arm_velocity_rad_s") = 15.0,
+             py::arg("maximum_pendulum_velocity_rad_s") = 15.0)
+        .def("reset", &ObserverLqrBalanceController::reset,
+             "Clear native observer, reference, output, and abort state.")
+        .def("step", &step_controller<ObserverLqrBalanceController>,
+             "Evaluate one native observer/LQR release from measured positions.")
+        .def_property_readonly("aborted",
+                               &ObserverLqrBalanceController::aborted)
+        .def_property_readonly("requested_voltage_v",
+                               &ObserverLqrBalanceController::requested_voltage_v)
+        .def_property_readonly("estimated_state", &observer_estimate);
 }

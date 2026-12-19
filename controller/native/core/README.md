@@ -39,6 +39,21 @@ The Phase 3 foundation is in `include/pidpendulum/runtime.hpp`:
 - `SupervisorTelemetryExchange` uses three fixed records so the control writer
   always has a slot that is neither published nor held by the IPC reader.
 
+The Phase 7 upright controller is in
+`include/pidpendulum/balance_controller.hpp`. It copies reviewed `A`, `B`, `L`,
+and `K` matrices into fixed-size storage before a run, then performs the
+position-only observer update, LQR feedback, local-region checks, duty clamp,
+and slew limit without allocation. Host parity tests replay 500 identical
+samples through the Python reference and this deployable C++ class, comparing
+every observer state, requested voltage, action mode, duty, and abort state.
+The native class is not yet selected by the Blue daemon and grants no hardware
+authority by its presence in the build.
+
+After `pixi run build-host`, host simulation and visualization select the C++
+implementation with `controller_implementation="native"` or the animation
+option `--controller native`. Python continues to own the nonlinear plant,
+sensors, metrics, and rendering; only observer/LQR feedback crosses into C++.
+
 The required native pipeline order is:
 
 ```text

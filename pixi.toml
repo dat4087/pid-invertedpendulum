@@ -97,7 +97,7 @@ description = "Render a selected completed swing-up evaluation case as a GIF"
 
 [tasks.balance-animation]
 cmd = "python -m pidpendulum.simulator.balance_animation"
-env = { PYTHONPATH = "python" }
+env = { PYTHONPATH = "python:build/host/python" }
 description = "Render one balance robustness case as a GIF or interactive HTML"
 
 # Remote tasks require a PII-free SSH alias named `beaglebone-blue`. Configure

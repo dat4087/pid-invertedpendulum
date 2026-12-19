@@ -290,8 +290,8 @@ This phase begins only after the powered-test gates in the
 
 Status: the first simulation slice now includes upright linearization, exact-ZOH
 discrete LQR design, an 8 Hz timestamp-aware filtered finite-difference
-estimator, and nominal nonlinear capture evaluation from 1--15 degrees. Native
-parity remains incomplete. The first signed uncertainty/delay/fault sweep shows
+estimator, and nominal nonlinear capture evaluation from 1--15 degrees. The
+first signed uncertainty/delay/fault sweep shows
 failures under pendulum-inertia error, sensor noise, observation delay, weak
 drive at large offsets, and combined adverse assumptions. The nominal result is
 therefore not a robust capture-region claim. A subsequent position-only
@@ -299,8 +299,10 @@ steady-state observer passes every current ±5 degree robustness case while
 ±15 degree adverse cases still fail. Final-window RMS current, RMS duty change,
 reversal rate, and saturation gates now prevent settling alone from concealing
 actuator chatter. Observer covariance, activity thresholds, and uncertainty
-bounds remain provisional, native parity remains absent, and no hardware
-balance operation is authorized.
+bounds remain provisional. The observer and LQR now have an allocation-free
+native C++ implementation with sample-by-sample Python parity; Blue daemon
+selection and hardware adapters remain absent, and no hardware balance
+operation is authorized.
 
 ### Deliverables
 

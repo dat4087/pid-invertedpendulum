@@ -6,7 +6,11 @@ Python contracts at the host-only pybind11 boundary and returns the same
 controllers directly and never embeds Python in its real-time process.
 """
 
+import math
+
 from pidpendulum.contracts import Action, BridgeMode
+
+_DEFAULT_EXIT_UPRIGHT_ERROR_RAD = math.radians(25.0)
 
 try:
     import _pidpendulum_native_controller as _native
@@ -31,6 +35,11 @@ def _step_native(controller, state, dt_s):
         dt_s,
     )
     return Action(values[0], BridgeMode(values[1]), values[2], values[3])
+
+
+def _flatten_matrix(matrix):
+    """Flatten one reviewed nested matrix without importing numeric libraries."""
+    return tuple(value for row in matrix for value in row)
 
 
 class NativeDisabledController:
@@ -77,4 +86,73 @@ class NativeManualController:
 
     def step(self, state, dt_s):
         """Evaluate one native manual-controller release in the simulator."""
+        return _step_native(self._controller, state, dt_s)
+
+
+class NativeObserverLqrBalanceController:
+    """Simulator adapter for the deployable native upright observer and LQR.
+
+    Matrices are flattened only at construction on the host binding boundary.
+    The native controller then owns fixed-size copies and performs no Python
+    calls or allocation in its step path. Public diagnostics support parity
+    tests and telemetry; callers must not use them as a second control path.
+    """
+
+    controller_id = "native-observer-lqr-balance-v1"
+
+    def __init__(
+        self,
+        gain_voltage,
+        discrete_a,
+        discrete_b_voltage,
+        correction_gain,
+        sample_period_s=0.005,
+        bus_voltage_v=7.4,
+        maximum_duty=0.4,
+        maximum_duty_rate_per_s=20.0,
+        exit_upright_error_rad=_DEFAULT_EXIT_UPRIGHT_ERROR_RAD,
+        maximum_arm_velocity_rad_s=15.0,
+        maximum_pendulum_velocity_rad_s=15.0,
+    ):
+        """Copy one complete versioned SI design into fixed native storage.
+
+        Matrices use the canonical arm error, upright error, arm rate, and
+        pendulum rate ordering. Voltage and duty limits have the same units and
+        reset/failure semantics as the Python reference controller.
+        """
+        self._controller = _native.ObserverLqrBalanceController(
+            _flatten_matrix(discrete_a),
+            _flatten_matrix(discrete_b_voltage),
+            _flatten_matrix(correction_gain),
+            tuple(gain_voltage),
+            sample_period_s,
+            bus_voltage_v,
+            maximum_duty,
+            maximum_duty_rate_per_s,
+            exit_upright_error_rad,
+            maximum_arm_velocity_rad_s,
+            maximum_pendulum_velocity_rad_s,
+        )
+
+    @property
+    def aborted(self):
+        """Return the native controller's latched local-balance abort state."""
+        return self._controller.aborted
+
+    @property
+    def requested_voltage_v(self):
+        """Return the latest unconstrained native LQR voltage request."""
+        return self._controller.requested_voltage_v
+
+    @property
+    def estimated_state_vector(self):
+        """Return the native observer state or None before initialization."""
+        return self._controller.estimated_state
+
+    def reset(self):
+        """Clear capture reference, observer, prior command, and abort latch."""
+        self._controller.reset()
+
+    def step(self, state, dt_s):
+        """Evaluate one allocation-free native observer/LQR release."""
         return _step_native(self._controller, state, dt_s)

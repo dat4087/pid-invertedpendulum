@@ -335,7 +335,12 @@ def meets_balance_acceptance(summary, config):
 
 
 def simulate_balance_case(
-    selected, offset_deg, case, use_observer=False, observer_config=None
+    selected,
+    offset_deg,
+    case,
+    use_observer=False,
+    observer_config=None,
+    controller_implementation="python",
 ):
     """Return summary and full records for one signed robustness case.
 
@@ -345,6 +350,10 @@ def simulate_balance_case(
     """
     selected.validate()
     case.validate()
+    if controller_implementation not in ("python", "native"):
+        raise ValueError("controller implementation must be 'python' or 'native'")
+    if controller_implementation == "native" and not use_observer:
+        raise ValueError("native balance currently requires the position observer")
     nominal_plant = ReducedFurutaPlant().parameters
     plant_parameters = dataclasses.replace(
         nominal_plant,
@@ -403,13 +412,23 @@ def simulate_balance_case(
                 observer_config.process_covariance_diagonal,
                 observer_config.measurement_covariance_diagonal,
             )
-        base_controller = ObserverLqrBalanceController(
-            discrete_a=design.discrete_a,
-            discrete_b_voltage=design.discrete_b_voltage,
-            correction_gain=observer.correction_gain,
-            sample_period_s=selected.control_period_s,
+        observer_settings = {
+            "discrete_a": design.discrete_a,
+            "discrete_b_voltage": design.discrete_b_voltage,
+            "correction_gain": observer.correction_gain,
+            "sample_period_s": selected.control_period_s,
             **controller_settings,
-        )
+        }
+        if controller_implementation == "native":
+            # Import only when selected so pure-Python simulation does not
+            # require a configured host build or pybind11 extension.
+            from pidpendulum.native_controller import (
+                NativeObserverLqrBalanceController,
+            )
+
+            base_controller = NativeObserverLqrBalanceController(**observer_settings)
+        else:
+            base_controller = ObserverLqrBalanceController(**observer_settings)
     else:
         base_controller = LqrBalanceController(**controller_settings)
     controller = _DelayedStateController(base_controller, case.observation_delay_ticks)
@@ -477,6 +496,7 @@ def run_balance_robustness_evaluation(
     signed_offsets_deg,
     use_observer=False,
     observer_config=None,
+    controller_implementation="python",
 ):
     """Run a fixed nominal LQR architecture across cases and signed offsets."""
     config.validate()
@@ -499,6 +519,7 @@ def run_balance_robustness_evaluation(
                 case,
                 use_observer=use_observer,
                 observer_config=observer_config,
+                controller_implementation=controller_implementation,
             )[0],
         )
         for case in cases

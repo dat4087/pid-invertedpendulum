@@ -2247,6 +2247,23 @@ covariance, activity limits, and parameter bounds remain provisional,
 continuous timing jitter is absent, and ±15 degree robustness still fails under
 weak drive, some 10 ms delay/capture-rate cases, and the combined case.
 
+The deployable implementation is
+`controller/native/core/include/pidpendulum/balance_controller.hpp`. It uses
+fixed-size C++ arrays and performs no allocation, hardware access, clock reads,
+logging, or exceptions in the control step. The host-only binding constructs it
+from the same designed matrices used by Python. A 500-sample replay compares
+the complete observer state, requested voltage, limited duty, bridge mode, and
+abort latch after every release with absolute tolerances at floating-point
+roundoff scale. Native lifecycle/reset and invalid-position behavior also have
+direct C++ tests. The balance evaluation and animation paths accept
+`controller_implementation="native"` or `--controller native`, respectively,
+so the same nonlinear scenarios and visualizations can exercise compiled C++.
+Long closed-loop trajectories are compared by the same acceptance metrics
+because roundoff may cross a quantization threshold; fixed-input replay remains
+the sample-exact parity authority. This establishes control-law parity, not
+hardware readiness: the Blue daemon does not yet select this controller or
+connect it to motor I/O.
+
 Any versioned robustness case can be rendered with `pixi run
 balance-animation`. A `.gif` output provides fixed playback; `.html` produces a
 self-contained interactive player with play/pause, forward/reverse stepping, a
@@ -2262,9 +2279,12 @@ pixi run balance-animation \
   --nominal-config config/balance/upright_lqr_nominal.yaml \
   --robustness-config config/balance/upright_lqr_robustness.yaml \
   --observer-config config/balance/upright_observer.yaml \
+  --controller native \
   --case nominal --offset-deg 15 \
   --output build/balance-animations/nominal-plus15.html
 ```
+
+Native rendering requires the host extension built by `pixi run build-host`.
 
 Omit `--observer-config` to render the filtered-derivative baseline. Telemetry
 cursor annotations display exact upright error, duty, current, and shared time.
