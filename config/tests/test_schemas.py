@@ -13,6 +13,7 @@ CONFIG_KINDS = (
     "analysis",
     "reversal",
     "swingup",
+    "hybrid",
     "plant",
     "calibration",
     "controller",

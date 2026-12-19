@@ -14,6 +14,8 @@ import pathlib
 
 import numpy as np
 
+from .mechanism_visualization import create_mechanism_view
+
 
 def select_case(payload, duty_limit, arm_position_gain):
     """Return the unique result case matching both requested sweep coordinates."""
@@ -79,10 +81,7 @@ def render_swing_up_animation(
 
     plant = payload["plant_profile"]["parameters"]
     arm_radius_m = float(plant["arm_radius_m"])
-    # Twice the measured COM is the uniform-plate length estimate already used
-    # by the reduced model. Animation geometry is explanatory, not metrology.
-    pendulum_length_m = 2.0 * float(plant["pendulum_com_m"])
-    extent = 1.15 * (arm_radius_m + pendulum_length_m)
+    pendulum_length_m = float(plant["pendulum_length_m"])
 
     figure = plt.figure(figsize=(11, 6.5))
     mechanism_axis = figure.add_subplot(1, 2, 1, projection="3d")
@@ -90,35 +89,7 @@ def render_swing_up_animation(
     energy_axis = figure.add_subplot(telemetry_grid[0, 0])
     duty_axis = figure.add_subplot(telemetry_grid[1, 0], sharex=energy_axis)
 
-    mechanism_axis.set_xlim(-extent, extent)
-    mechanism_axis.set_ylim(-extent, extent)
-    mechanism_axis.set_zlim(-pendulum_length_m * 1.15, pendulum_length_m * 1.15)
-    mechanism_axis.set_box_aspect((2, 2, 1.4))
-    mechanism_axis.set_xlabel("x (m)")
-    mechanism_axis.set_ylabel("y (m)")
-    mechanism_axis.set_zlabel("z (m)")
-    mechanism_axis.set_title("Furuta mechanism")
-    mechanism_axis.view_init(elev=24, azim=-55)
-    mechanism_axis.plot([0.0], [0.0], [0.0], marker="o", color="black")
-    mechanism_axis.plot(
-        [-extent, extent],
-        [0.0, 0.0],
-        [0.0, 0.0],
-        color="lightgray",
-        linewidth=0.6,
-    )
-    mechanism_axis.plot(
-        [0.0, 0.0],
-        [-extent, extent],
-        [0.0, 0.0],
-        color="lightgray",
-        linewidth=0.6,
-    )
-    (arm_line,) = mechanism_axis.plot([], [], [], linewidth=5, color="tab:blue")
-    (pendulum_line,) = mechanism_axis.plot([], [], [], linewidth=4, color="tab:orange")
-    (pendulum_tip,) = mechanism_axis.plot(
-        [], [], [], marker="o", markersize=7, color="tab:red"
-    )
+    mechanism = create_mechanism_view(mechanism_axis, arm_radius_m, pendulum_length_m)
     time_label = mechanism_axis.text2D(
         0.03, 0.95, "", transform=mechanism_axis.transAxes
     )
@@ -153,27 +124,14 @@ def render_swing_up_animation(
         """Update mechanism geometry and telemetry cursors for one source sample."""
         theta = arm_angles[source_index]
         alpha = pendulum_angles[source_index]
-        pivot = np.array(
-            [arm_radius_m * math.cos(theta), arm_radius_m * math.sin(theta), 0.0]
-        )
-        tangent = np.array([-math.sin(theta), math.cos(theta), 0.0])
-        tip = pivot + pendulum_length_m * math.sin(alpha) * tangent
-        tip[2] = -pendulum_length_m * math.cos(alpha)
-        arm_line.set_data_3d([0.0, pivot[0]], [0.0, pivot[1]], [0.0, 0.0])
-        pendulum_line.set_data_3d(
-            [pivot[0], tip[0]], [pivot[1], tip[1]], [pivot[2], tip[2]]
-        )
-        pendulum_tip.set_data_3d([tip[0]], [tip[1]], [tip[2]])
+        mechanism_artists = mechanism.update(theta, alpha)
         time_s = times[source_index]
         time_label.set_text(
             f"t={time_s:5.2f} s\narm={theta:6.2f} rad\npendulum={alpha:6.2f} rad"
         )
         energy_cursor.set_xdata([time_s, time_s])
         duty_cursor.set_xdata([time_s, time_s])
-        return (
-            arm_line,
-            pendulum_line,
-            pendulum_tip,
+        return mechanism_artists + (
             time_label,
             energy_cursor,
             duty_cursor,

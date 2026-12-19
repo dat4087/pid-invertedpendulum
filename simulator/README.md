@@ -77,11 +77,11 @@ current envelope:
 
 | Duty | Start peak | Reversal peak | Whole-case RMS |
 | ---: | ---: | ---: | ---: |
-| 10% | 0.18 A | 0.32 A | 0.15 A |
-| 25% | 0.45 A | 0.77 A | 0.37 A |
-| 50% | 0.91 A | 1.55 A | 0.74 A |
-| 75% | 1.36 A | 2.28 A | 1.11 A |
-| 100% | 1.81 A | 2.92 A | 1.48 A |
+| 10% | 0.18 A | 0.30 A | 0.16 A |
+| 25% | 0.45 A | 0.74 A | 0.40 A |
+| 50% | 0.91 A | 1.46 A | 0.79 A |
+| 75% | 1.36 A | 2.18 A | 1.18 A |
+| 100% | 1.82 A | 2.85 A | 1.57 A |
 
 The 50% and larger reversals exceed the Blue driver's approximately 1.2 A
 average rating and the motor connector's approximate 1 A constraint, although
@@ -116,10 +116,10 @@ last measured rate for at most 50 ms and reconciles revolution count when valid
 data returns. These assumptions are configurable and remain uncharacterized.
 
 With this corrected sensor, no unlimited-rotation case reached the 15-degree,
-3 rad/s capture window or target energy. The best energy case was 20% duty and
-arm gain 0.8 at 0.85 times target, approaching within 1.64 rad of upright with
-0.37 A peak quasi-static current. Increasing duty did not improve the current
-policy: 35% cases reached only 0.25--0.32 times target. No nominal case exceeded
+3 rad/s capture window or target energy. With the corrected geometry, the best
+energy case was 20% duty and arm gain 0.8 at 0.788 times target, approaching
+within 1.66 rad of upright with 0.39 A peak quasi-static current. Increasing
+duty did not improve the current policy. No nominal case exceeded
 the 15 rad/s arm-speed abort threshold. Arm excursion remains telemetry, not a
 safety boundary. Earlier results above target energy used the retired
 single-branch sensor model and must not be used for controller conclusions.
@@ -133,10 +133,12 @@ pixi run swing-up-evaluation \
 ```
 
 The 0.3 rad side gap caused the 20% case to exceed the 50 ms propagation bound
-and latch safe output. A provisional four-count noise plus 10 ms periodic
-dropout reduced the 25% case from 0.77 to 0.58 times target energy. Moving the
-gap to upright made little difference because this controller never approached
-upright closely enough. These are sensitivity results, not sensor measurements.
+and latch safe output. With corrected geometry, provisional four-count noise
+plus 10 ms periodic dropout changes the 25% case from 0.285 to 0.302 times target
+energy; that small increase is trajectory sensitivity, not evidence that noise
+helps. Moving the gap to upright made little difference because this controller
+never approached upright closely enough. These are sensitivity results, not
+sensor measurements.
 
 The result shows that merely reaching target scalar energy is insufficient:
 the present switching/centering policy does not place angle, angular rate, and
@@ -156,6 +158,6 @@ pixi run swing-up-animation \
   --fps 10
 ```
 
-The geometry uses the reduced model's arm radius and twice the measured
-pendulum COM as its explanatory plate-length estimate. It is synchronized to
-truth telemetry but is not a dimensionally complete CAD representation.
+The geometry uses the reduced model's 156 mm arm radius and the separately
+recorded 135 mm pivot-to-end pendulum length. It is synchronized to truth
+telemetry but is not a dimensionally complete CAD representation.

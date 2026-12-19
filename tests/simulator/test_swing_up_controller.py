@@ -4,7 +4,10 @@ import math
 
 import pytest
 from pidpendulum.contracts import BridgeMode, EstimatedState, Validity
-from pidpendulum.simulator.controllers import EnergySwingUpController
+from pidpendulum.simulator.controllers import (
+    CaptureAwareSwingUpController,
+    EnergySwingUpController,
+)
 
 
 def _state(**changes):
@@ -68,3 +71,15 @@ def test_swing_up_latches_safe_output_after_estimator_position_invalidity():
     invalid = _state(validity=Validity.ARM_POSITION)
     assert controller.step(invalid, 0.005).bridge_mode is BridgeMode.STANDBY
     assert controller.aborted
+
+
+def test_capture_aware_swing_up_leaves_capture_decision_to_mode_manager():
+    """Keep energy shaping active at upright until the hybrid manager takes over."""
+    controller = CaptureAwareSwingUpController(
+        maximum_duty=0.4,
+        startup_duty=0.08,
+    )
+    action = controller.step(_state(pendulum_position_rad=math.pi), 0.005)
+    assert action.bridge_mode is BridgeMode.DRIVE
+    assert action.duty > 0.0
+    assert not controller.capture_ready

@@ -88,7 +88,10 @@ def test_experiment_cli_writes_versioned_bundle(tmp_path):
     # This proves the CLI resolves the committed measured/estimated plant
     # profile instead of silently falling back to dataclass defaults.
     assert mechanics["pendulum_mass_kg"] == 0.154
-    assert mechanics["arm_radius_m"] == 0.135
+    assert mechanics["arm_radius_m"] == 0.156
+    # Geometry/clearance length remains distinct from the COM radius consumed
+    # by the reduced equations and from the independently fitted pivot inertia.
+    assert mechanics["pendulum_length_m"] == 0.135
     assert mechanics["pendulum_com_m"] == 0.065
     assert mechanics["pendulum_pivot_inertia_kg_m2"] == 0.00106
 

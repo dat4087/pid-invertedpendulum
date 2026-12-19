@@ -77,15 +77,17 @@ limit.
 
 | ID | Quantity | Current value | Status and origin | Next action |
 | --- | --- | ---: | --- | --- |
-| MEC-001 | Arm pivot-to-pendulum pivot | 0.135 m | measured/drawing-supported | Verify directly with uncertainty recorded |
+| MEC-001 | Arm pivot-to-pendulum plane | 0.156 m drawing; approximately 0.155 m direct check | drawing-supported and directly confirmed | Repeat with endpoints and uncertainty recorded |
 | MEC-002 | Arm and pendulum plate width | 0.036 m | directly measured | Preserve measurement method and uncertainty |
 | MEC-003 | Plate thickness | 0.003 m | directly measured | Preserve measurement method and uncertainty |
 | MEC-004 | Pendulum assembly mass | 0.154 kg | directly weighed | Record scale resolution and repeat measurements |
 | MEC-005 | Pendulum COM from pivot | 0.065 m +/- 0.0005 m | directly balanced | Repeat with documented support geometry |
 | MEC-006 | Pendulum pivot inertia | 0.00106 kg m² | derived from mass, COM, and approximately 0.652 s video period | Repeat with base rigidly fixed and validate on withheld decay |
 | MEC-007 | Pendulum viscous damping | 0.00017 N m s/rad | preliminary video-envelope fit | Repeat with rigid base; test Coulomb/friction residuals |
-| MEC-008 | Effective driven-arm inertia | 0.00071 kg m² | lower-bound steel-plate calculation | Identify complete arm, hub, sensor, gearbox, and reflected motor inertia |
+| MEC-008 | Effective driven-arm inertia | 0.001073 kg m² | lower-bound 156 x 36 x 3 mm steel-plate calculation | Identify complete arm, hub, sensor, gearbox, and reflected motor inertia |
 | MEC-009 | Arm friction | 0.002 N m s/rad | engineering placeholder | Identify bidirectionally from coast/drive trajectories |
+| MEC-010 | Base plate to arm-axis vertical support | 0.170 m | directly measured | Repeat with endpoints and uncertainty recorded |
+| MEC-011 | Pendulum pivot-to-end radius | 0.135 m | drawing-supported and directly measured | Repeat with endpoints and uncertainty recorded |
 
 The separate assembly mass measurement that includes base, motor, hardware,
 arm, and angle-sensor hardware is 0.576 kg. It is contextual and must not be

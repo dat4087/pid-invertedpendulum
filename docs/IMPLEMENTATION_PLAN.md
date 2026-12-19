@@ -327,11 +327,19 @@ operation is authorized.
 
 ## 10. Phase 8: swing-up and capture
 
-Status: a simulation-only no-balance energy-shaping slice and parameter sweep
-exist. The corrected unlimited-rotation sweep completed without absolute-angle
-aborts. A cyclic potentiometer/dead-zone estimator and sensitivity sweep now
-show that no case reaches target energy or capture. Capture/balance transitions
-and all hardware authority remain unimplemented.
+Status: the original simulation-only, no-balance energy-shaping sweep remains
+as a reproducible baseline and does not reach capture. A separate provisional
+hybrid controller now completes nominal downward-rest swing-up, a hysteretic
+three-release CAPTURE dwell, and handoff to either the Python or native C++
+observer/LQR. Its far-field energy target is an empirically tuned 1.5 times the
+pendulum upright energy, returning to the physical target inside 30 degrees;
+signed energy error removes excess energy near capture. The nominal native
+balance run first enters capture near 2.085 s, reaches BALANCE near 2.095 s,
+finishes below 1 degree error, and stays below the configured 1 A modeled-current
+gate. Peak simulated arm speed is about 7.86 rad/s. This is one nominal modeled
+trajectory, not a robustness result or hardware authorization. The swing-up
+law, hybrid supervisor, and capture policy are still Python-only; only the
+balance child has a deployable C++ implementation.
 
 ### Deliverables
 

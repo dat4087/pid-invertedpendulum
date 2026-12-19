@@ -8,15 +8,17 @@ provenance: >-
   from a 41.002 s, 30 fps free-decay video. Arm inertia assumes a uniform steel
   plate and is only a lower bound. See architecture section 2.3.
 parameters:
-  # Uniform 135 x 36 x 3 mm steel plate about one end. This deliberately omits
+  # Uniform 156 x 36 x 3 mm steel plate about one end. This deliberately omits
   # rotating hub, angle-sensor body, motor/gear inertia, and mounting hardware.
-  arm_inertia_kg_m2: 0.00071
+  arm_inertia_kg_m2: 0.001072867
   # Complete removable pendulum assembly, measured on a scale.
   pendulum_mass_kg: 0.154
   # Rotation-axis to pendulum-pivot spacing from the dimensioned manual.
-  arm_radius_m: 0.135
+  arm_radius_m: 0.156
   # Direct balance-point measurement; estimated uncertainty is +/-0.0005 m.
   pendulum_com_m: 0.065
+  # Pivot-to-end geometry; not a substitute for COM distance or pivot inertia.
+  pendulum_length_m: 0.135
   # m*g*l/omega_n^2 using the video-tracked 0.652 s small-angle period.
   pendulum_pivot_inertia_kg_m2: 0.00106
   # Retained engineering placeholder pending a dedicated arm experiment.

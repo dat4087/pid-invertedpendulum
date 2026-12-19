@@ -53,6 +53,9 @@ After `pixi run build-host`, host simulation and visualization select the C++
 implementation with `controller_implementation="native"` or the animation
 option `--controller native`. Python continues to own the nonlinear plant,
 sensors, metrics, and rendering; only observer/LQR feedback crosses into C++.
+The nominal hybrid swing-up evaluation can also select this native balance
+child, but its energy-shaping law and SWING_UP/CAPTURE/BALANCE supervisor remain
+Python-only simulation code. They are not yet deployable by the Blue daemon.
 
 The required native pipeline order is:
 

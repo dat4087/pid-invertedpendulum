@@ -100,6 +100,11 @@ cmd = "python -m pidpendulum.simulator.balance_animation"
 env = { PYTHONPATH = "python:build/host/python" }
 description = "Render one balance robustness case as a GIF or interactive HTML"
 
+[tasks.hybrid-animation]
+cmd = "python -m pidpendulum.simulator.hybrid_animation"
+env = { PYTHONPATH = "python:build/host/python" }
+description = "Render simulation-only swing-up through balance handoff"
+
 # Remote tasks require a PII-free SSH alias named `beaglebone-blue`. Configure
 # that alias in ~/.ssh/config with the board hostname, account, and key.
 [tasks.remote-update]

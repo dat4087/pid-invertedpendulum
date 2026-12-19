@@ -10,7 +10,7 @@ import math
 
 import numpy as np
 
-from pidpendulum.contracts import Action, BridgeMode, Validity
+from pidpendulum.contracts import Action, BridgeMode, ControllerMode, Validity
 
 
 class DisabledController:
@@ -192,6 +192,93 @@ class EnergySwingUpController:
             # alpha_dot*cos(alpha) increases pendulum energy on average.
             pump_duty = -math.copysign(
                 self.energy_gain * energy_error_fraction, phase_rate
+            )
+        requested = (
+            pump_duty
+            - self.arm_position_gain * state.arm_position_rad
+            - self.arm_velocity_gain * state.arm_velocity_rad_s
+        )
+        requested = max(-self.maximum_duty, min(self.maximum_duty, requested))
+        maximum_change = self.maximum_duty_rate_per_s * dt_s
+        duty = max(
+            self._previous_duty - maximum_change,
+            min(self._previous_duty + maximum_change, requested),
+        )
+        self._previous_duty = duty
+        return Action(bridge_mode=BridgeMode.DRIVE, duty=duty)
+
+
+@dataclasses.dataclass
+class CaptureAwareSwingUpController(EnergySwingUpController):
+    """Signed-energy swing-up with a lower target near upright capture.
+
+    The reduced Furuta model needs more than the pendulum-only potential target
+    while far from upright because appreciable energy remains in coupled arm
+    motion. ``far_target_energy_scale`` supplies that margin. Inside
+    ``energy_transition_angle_rad`` the target returns to the physical upright
+    pendulum energy, so signed energy feedback actively removes overshoot rather
+    than merely stopping its pump. Capture decisions remain the hybrid mode
+    manager's responsibility; this class never latches ``capture_ready``.
+    """
+
+    far_target_energy_scale: float = 1.5
+    near_target_energy_scale: float = 1.0
+    energy_transition_angle_rad: float = math.radians(30.0)
+    controller_id: str = "capture-aware-swing-up-sim-v1"
+
+    def __post_init__(self):
+        """Validate inherited limits plus positive target-shaping parameters."""
+        super().__post_init__()
+        values = (
+            self.far_target_energy_scale,
+            self.near_target_energy_scale,
+            self.energy_transition_angle_rad,
+        )
+        if any(not math.isfinite(value) or value <= 0.0 for value in values):
+            raise ValueError("capture-aware energy shaping values must be positive")
+        if self.energy_transition_angle_rad >= math.pi:
+            raise ValueError("energy transition angle must be below pi")
+
+    def step(self, state, dt_s):
+        """Return signed energy feedback without making a capture transition."""
+        if not math.isfinite(dt_s) or dt_s <= 0.0:
+            raise ValueError("controller interval must be finite and positive")
+        values = (
+            state.arm_position_rad,
+            state.pendulum_position_rad,
+            state.arm_velocity_rad_s,
+            state.pendulum_velocity_rad_s,
+        )
+        required_positions = Validity.ARM_POSITION | Validity.PENDULUM_POSITION
+        if (
+            any(not math.isfinite(value) for value in values)
+            or state.validity & required_positions != required_positions
+            or abs(state.arm_velocity_rad_s) >= self.maximum_arm_velocity_rad_s
+        ):
+            self.aborted = True
+        if self.aborted:
+            self._previous_duty = 0.0
+            return Action()
+        upright_error = abs(self._upright_error(state.pendulum_position_rad))
+        target_scale = (
+            self.near_target_energy_scale
+            if upright_error <= self.energy_transition_angle_rad
+            else self.far_target_energy_scale
+        )
+        shaped_target_j = target_scale * self.target_energy_j
+        signed_energy_error_fraction = (
+            shaped_target_j - self.pendulum_energy_j(state)
+        ) / shaped_target_j
+        phase_rate = state.pendulum_velocity_rad_s * math.cos(
+            state.pendulum_position_rad
+        )
+        if abs(phase_rate) < self.startup_rate_threshold_rad_s:
+            pump_duty = self.startup_duty
+        else:
+            pump_duty = (
+                -self.energy_gain
+                * signed_energy_error_fraction
+                * math.copysign(1.0, phase_rate)
             )
         requested = (
             pump_duty
@@ -452,3 +539,148 @@ class ObserverLqrBalanceController:
         self._previous_duty = duty
         self._previous_voltage_v = duty * self.bus_voltage_v
         return Action(bridge_mode=BridgeMode.DRIVE, duty=duty)
+
+
+@dataclasses.dataclass
+class SwingUpBalanceController:
+    """Simulation-only hysteretic swing-up, capture, and balance mode manager.
+
+    Capture requires measured/estimated pendulum angle and rate plus arm rate to
+    remain inside entry bounds for ``capture_dwell_ticks`` releases. CAPTURE
+    requests STANDBY, creating a deliberate zero-command boundary before the
+    balance observer latches its arm reference and ramps from zero. Leaving the
+    wider capture-exit bounds returns to a reset swing-up controller. Once
+    BALANCE starts, any observer/LQR abort enters latched FAULT rather than
+    automatically applying another nonlinear swing command.
+    """
+
+    swing_up: object
+    balance: object
+    capture_entry_angle_rad: float = math.radians(15.0)
+    capture_entry_pendulum_rate_rad_s: float = 1.0
+    capture_entry_arm_rate_rad_s: float = 5.0
+    capture_exit_angle_rad: float = math.radians(20.0)
+    capture_exit_pendulum_rate_rad_s: float = 1.5
+    capture_exit_arm_rate_rad_s: float = 7.0
+    capture_dwell_ticks: int = 3
+    controller_id: str = "swing-up-balance-hybrid-sim-v1"
+
+    def __post_init__(self):
+        """Validate hysteresis, rates, dwell, and child-controller contracts."""
+        entry = (
+            self.capture_entry_angle_rad,
+            self.capture_entry_pendulum_rate_rad_s,
+            self.capture_entry_arm_rate_rad_s,
+        )
+        exit_values = (
+            self.capture_exit_angle_rad,
+            self.capture_exit_pendulum_rate_rad_s,
+            self.capture_exit_arm_rate_rad_s,
+        )
+        if any(
+            not math.isfinite(value) or value <= 0.0 for value in (*entry, *exit_values)
+        ):
+            raise ValueError("hybrid capture boundaries must be finite and positive")
+        if any(
+            exit_value <= entry_value
+            for entry_value, exit_value in zip(entry, exit_values, strict=True)
+        ):
+            raise ValueError("hybrid capture exit bounds must exceed entry bounds")
+        if self.capture_exit_angle_rad >= math.pi or self.capture_dwell_ticks < 1:
+            raise ValueError("hybrid angle/dwell settings are outside contract range")
+        if not all(
+            hasattr(child, "reset") and hasattr(child, "step")
+            for child in (self.swing_up, self.balance)
+        ):
+            raise TypeError("hybrid child controllers must implement reset and step")
+        self.reset()
+
+    @staticmethod
+    def _upright_error(angle_rad):
+        """Return the shortest absolute angular distance from upright."""
+        return abs(
+            math.atan2(math.sin(angle_rad - math.pi), math.cos(angle_rad - math.pi))
+        )
+
+    def reset(self):
+        """Reset both children and begin a new simulation in SWING_UP."""
+        self.swing_up.reset()
+        self.balance.reset()
+        self.mode = ControllerMode.SWING_UP
+        self._capture_ticks = 0
+        self.first_capture_time_s = None
+        self.balance_entry_time_s = None
+        self.aborted = False
+        # Simulation-only history supports result bundles and animation without
+        # changing the shared real-time TickRecord contract.
+        self.mode_history = []
+
+    def _emit(self, action):
+        """Record the post-transition mode paired with one returned action."""
+        self.mode_history.append(self.mode)
+        return action
+
+    def _inside(self, state, angle, pendulum_rate, arm_rate):
+        """Test one complete capture boundary using position and both rates."""
+        return (
+            self._upright_error(state.pendulum_position_rad) <= angle
+            and abs(state.pendulum_velocity_rad_s) <= pendulum_rate
+            and abs(state.arm_velocity_rad_s) <= arm_rate
+        )
+
+    def step(self, state, dt_s):
+        """Advance the hybrid state machine and return only its active intent."""
+        if not math.isfinite(dt_s) or dt_s <= 0.0:
+            raise ValueError("controller interval must be finite and positive")
+        required_positions = Validity.ARM_POSITION | Validity.PENDULUM_POSITION
+        required_rates = Validity.ARM_VELOCITY | Validity.PENDULUM_VELOCITY
+        if state.validity & required_positions != required_positions:
+            self.mode = ControllerMode.FAULT
+            self.aborted = True
+        rates_valid = state.validity & required_rates == required_rates
+        if self.mode is ControllerMode.FAULT:
+            return self._emit(Action())
+        if self.mode is ControllerMode.SWING_UP:
+            if rates_valid and self._inside(
+                state,
+                self.capture_entry_angle_rad,
+                self.capture_entry_pendulum_rate_rad_s,
+                self.capture_entry_arm_rate_rad_s,
+            ):
+                self.mode = ControllerMode.CAPTURE
+                self._capture_ticks = 1
+                self.first_capture_time_s = state.timestamp_ns * 1e-9
+                return self._emit(Action())
+            action = self.swing_up.step(state, dt_s)
+            if getattr(self.swing_up, "aborted", False):
+                self.mode = ControllerMode.FAULT
+                self.aborted = True
+                return self._emit(Action())
+            return self._emit(action)
+        if self.mode is ControllerMode.CAPTURE:
+            if not rates_valid:
+                self.mode = ControllerMode.FAULT
+                self.aborted = True
+                return self._emit(Action())
+            if not self._inside(
+                state,
+                self.capture_exit_angle_rad,
+                self.capture_exit_pendulum_rate_rad_s,
+                self.capture_exit_arm_rate_rad_s,
+            ):
+                self.swing_up.reset()
+                self.mode = ControllerMode.SWING_UP
+                self._capture_ticks = 0
+                return self._emit(self.swing_up.step(state, dt_s))
+            self._capture_ticks += 1
+            if self._capture_ticks < self.capture_dwell_ticks:
+                return self._emit(Action())
+            self.balance.reset()
+            self.mode = ControllerMode.BALANCE
+            self.balance_entry_time_s = state.timestamp_ns * 1e-9
+        action = self.balance.step(state, dt_s)
+        if getattr(self.balance, "aborted", False):
+            self.mode = ControllerMode.FAULT
+            self.aborted = True
+            return self._emit(Action())
+        return self._emit(action)

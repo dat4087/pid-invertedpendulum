@@ -19,6 +19,7 @@ from .balance_evaluation import (
     simulate_balance_case,
 )
 from .mechanics import MechanicalParameters
+from .mechanism_visualization import create_mechanism_view
 from .swing_up_animation import frame_indices
 
 
@@ -98,8 +99,7 @@ def render_balance_animation(
 
     parameters = MechanicalParameters()
     arm_radius_m = parameters.arm_radius_m
-    pendulum_length_m = 2.0 * parameters.pendulum_com_m
-    extent = 1.15 * (arm_radius_m + pendulum_length_m)
+    pendulum_length_m = parameters.pendulum_length_m
     # The 3D z label projects beyond its nominal subplot bounds. A wider figure
     # and explicit gutter keep it from obscuring telemetry y-axis labels.
     figure = plt.figure(figsize=(12.5, 7))
@@ -109,21 +109,7 @@ def render_balance_animation(
     duty_axis = figure.add_subplot(telemetry_grid[1, 0], sharex=error_axis)
     current_axis = figure.add_subplot(telemetry_grid[2, 0], sharex=error_axis)
 
-    mechanism_axis.set_xlim(-extent, extent)
-    mechanism_axis.set_ylim(-extent, extent)
-    mechanism_axis.set_zlim(-1.15 * pendulum_length_m, 1.15 * pendulum_length_m)
-    mechanism_axis.set_box_aspect((2, 2, 1.4))
-    mechanism_axis.set_xlabel("x (m)")
-    mechanism_axis.set_ylabel("y (m)")
-    mechanism_axis.set_zlabel("z (m)")
-    mechanism_axis.set_title("Furuta mechanism")
-    mechanism_axis.view_init(elev=24, azim=-55)
-    mechanism_axis.plot([0.0], [0.0], [0.0], marker="o", color="black")
-    (arm_line,) = mechanism_axis.plot([], [], [], linewidth=5, color="tab:blue")
-    (pendulum_line,) = mechanism_axis.plot([], [], [], linewidth=4, color="tab:orange")
-    (pendulum_tip,) = mechanism_axis.plot(
-        [], [], [], marker="o", markersize=7, color="tab:red"
-    )
+    mechanism = create_mechanism_view(mechanism_axis, arm_radius_m, pendulum_length_m)
     time_label = mechanism_axis.text2D(
         0.03, 0.95, "", transform=mechanism_axis.transAxes
     )
@@ -200,17 +186,7 @@ def render_balance_animation(
         """Update mechanism geometry and all telemetry cursors for one frame."""
         theta = arm_angles[source_index]
         alpha = pendulum_angles[source_index]
-        pivot = np.array(
-            [arm_radius_m * math.cos(theta), arm_radius_m * math.sin(theta), 0.0]
-        )
-        tangent = np.array([-math.sin(theta), math.cos(theta), 0.0])
-        tip = pivot + pendulum_length_m * math.sin(alpha) * tangent
-        tip[2] = -pendulum_length_m * math.cos(alpha)
-        arm_line.set_data_3d([0.0, pivot[0]], [0.0, pivot[1]], [0.0, 0.0])
-        pendulum_line.set_data_3d(
-            [pivot[0], tip[0]], [pivot[1], tip[1]], [pivot[2], tip[2]]
-        )
-        pendulum_tip.set_data_3d([tip[0]], [tip[1]], [tip[2]])
+        mechanism_artists = mechanism.update(theta, alpha)
         time_s = times[source_index]
         time_label.set_text(
             f"t={time_s:4.2f} s\nerror={math.degrees(upright_errors[source_index]):+6.2f} deg"
@@ -230,14 +206,12 @@ def render_balance_animation(
             annotation.set_text(value_format.format(value))
         plot_time_label.set_text(f"t = {time_s:.3f} s")
         primary_artists = (
-            arm_line,
-            pendulum_line,
-            pendulum_tip,
             time_label,
             plot_time_label,
         )
         return (
-            primary_artists
+            mechanism_artists
+            + primary_artists
             + tuple(cursors)
             + tuple(sample_markers)
             + tuple(value_annotations)

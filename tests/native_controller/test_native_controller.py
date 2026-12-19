@@ -22,6 +22,10 @@ from pidpendulum.simulator.balance_evaluation import (
     simulate_balance_case,
 )
 from pidpendulum.simulator.controllers import ObserverLqrBalanceController
+from pidpendulum.simulator.hybrid_evaluation import (
+    load_hybrid_config,
+    run_hybrid_evaluation,
+)
 from pidpendulum.simulator.mechanics import PlantState, ReducedFurutaPlant
 from pidpendulum.simulator.runner import SimulationConfig, run_simulation
 
@@ -208,3 +212,27 @@ def test_native_selector_meets_same_nonlinear_noisy_acceptance_gate():
     assert meets_balance_acceptance(native_summary, config)
     assert "observer-lqr-balance" in python_result.controller_id
     assert "native-observer-lqr-balance" in native_result.controller_id
+
+
+def test_native_balance_controller_completes_nominal_hybrid_handoff():
+    """Exercise swing-up/capture through the deployable C++ balance boundary.
+
+    Swing-up and supervisory mode transitions remain simulation-only Python in
+    this phase. This integration test specifically proves that capture can hand
+    the ordinary quantized position stream to the native observer/LQR binding,
+    and that the complete nominal run satisfies the versioned acceptance gate.
+    """
+    config = load_hybrid_config("config/hybrid/hybrid_nominal.yaml")
+    observer = load_upright_observer_config("config/balance/upright_observer.yaml")
+    summary, result, modes = run_hybrid_evaluation(
+        config,
+        observer,
+        controller_implementation="native",
+    )
+
+    assert summary.accepted
+    assert summary.final_mode == "BALANCE"
+    assert not summary.aborted
+    assert summary.balance_entry_time_s is not None
+    assert modes[-1].name == "BALANCE"
+    assert "hybrid-sim-native-balance" in result.controller_id

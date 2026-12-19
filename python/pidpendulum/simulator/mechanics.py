@@ -24,13 +24,15 @@ class MechanicalParameters:
     """
 
     # Bare steel-plate lower-bound estimate; excludes hub, sensor, and drivetrain.
-    arm_inertia_kg_m2: float = 0.00071
+    arm_inertia_kg_m2: float = 0.001072867
     # Complete removable pendulum assembly measured on a scale.
     pendulum_mass_kg: float = 0.154
     # Base-axis to pendulum-axis spacing from the GL-001 dimensioned drawing.
-    arm_radius_m: float = 0.135
+    arm_radius_m: float = 0.156
     # Pivot-to-balance-point distance measured to +/-0.5 mm.
     pendulum_com_m: float = 0.065
+    # Pivot-to-end geometry; not substituted for COM distance or pivot inertia.
+    pendulum_length_m: float = 0.135
     # Derived from the video's approximately 0.652 s small-angle decay period.
     pendulum_pivot_inertia_kg_m2: float = 0.00106
     # Composite arm friction is still an uncharacterized engineering placeholder.
@@ -47,6 +49,7 @@ class MechanicalParameters:
             self.pendulum_mass_kg,
             self.arm_radius_m,
             self.pendulum_com_m,
+            self.pendulum_length_m,
             self.pendulum_pivot_inertia_kg_m2,
             self.gravity_m_s2,
         )

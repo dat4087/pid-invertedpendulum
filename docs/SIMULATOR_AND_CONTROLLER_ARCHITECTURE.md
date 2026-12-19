@@ -134,12 +134,20 @@ $$
 
 The supplied one-page `Robot Kit User Manual` identifies the mechanism as a
 GoLingLing GL-001 and contains a dimensioned three-view drawing. It reports a
-135 mm base-axis-to-pendulum-pivot arm radius, 156 mm pendulum pivot-to-end
+156 mm base-axis-to-pendulum-plane arm radius, 135 mm pendulum pivot-to-end
 length, 189.5 mm overall horizontal envelope, 297 mm upright height, and 63 mm
 base width. Direct inspection measured both ferromagnetic plates as 36 mm wide
 and 3 mm thick. The drawing dimensions are seller documentation and have no
 published tolerance; critical dimensions should eventually be checked with
 calipers on the local unit.
+
+Subsequent direct measurements of the assembled device give a 155 mm arm
+radius, 135 mm pendulum pivot-to-end radius, and 170 mm base-to-arm-axis vertical
+support. The first two agree with the drawing to the available measurement
+precision; the versioned plant uses the drawing's 156 mm arm value for a stable
+canonical input. The earlier 135 mm arm/156 mm pendulum interpretation was a
+transposition and is invalid. The plant linearization, LQR, observer, swing-up,
+and acceptance evidence must therefore be generated from the corrected profile.
 
 The complete removable pendulum assembly weighed 154 g. A knife-edge balance
 test located its COM at `65.0 +/- 0.5 mm` from the pivot. The remainder of the
@@ -165,8 +173,8 @@ base motion, perspective, dry friction, and amplitude-dependent period violate
 the ideal fixed-pivot viscous model. Repeat the decay with the base rigidly
 mounted before treating damping as characterized.
 
-The simulator's `7.1e-4 kg m^2` arm inertia is a lower-bound calculation for a
-uniform 135 x 36 x 3 mm steel plate using `7850 kg/m^3`. Ferromagnetism supports
+The simulator's `1.073e-3 kg m^2` arm inertia is a lower-bound calculation for a
+uniform 156 x 36 x 3 mm steel plate using `7850 kg/m^3`. Ferromagnetism supports
 but does not prove that material/density assumption, and the calculation omits
 the hub, pendulum-angle sensor body, mounting hardware, and reflected drivetrain
 inertia. The retained `0.002 N m s/rad` arm damping is still an engineering
@@ -1345,9 +1353,10 @@ Because winding inductance is not measured, the committed profile compares
 0.5, 1, and 2 mH assumptions at 10%, 25%, 50%, 75%, and 100% duty. Across that
 inductance range, current peaks vary little because each assumed electrical
 time constant is short relative to the maneuver. At 1 mH the modeled
-start/reversal peaks are 0.18/0.32 A at 10%, 0.45/0.77 A at 25%, 0.91/1.55 A at
-50%, 1.36/2.28 A at 75%, and 1.81/2.92 A at 100%. Whole-case RMS current reaches
-1.48 A at full duty.
+start/reversal peaks are 0.18/0.30 A at 10%, 0.45/0.74 A at 25%, 0.91/1.46 A at
+50%, 1.36/2.18 A at 75%, and 1.82/2.85 A at 100%. Whole-case RMS current reaches
+1.57 A at full duty. These figures were regenerated with the corrected 156 mm
+arm geometry and recalculated lower-bound arm inertia.
 
 The result projects that reversal, not the initial start, is the relevant
 current-capacity case. Commands of 50% or more cross the Blue's approximate
@@ -1385,14 +1394,17 @@ transition in this slice.
 The current 15-case simulation compares 10%, 15%, 20%, 25%, and 35% duty with
 arm position gains 0.2, 0.4, and 0.8, unlimited rotation, and the provisional
 cyclic sensor. No case entered the configured 15-degree, 3 rad/s capture window
-or reached target energy. The maximum was 0.85 times target at 20% duty and arm
-gain 0.8, with 1.64 rad closest upright error and 0.37 A peak quasi-static
+or reached target energy. With corrected geometry, the maximum was 0.788 times
+target at 20% duty and arm gain 0.8, with 1.66 rad closest upright error and
+0.39 A peak quasi-static
 current. Higher duty performed worse under the current switching policy.
 
 A separate sensitivity sweep moves and widens the gap and adds deterministic
 four-count noise with 10 ms periodic slip-ring dropouts. A 0.3 rad side gap
 caused one 20% case to exceed the 50 ms propagation interval and latch safe
-output. Noise/dropout reduced the 25% case from 0.77 to 0.58 times target. An
+output. Noise/dropout changes the corrected-geometry 25% case from 0.285 to
+0.302 times target; the small increase is trajectory sensitivity, not evidence
+that noise helps. An
 upright-centered gap had little effect because the controller did not approach
 upright closely. Earlier above-target results used the retired non-periodic
 sensor branch and are superseded. Arm excursion remains telemetry, not a limit.
@@ -2209,16 +2221,20 @@ engineering assumptions, not measured noise distributions. The resulting
 measurement-correction gain is:
 
 ```text
-L = [[ 0.08128, -0.02928],
-     [-0.00567,  0.19096],
-     [ 0.63357, -0.08413],
-     [-0.34230,  3.68325]]
+K = [-6.18719, 57.79176, -3.50774, 4.48921]
+L = [[ 0.08818, -0.02801],
+     [-0.00542,  0.18964],
+     [ 0.75692, -0.12995],
+     [-0.32402,  3.62278]]
 ```
 
 Independent `python-control.dlqe` and SciPy DARE calculations agree after
 accounting for predictor-versus-corrector gain convention. The observer error
-eigenvalue magnitudes are below 0.934. Repeating all 64 robustness cases with
-the original LQR gain gives these changes:
+eigenvalue magnitudes are below 0.938. The displayed gain and results were
+regenerated after correcting the arm radius from 135 to 156 mm and the arm
+inertia lower bound from 0.00071 to 0.001073 kg m². Repeating all 64 robustness
+cases with the redesigned LQR gives these results (the filtered-derivative
+column is retained as historical comparison evidence):
 
 | Perturbation | Filtered derivative | Position observer |
 |---|---:|---:|
@@ -2228,7 +2244,7 @@ the original LQR gain gives these changes:
 | Pendulum mass -15% | 2/4 | 4/4 |
 | Deterministic ±4-count ADC noise | 0/4 | 4/4 |
 | One 5 ms observation-delay tick | 0/4 | 4/4 |
-| Two 5 ms observation-delay ticks | 0/4 | 3/4 |
+| Two 5 ms observation-delay ticks | 0/4 | 2/4 |
 | Combined adverse assumptions | 2/4 | 2/4 |
 
 Actuator activity is measured over the final two seconds using RMS modeled
@@ -2246,6 +2262,9 @@ region for the stated assumptions. It does not establish hardware readiness:
 covariance, activity limits, and parameter bounds remain provisional,
 continuous timing jitter is absent, and ±15 degree robustness still fails under
 weak drive, some 10 ms delay/capture-rate cases, and the combined case.
+Overall, 57 of the 64 corrected-geometry observer cases pass. The seven failures
+are both ±15 degree weak-drive cases, both ±15 degree two-tick-delay cases, the
+-15 degree capture-rate case, and both ±15 degree combined-adverse cases.
 
 The deployable implementation is
 `controller/native/core/include/pidpendulum/balance_controller.hpp`. It uses
@@ -2272,7 +2291,10 @@ mechanism label reports the exact simulation time of the selected frame. Both
 formats rerun the same case implementation and show the three-dimensional
 mechanism synchronized with true upright error, applied duty, and modeled
 current. Plant truth is used only for visualization and metrics; it does not
-enter the estimator or controller. For example:
+enter the estimator or controller. Balance, swing-up, and hybrid animations use
+one shared mechanism renderer with the 156 mm arm, 135 mm pendulum, 170 mm
+support, 63 mm base plate, and faint arm/pendulum motion-plane disks. A geometry
+change therefore cannot affect only one animation family. For example:
 
 ```sh
 pixi run balance-animation \
@@ -2358,6 +2380,68 @@ $$
 whose upright target is $E^*=2m_pgl_p$. The actual swing-up law must account for
 arm centering and input constraints; its sign must be verified from the defined
 coordinates rather than copied from another project.
+
+#### 17.2.1 Provisional hybrid simulation
+
+`config/hybrid/hybrid_nominal.yaml` defines the first complete simulation-only
+downward-rest trajectory. It preserves the earlier `EnergySwingUpController`
+and no-capture sweep as a baseline; the new behavior lives in the separate
+`CaptureAwareSwingUpController` and `SwingUpBalanceController` so results do not
+silently change meaning.
+
+The capture-aware law uses signed energy error. Farther than 30 degrees from
+upright it targets $1.5E^*$, an empirical compensation for coupled arm motion
+and modeled losses that was selected because the physical-energy target stalled
+below upright in this model. Inside 30 degrees it returns to $E^*$, allowing the
+same law to remove excess energy before capture. This multiplier is provisional
+simulation tuning, not a measured plant parameter or a general control result.
+The nominal limits are 40% duty, 10 duty/s slew, and a 0.08 startup duty; arm
+centering gains are currently zero.
+
+The supervisor owns transitions rather than either child controller:
+
+```text
+SWING_UP -> CAPTURE -> BALANCE
+     ^          |
+     +----------+  capture boundary lost before dwell completes
+
+BALANCE -> FAULT  observer/LQR abort (latched until explicit reset)
+```
+
+CAPTURE begins only within 15 degrees of upright, 1 rad/s pendulum rate, and
+5 rad/s arm rate. It requests STANDBY for three consecutive 5 ms releases before
+resetting and enabling the balance controller. Wider exit limits of 20 degrees,
+1.5 rad/s, and 7 rad/s provide hysteresis; losing them during the dwell resets
+the swing-up child and returns to SWING_UP. Missing rate validity prevents entry,
+although the initial positions-only estimator sample is permitted to warm up in
+SWING_UP. A balance abort enters latched FAULT rather than attempting another
+automatic capture.
+
+From nominal downward rest, the current model first enters CAPTURE at about
+2.085 s and BALANCE at about 2.095 s, remains in BALANCE through 15 s, and ends
+with approximately $6.8\times10^{-5}$ rad upright error. Peak modeled current is
+about 0.873 A and peak arm speed about 7.86 rad/s. Both Python and native C++
+observer/LQR children meet the versioned nominal acceptance test. These numbers
+do not establish a safe physical envelope: uncertainty, noise, delay, bus
+voltage, sensor dead zones, transient disturbances, and repeated-capture cases
+have not yet been swept, and the high arm speed needs explicit safety review.
+
+The self-contained interactive artifact can be generated after building the
+host binding:
+
+```sh
+pixi run build-host
+pixi run hybrid-animation \
+  --config config/hybrid/hybrid_nominal.yaml \
+  --observer-config config/balance/upright_observer.yaml \
+  --controller native \
+  --output build/hybrid-swing-up/native-hybrid-nominal.html
+```
+
+It synchronizes a 3D mechanism with upright error, controller mode, duty, and
+modeled current. Plant truth is used for rendering and acceptance metrics only,
+not controller feedback. HTML provides pause, step, seek, loop, and speed
+controls; GIF output is fixed playback.
 
 ## 18. Configuration and proposed repository layout
 
