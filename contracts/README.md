@@ -26,3 +26,9 @@ Contract rules:
 
 Changes to fields, units, enum values, or encoding require a schema-version
 decision and updates to both native and Python tests.
+
+The backend-independent experiment envelope and manifest schemas are under
+`schemas/`. Simulation and Blue may append backend-specific telemetry fields,
+but replay always consumes the common versioned wire fields. Both bundle types
+use `manifest.json` plus `records.jsonl`, exact-byte SHA-256 hashes, expanded
+configuration, provenance, timebase, and outcome metadata.

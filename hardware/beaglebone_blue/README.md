@@ -126,6 +126,25 @@ and battery data, the arm estimate, requested/applied actions, lifecycle state,
 faults, priming, and recipe progress. Create the parent result directory before
 starting the daemon.
 
+After shutdown, finalize the native file into the same hashed bundle layout used
+by simulation:
+
+```sh
+sudo env PYTHONPATH="$PWD/python" python3 -m pidpendulum.hardware_bundle \
+  --raw-log results/run-native.jsonl \
+  --output results/run-bundle \
+  --recipe config/motor_characterization/m1_initial_scope.yaml \
+  --runtime config/runtime/blue_dry_run.yaml
+```
+
+The finalizer validates every native raw-sample, estimated-state, requested-
+action, and applied-action wire encoding before copying the raw bytes to
+`records.jsonl`. It rejects missing terminal records, incompatible versions,
+recipe mismatch, and any dropped telemetry. `manifest.json` then records the
+backend, expanded configurations, Git/platform provenance, outcome, and SHA-256
+hashes. The common Python replay reader accepts both Blue and simulation
+records while ignoring the Blue metadata/summary envelope records.
+
 A passing run does not authorize connecting or energizing the motor. External
 current measurement and an independent cutoff/watchdog remain prerequisites for
 connected-motor characterization.

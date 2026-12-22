@@ -1,4 +1,5 @@
 #include <pidpendulum/characterization_log.hpp>
+#include <pidpendulum/wire.hpp>
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -34,12 +35,30 @@ bool CharacterizationLogQueue::consume(CharacterizationLogRecord& record) noexce
 
 namespace {
 
+/// Expand fixed-size wire bytes into lowercase hex without dynamic allocation.
+template <std::size_t Size>
+std::array<char, Size * 2U + 1U> hex(const std::array<std::uint8_t, Size>& input)
+{
+    constexpr char digits[] = "0123456789abcdef";
+    std::array<char, Size * 2U + 1U> output {};
+    for (std::size_t index = 0; index < Size; ++index) {
+        output[index * 2U] = digits[input[index] >> 4U];
+        output[index * 2U + 1U] = digits[input[index] & 0x0fU];
+    }
+    return output;
+}
+
 /// Write one canonical-key-order JSON object; all enum fields remain numeric.
 bool write_record(FILE* stream, const CharacterizationLogRecord& record) noexcept
 {
+    const auto raw_wire = hex(wire::encode(record.raw_sample));
+    const auto state_wire = hex(wire::encode(record.estimated_state));
+    const auto requested_wire = hex(wire::encode(record.requested_action));
+    const auto applied_wire = hex(wire::encode(record.applied_action));
     return std::fprintf(
                stream,
-               "{\"type\":\"telemetry\",\"tick\":%llu,"
+               "{\"type\":\"telemetry\",\"record_schema_version\":1,"
+               "\"backend\":\"blue\",\"tick\":%llu,"
                "\"release_time_ns\":%lld,\"runtime_state\":%u,"
                "\"faults\":%u,\"raw_sequence\":%llu,"
                "\"sample_time_ns\":%lld,\"raw_validity\":%u,"
@@ -50,7 +69,11 @@ bool write_record(FILE* stream, const CharacterizationLogRecord& record) noexcep
                "\"applied_bridge\":%u,\"applied_duty\":%.17g,"
                "\"configured\":%u,\"estimator_primed\":%u,"
                "\"recipe_complete\":%u,\"recipe_aborted\":%u,"
-               "\"elapsed_drive_s\":%.17g}\n",
+               "\"elapsed_drive_s\":%.17g,"
+               "\"raw_sample_wire\":\"%s\","
+               "\"estimated_state_wire\":\"%s\","
+               "\"requested_action_wire\":\"%s\","
+               "\"applied_action_wire\":\"%s\"}\n",
                static_cast<unsigned long long>(record.tick),
                static_cast<long long>(record.release_time_ns),
                static_cast<unsigned>(record.runtime_state),
@@ -70,7 +93,9 @@ bool write_record(FILE* stream, const CharacterizationLogRecord& record) noexcep
                record.applied_action.duty, record.configured ? 1U : 0U,
                record.estimator_primed ? 1U : 0U,
                record.recipe_complete ? 1U : 0U,
-               record.recipe_aborted ? 1U : 0U, record.elapsed_drive_s) > 0;
+               record.recipe_aborted ? 1U : 0U, record.elapsed_drive_s,
+               raw_wire.data(), state_wire.data(), requested_wire.data(),
+               applied_wire.data()) > 0;
 }
 
 } // namespace

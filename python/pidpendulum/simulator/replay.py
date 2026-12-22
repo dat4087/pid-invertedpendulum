@@ -7,7 +7,7 @@ invalid modes, and invalid action ranges before records reach an algorithm.
 
 import json
 
-from pidpendulum.contracts import Action, RawSample
+from pidpendulum.experiment_bundle import validate_telemetry_record
 
 
 def replay_records(path):
@@ -20,7 +20,7 @@ def replay_records(path):
     with path.open() as stream:
         for line in stream:
             record = json.loads(line)
-            yield (
-                RawSample.from_wire(bytes.fromhex(record["raw_sample_wire"])),
-                Action.from_wire(bytes.fromhex(record["applied_action_wire"])),
-            )
+            if record.get("type") != "telemetry":
+                continue
+            raw, _state, _requested, applied = validate_telemetry_record(record)
+            yield raw, applied

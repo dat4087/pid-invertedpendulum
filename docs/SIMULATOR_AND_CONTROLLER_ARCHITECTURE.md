@@ -1284,6 +1284,16 @@ The initial canonical artifact is one versioned experiment bundle containing:
   seed, timebase, and hashes of bundle members; and
 - optional checkpoints needed to replay stateful processing.
 
+This contract is implemented for both `sim` and `blue`. Formal schemas live in
+`contracts/schemas/`; every telemetry record has a common backend/version/tick/
+release-time envelope plus versioned wire encodings for the raw sample,
+estimated state, requested action, and applied action. Backend-specific fields
+extend that envelope without redefining replay semantics. Native Blue logging
+first writes a never-overwritten JSONL file from a non-real-time drain thread;
+the Python finalizer validates its terminal summary and wire fields, preserves
+the exact bytes as `records.jsonl`, and creates the same hashed manifest used by
+simulation.
+
 Promote the record stream to typed `records.parquet` when log volume or analysis
 performance justifies the PyArrow dependency; the manifest version and replay
 tests must make that migration explicit. CSV and NPZ are generated exports,

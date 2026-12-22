@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "experiment_telemetry_record.schema.json",
+  "title": "Backend-independent experiment telemetry envelope",
+  "type": "object",
+  "required": ["type", "record_schema_version", "backend", "tick", "release_time_ns", "raw_sample_wire", "estimated_state_wire", "requested_action_wire", "applied_action_wire"],
+  "properties": {
+    "type": {"const": "telemetry"},
+    "record_schema_version": {"const": 1},
+    "backend": {"enum": ["sim", "blue", "replay"]},
+    "tick": {"type": "integer", "minimum": 0},
+    "release_time_ns": {"type": "integer"},
+    "raw_sample_wire": {"type": "string", "pattern": "^[0-9a-f]{88}$"},
+    "estimated_state_wire": {"type": "string", "pattern": "^[0-9a-f]{116}$"},
+    "requested_action_wire": {"type": "string", "pattern": "^[0-9a-f]{24}$"},
+    "applied_action_wire": {"type": "string", "pattern": "^[0-9a-f]{24}$"}
+  }
+}

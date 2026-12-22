@@ -82,6 +82,8 @@ def test_experiment_cli_writes_versioned_bundle(tmp_path):
         == 0
     )
     manifest = json.loads((output / "manifest.json").read_text())
+    assert manifest["bundle_schema_version"] == 1
+    assert manifest["backend"] == "sim"
     assert manifest["contract_schema_version"] == 2
     assert manifest["record_count"] == 40
     mechanics = manifest["configuration"]["mechanics"]

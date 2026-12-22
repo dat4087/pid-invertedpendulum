@@ -280,10 +280,17 @@ this slice is considered complete, and neither authorizes a connected motor.
 
 Open-connector validation has now confirmed repeated visible M1 pulse streams,
 the 0 V START interlock, exact 100 ms native expiry, automatic disarm, and
-non-repetition without CONFIGURE. The next slice adds a fixed-capacity SPSC
-telemetry queue and non-real-time JSONL writer so target experiments retain raw
+non-repetition without CONFIGURE. A fixed-capacity SPSC telemetry queue and
+non-real-time JSONL writer now let target experiments retain raw
 sensor, estimate, action, timing, lifecycle, fault, and recipe evidence without
 filesystem access in the 200 Hz control owner.
+
+The shared bundle slice gives simulation and Blue the same version-1 manifest
+and telemetry envelope. Both retain version-2 raw/state/action wire contracts,
+exact-byte record and expanded-configuration SHA-256 hashes, provenance,
+timebase, backend identity, and outcome. The Blue finalizer rejects dropped,
+incomplete, or incompatible native evidence, and cross-language tests prove its
+output replays through the same Python reader as simulation.
 
 ### Deliverables
 

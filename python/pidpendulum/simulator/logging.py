@@ -8,34 +8,21 @@ configuration and the exact record bytes.
 """
 
 import dataclasses
-import hashlib
-import json
-import platform
-import subprocess
 
 from pidpendulum.contracts import CONTRACT_SCHEMA_VERSION
-
-
-def _canonical_bytes(value):
-    """Use stable key ordering and separators for content-addressed data."""
-    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
-
-
-def _git_commit():
-    """Record provenance without making execution depend on being inside Git."""
-    result = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        check=False,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-    )
-    return result.stdout.strip() if result.returncode == 0 else "unknown"
+from pidpendulum.experiment_bundle import (
+    RECORD_SCHEMA_VERSION,
+    canonical_bytes,
+    write_manifest,
+)
 
 
 def _record_dict(record):
     """Convert one release snapshot without losing shared-contract encoding."""
     return {
+        "type": "telemetry",
+        "record_schema_version": RECORD_SCHEMA_VERSION,
+        "backend": "sim",
         "tick": record.tick,
         "release_time_ns": record.release_time_ns,
         "raw_sample_wire": record.raw_sample.to_wire().hex(),
@@ -61,12 +48,10 @@ def write_bundle(output_directory, result, backend):
     """
     output_directory.mkdir(parents=True, exist_ok=False)
     records_path = output_directory / "records.jsonl"
-    digest = hashlib.sha256()
     with records_path.open("wb") as stream:
         for record in result.records:
-            line = _canonical_bytes(_record_dict(record)) + b"\n"
+            line = canonical_bytes(_record_dict(record)) + b"\n"
             stream.write(line)
-            digest.update(line)
     # Expand the actual parameter objects into the manifest. Referring only to
     # profile names would make old runs ambiguous after a profile is edited.
     configuration = {
@@ -77,22 +62,12 @@ def write_bundle(output_directory, result, backend):
         "integration_step_s": backend.integration_step_s,
         "controller_id": result.controller_id,
     }
-    manifest = {
-        "manifest_schema_version": 1,
-        "contract_schema_version": CONTRACT_SCHEMA_VERSION,
-        "git_commit": _git_commit(),
-        "platform": platform.platform(),
-        "random_seed": result.config.seed,
-        "timebase": "deterministic integer nanoseconds",
-        "configuration": configuration,
-        "configuration_sha256": hashlib.sha256(
-            _canonical_bytes(configuration)
-        ).hexdigest(),
-        "records": "records.jsonl",
-        "records_sha256": digest.hexdigest(),
-        "record_count": len(result.records),
-    }
-    (output_directory / "manifest.json").write_bytes(
-        json.dumps(manifest, indent=2, sort_keys=True).encode() + b"\n"
+    return write_manifest(
+        output_directory,
+        backend="sim",
+        configuration=configuration,
+        record_count=len(result.records),
+        timebase="deterministic integer nanoseconds",
+        outcome={"status": "complete"},
+        contract_schema_version=CONTRACT_SCHEMA_VERSION,
     )
-    return manifest
