@@ -1,4 +1,5 @@
 #include <pidpendulum/characterization_backend.hpp>
+#include <pidpendulum/characterization_log.hpp>
 #include <pidpendulum/characterization_recipe.hpp>
 #include <pidpendulum/posix_runtime.hpp>
 #include <pidpendulum/process_runtime.hpp>
@@ -48,6 +49,8 @@ struct Options {
     RuntimeProcessConfig runtime {};
     MotorCharacterizationRecipe recipe {};
     bool motor_disconnected = false;
+    /// Optional new JSONL path; existing evidence is never overwritten.
+    std::string log_path;
 };
 
 /// Parse all configuration before obtaining process or hardware ownership.
@@ -66,6 +69,8 @@ Options parse_options(int argc, char* argv[])
                 argv[++index], options.recipe);
         } else if (argument == "--i-confirm-motor-disconnected") {
             options.motor_disconnected = true;
+        } else if (argument == "--log" && index + 1 < argc) {
+            options.log_path = argv[++index];
         } else if (argument == "--lock" && index + 1 < argc) {
             options.runtime.owner_lock_path = argv[++index];
         } else if (argument == "--socket" && index + 1 < argc) {
@@ -74,7 +79,7 @@ Options parse_options(int argc, char* argv[])
             throw std::runtime_error(
                 "usage: pidpendulum_runtime_characterize --runtime-config PATH "
                 "--recipe PATH --i-confirm-motor-disconnected "
-                "[--lock PATH] [--socket PATH]");
+                "[--log NEW_PATH] [--lock PATH] [--socket PATH]");
         }
     }
     if (!runtime_loaded || !recipe_loaded || !options.motor_disconnected) {
@@ -137,6 +142,10 @@ int run(const Options& options)
     SupervisorCommandMailbox commands;
     SupervisorTelemetryExchange telemetry;
     std::atomic<bool> shutdown_requested {false};
+    std::atomic<bool> log_stop_requested {false};
+    std::atomic<bool> log_ready {false};
+    CharacterizationLogQueue log_queue;
+    std::atomic<bool> log_success {true};
     SystemdNotifier notifier;
     SupervisorIpcServer ipc(commands, telemetry, clock, notifier,
                             shutdown_requested, options.runtime.socket_path);
@@ -156,9 +165,38 @@ int run(const Options& options)
             ipc_success = ipc.run();
         }
     });
+    // Create the writer before MCL_FUTURE. It owns all filesystem access and
+    // drains fixed-size records published by the control thread.
+    std::thread log_thread;
+    if (!options.log_path.empty()) {
+        log_thread = std::thread([&] {
+            log_success.store(write_characterization_log(
+                options.log_path, options.recipe.recipe_id, log_queue,
+                log_stop_requested, log_ready));
+        });
+        for (int attempt = 0;
+             attempt < 1000 && !log_ready.load() && log_thread.joinable() &&
+             log_success.load();
+             ++attempt) {
+            usleep(1000);
+        }
+        if (!log_ready.load()) {
+            shutdown_requested.store(true);
+            log_stop_requested.store(true);
+            ipc_thread.join();
+            log_thread.join();
+            backend.shutdown();
+            std::cerr << "characterization log could not be created\n";
+            return EXIT_FAILURE;
+        }
+    }
     if (!configure_realtime_process(options.runtime, realtime)) {
         shutdown_requested.store(true);
         ipc_thread.join();
+        log_stop_requested.store(true);
+        if (log_thread.joinable()) {
+            log_thread.join();
+        }
         backend.shutdown();
         return EXIT_FAILURE;
     }
@@ -174,6 +212,10 @@ int run(const Options& options)
     if (!ipc.ready() || !scheduler.start(clock)) {
         shutdown_requested.store(true);
         ipc_thread.join();
+        log_stop_requested.store(true);
+        if (log_thread.joinable()) {
+            log_thread.join();
+        }
         backend.shutdown();
         return EXIT_FAILURE;
     }
@@ -303,6 +345,23 @@ int run(const Options& options)
         report.elapsed_drive_s = controller.elapsed_drive_s();
         report.estimator_primed = estimator_primed;
         telemetry.publish(report);
+        CharacterizationLogRecord log_record {};
+        log_record.tick = ticks + 1U;
+        log_record.release_time_ns = release.release_time_ns;
+        log_record.runtime_state = report.runtime_state;
+        log_record.faults = report.faults;
+        log_record.raw_sample = report.raw_sample;
+        log_record.estimated_state = report.estimated_state;
+        log_record.requested_action = result.runtime.requested_action;
+        log_record.applied_action = result.runtime.applied_action;
+        log_record.configured = report.configured;
+        log_record.estimator_primed = report.estimator_primed;
+        log_record.recipe_complete = report.recipe_complete;
+        log_record.recipe_aborted = report.recipe_aborted;
+        log_record.elapsed_drive_s = report.elapsed_drive_s;
+        if (log_thread.joinable()) {
+            log_queue.publish(log_record);
+        }
         ++ticks;
         if (!success) {
             break;
@@ -315,13 +374,20 @@ int run(const Options& options)
     success = backend.apply(safe_action()) && backend.shutdown() && success;
     notifier.notify("STOPPING=1\nSTATUS=safe shutdown");
     ipc_thread.join();
+    log_stop_requested.store(true);
+    if (log_thread.joinable()) {
+        log_thread.join();
+    }
     std::cout << "CHARACTERIZATION_STOPPED ticks=" << ticks
               << " complete=" << controller.complete()
               << " aborted="
               << (controller.aborted() || external_recipe_abort)
               << " drive_elapsed_ms=" << controller.elapsed_drive_s() * 1000.0
               << '\n';
-    return success && ipc_success ? EXIT_SUCCESS : EXIT_FAILURE;
+    return success && ipc_success && log_success.load() &&
+                   log_queue.dropped() == 0
+               ? EXIT_SUCCESS
+               : EXIT_FAILURE;
 }
 } // namespace
 

@@ -3,6 +3,7 @@ add_library(
   src/posix_runtime.cpp
   src/process_runtime.cpp
   src/characterization_recipe.cpp
+  src/characterization_log.cpp
   src/supervisor_ipc.cpp
 )
 find_package(Threads REQUIRED)
@@ -134,6 +135,18 @@ if(BUILD_TESTING)
     COMMAND
       blue_characterization_recipe_test
       "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_initial_scope.yaml"
+  )
+
+  add_executable(
+    blue_characterization_log_test
+    tests/characterization_log_test.cpp
+  )
+  target_link_libraries(
+    blue_characterization_log_test PRIVATE pidpendulum_blue_runtime
+  )
+  add_test(
+    NAME blue_characterization_log_test
+    COMMAND blue_characterization_log_test
   )
 
   add_test(

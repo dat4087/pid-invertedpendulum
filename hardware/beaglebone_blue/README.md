@@ -116,6 +116,16 @@ pidpendulum_runtime_characterize \
   --i-confirm-motor-disconnected
 ```
 
+Add `--log results/run.jsonl` to create a new structured telemetry artifact.
+The daemon refuses to overwrite an existing path. A dedicated non-real-time
+thread writes metadata, every published 200 Hz record, and a final dropped-record
+count; the control thread performs only a fixed-capacity, nonblocking queue
+publish. Any dropped record or writer failure makes the process exit
+unsuccessfully. The JSONL includes monotonic release/sample times, raw E1/AI0
+and battery data, the arm estimate, requested/applied actions, lifecycle state,
+faults, priming, and recipe progress. Create the parent result directory before
+starting the daemon.
+
 A passing run does not authorize connecting or energizing the motor. External
 current measurement and an independent cutoff/watchdog remain prerequisites for
 connected-motor characterization.

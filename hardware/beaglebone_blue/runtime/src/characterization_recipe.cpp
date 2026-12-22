@@ -9,6 +9,25 @@
 namespace pidpendulum {
 namespace {
 
+/// Restrict identities to an unquoted JSON-safe, path-independent alphabet.
+bool valid_identifier(const std::string& value) noexcept
+{
+    if (value.empty() || value.size() > 64U) {
+        return false;
+    }
+    for (const char character : value) {
+        const bool accepted =
+            (character >= 'a' && character <= 'z') ||
+            (character >= 'A' && character <= 'Z') ||
+            (character >= '0' && character <= '9') || character == '-' ||
+            character == '_' || character == '.';
+        if (!accepted) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// Strip surrounding ASCII whitespace without accepting YAML transformations.
 std::string trim(const std::string& value)
 {
@@ -113,7 +132,9 @@ bool load_motor_characterization_recipe(
             }
             fields |= bit;
         }
-        const bool valid = fields == all_fields && parsed.motor_channel == 1 &&
+        const bool valid = fields == all_fields &&
+                           valid_identifier(parsed.recipe_id) &&
+                           parsed.motor_channel == 1 &&
                            parsed.duty != 0.0 &&
                            std::abs(parsed.duty) <= 0.05 &&
                            parsed.duration_ms > 0 && parsed.duration_ms <= 100 &&

@@ -8,7 +8,7 @@
   "required": ["schema_version", "recipe_id", "motor_channel", "duty", "duration_ms", "maximum_duty", "maximum_duty_slew_per_s", "maximum_abs_arm_speed_rad_s", "minimum_battery_voltage_v", "maximum_battery_voltage_v", "terminal_bridge_mode", "cooldown_ms"],
   "properties": {
     "schema_version": {"description": "Configuration format version.", "const": 1},
-    "recipe_id": {"description": "Stable experiment-recipe identity.", "type": "string", "minLength": 1},
+    "recipe_id": {"description": "Stable experiment-recipe identity using a JSON-safe identifier alphabet.", "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9._-]+$"},
     "motor_channel": {"description": "Blue motor output; the first characterization slice permits only M1.", "const": 1},
     "duty": {"description": "Signed normalized pulse request.", "type": "number", "minimum": -0.05, "maximum": 0.05, "not": {"const": 0}},
     "duration_ms": {"description": "Maximum cumulative DRIVE time in milliseconds.", "type": "integer", "minimum": 1, "maximum": 100},

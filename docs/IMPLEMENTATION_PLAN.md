@@ -278,6 +278,13 @@ telemetry. The executable still requires explicit motor-disconnected
 confirmation; target build and open-connector validation are required before
 this slice is considered complete, and neither authorizes a connected motor.
 
+Open-connector validation has now confirmed repeated visible M1 pulse streams,
+the 0 V START interlock, exact 100 ms native expiry, automatic disarm, and
+non-repetition without CONFIGURE. The next slice adds a fixed-capacity SPSC
+telemetry queue and non-real-time JSONL writer so target experiments retain raw
+sensor, estimate, action, timing, lifecycle, fault, and recipe evidence without
+filesystem access in the 200 Hz control owner.
+
 ### Deliverables
 
 - Implement the `librobotcontrol` M1 backend with explicit DRIVE, COAST, BRAKE,

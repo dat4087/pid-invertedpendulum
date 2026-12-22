@@ -173,6 +173,19 @@ watchdog disconnect, fuse/current-limited 2S source, external current
 measurement, cleared swept volume, and the gates in `BRINGUP.md`. Never use a
 prolonged stall test.
 
+### Open-connector M1 validation ledger
+
+The 2026-12-21 motor-disconnected validation used the native
+`m1-initial-scope-v1` recipe, a battery-powered HANMATEK HO52 connected across
+M1, and a measured 7.54--7.64 V battery rail. Repeated runs visibly produced
+the expected PWM pulse stream. Native telemetry reported exactly 0.100 s of
+DRIVE at 0.05 requested duty, normal recipe completion, zero faults, automatic
+return to DISARMED/STANDBY, and refusal to repeat from another START without a
+new CONFIGURE. A separate 0 V run proved START remained rejected with generation
+zero and no DRIVE time. These results validate the open-connector software and
+M1 signal path only; they do not validate motor current, polarity, motion, or
+connected-load safety.
+
 | ID | Measurement | Procedure | Required output / acceptance |
 | --- | --- | --- | --- |
 | MOT-001 | Winding resistance | Use a low-energy four-wire or validated voltage/current method in both polarities and at recorded temperature | Resistance and temperature coefficient/uncertainty |
