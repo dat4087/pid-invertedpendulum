@@ -259,7 +259,7 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
   build-essential cmake ninja-build pkg-config git gdb gdbserver \
   clang-format rsync curl tar ca-certificates \
   python3 python3-dev python3-venv python3-pip python3-setuptools \
-  python3-wheel python3-pytest \
+  python3-wheel python3-pytest python3-yaml \
   ccache valgrind cppcheck lcov jq tree i2c-tools libcap2-bin
 ```
 
@@ -277,6 +277,7 @@ a compatible baseline:
 | Python | 3.7.3 |
 | pip | 18.1 |
 | pytest | 3.10.1 |
+| PyYAML | 3.13 |
 | ccache | 3.6 |
 | Valgrind | 3.14.0 |
 | Cppcheck | 1.86 |
@@ -520,6 +521,28 @@ response, not isolated motor friction or inertia. Native logs can be reduced to 
 `python -m pidpendulum.motor_characterization_report`; Blue does not measure
 motor current, so the report deliberately leaves external current observations
 separate.
+
+The contiguous detached-arm runner requires Debian package `python3-yaml` in
+addition to the documented native toolchain. Run it as root because it owns the
+native motor process and its Unix socket. The v1 experiment waits 10 seconds
+before its first daemon, executes 130 independently bounded pulses, records
+every generated recipe/native log plus an atomic progress manifest, and stops
+on the first fault, invalid sensor, voltage excursion, timeout, abort, or
+unsettled arm. A typical Blue invocation from the repository root is:
+
+```sh
+sudo env PYTHONPATH="$PWD/python" python3 -m pidpendulum.motor_system_id \
+  --experiment config/motor_system_id/detached_arm_system_id.yaml \
+  --execute \
+  --executable "$PWD/build/hardware/beaglebone_blue/runtime/pidpendulum_runtime_characterize" \
+  --runtime-config "$PWD/config/runtime/blue_dry_run.yaml" \
+  --output "$PWD/results/detached-arm-system-id-RUN_ID"
+```
+
+The operator must confirm that the pendulum is removed, the swept arm volume is
+clear, and the cutoff is accessible before connecting the battery. The battery
+remains connected for the contiguous run; native STANDBY and measured settling
+separate pulses.
 
 The repository contains review-only deployment artifacts in `deploy/systemd/`
 and a no-I/O profile in `config/runtime/blue_dry_run.yaml`. Before installation,

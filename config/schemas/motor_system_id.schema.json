@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "motor_system_id.schema.json",
+  "title": "Detached-arm contiguous motor system-identification experiment",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "experiment_id", "random_seed", "repetitions", "minimum_settle_s", "settled_window_s", "maximum_settle_s", "block_pause_s", "encoder_settle_counts", "maximum_settled_speed_rad_s", "minimum_battery_voltage_v", "maximum_battery_voltage_v", "conditions"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "experiment_id": {"const": "detached-arm-system-id-v1"},
+    "random_seed": {"type": "integer"},
+    "repetitions": {"const": 5},
+    "minimum_settle_s": {"const": 5.0},
+    "settled_window_s": {"const": 1.0},
+    "maximum_settle_s": {"const": 20.0},
+    "block_pause_s": {"const": 10.0},
+    "encoder_settle_counts": {"const": 2},
+    "maximum_settled_speed_rad_s": {"const": 0.05},
+    "minimum_battery_voltage_v": {"const": 6.5},
+    "maximum_battery_voltage_v": {"const": 8.5},
+    "conditions": {
+      "type": "array",
+      "minItems": 13,
+      "maxItems": 13,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["condition_id", "duty", "duration_ms"],
+        "properties": {
+          "condition_id": {"type": "string", "pattern": "^d[0-9]{3}-t[0-9]{3}$"},
+          "duty": {"type": "number", "exclusiveMinimum": 0, "maximum": 0.75},
+          "duration_ms": {"type": "integer", "minimum": 25, "maximum": 500, "multipleOf": 5}
+        }
+      }
+    }
+  }
+}

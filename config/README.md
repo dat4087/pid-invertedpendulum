@@ -29,3 +29,15 @@ python -m pidpendulum.motor_characterization_report \
   --log=-20%=results/negative20.jsonl \
   --output results/motor-response.md
 ```
+
+`motor_system_id/detached_arm_system_id.yaml` defines the reproducible
+pendulum-detached contiguous experiment. It contains 13 unsigned
+duty/duration conditions, five balanced repetitions, seed 4087, 5 s adaptive
+settling, and 10 s block pauses. Both signs produce 130 total pulses. Generate
+and inspect its immutable order without hardware using:
+
+```sh
+PYTHONPATH=python python -m pidpendulum.motor_system_id \
+  --experiment config/motor_system_id/detached_arm_system_id.yaml \
+  --plan-output build/detached-arm-system-id-plan.json
+```

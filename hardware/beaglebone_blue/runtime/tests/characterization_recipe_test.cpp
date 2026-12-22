@@ -176,6 +176,72 @@ void test_sweep_pulses_are_exactly_bounded(char* paths[])
     }
 }
 
+// Generated contiguous-run files receive authority only when their exact ID,
+// sign, magnitude, duration, and common bounds match the native matrix.
+void test_system_id_matrix_is_exactly_bounded()
+{
+    struct Case {
+        const char* condition;
+        double duty;
+        int duration_ms;
+    };
+    const Case cases[] = {
+        {"d125-t250", 0.125, 250}, {"d150-t250", 0.15, 250},
+        {"d200-t100", 0.20, 100}, {"d200-t250", 0.20, 250},
+        {"d200-t500", 0.20, 500}, {"d250-t250", 0.25, 250},
+        {"d250-t500", 0.25, 500}, {"d350-t100", 0.35, 100},
+        {"d350-t250", 0.35, 250}, {"d500-t050", 0.50, 50},
+        {"d500-t100", 0.50, 100}, {"d750-t025", 0.75, 25},
+        {"d750-t050", 0.75, 50},
+    };
+    for (const auto& item : cases) {
+        for (const int sign : {-1, 1}) {
+            MotorCharacterizationRecipe recipe;
+            recipe.recipe_id = std::string("m1-sysid-") + item.condition +
+                               (sign > 0 ? "-positive-v1" : "-negative-v1");
+            recipe.motor_channel = 1;
+            recipe.duty = sign * item.duty;
+            recipe.duration_ms = item.duration_ms;
+            recipe.maximum_duty = item.duty;
+            recipe.maximum_duty_slew_per_s = 200.0 * item.duty;
+            recipe.maximum_abs_arm_speed_rad_s = 12.0;
+            recipe.minimum_battery_voltage_v = 6.5;
+            recipe.maximum_battery_voltage_v = 8.5;
+            recipe.terminal_bridge_mode = BridgeMode::standby;
+            recipe.cooldown_ms = 5'000;
+            assert(admits_attended_connected_recipe(recipe));
+
+            recipe.duration_ms += 5;
+            assert(!admits_attended_connected_recipe(recipe));
+        }
+    }
+}
+
+// Exercise the strict flat-YAML loader at the experiment's maximum duty. This
+// complements the in-memory matrix test and guards parser ceilings separately.
+void test_system_id_maximum_recipe_loads()
+{
+    const std::string path = "/tmp/pidpendulum-system-id-maximum.yaml";
+    std::ofstream output(path);
+    output << "schema_version: 1\n"
+              "recipe_id: m1-sysid-d750-t050-positive-v1\n"
+              "motor_channel: 1\n"
+              "duty: 0.75\n"
+              "duration_ms: 50\n"
+              "maximum_duty: 0.75\n"
+              "maximum_duty_slew_per_s: 150.0\n"
+              "maximum_abs_arm_speed_rad_s: 12.0\n"
+              "minimum_battery_voltage_v: 6.5\n"
+              "maximum_battery_voltage_v: 8.5\n"
+              "terminal_bridge_mode: standby\n"
+              "cooldown_ms: 5000\n";
+    output.close();
+    MotorCharacterizationRecipe recipe;
+    assert(load_motor_characterization_recipe(path, recipe));
+    assert(admits_attended_connected_recipe(recipe));
+    std::remove(path.c_str());
+}
+
 // A duplicate authority field must fail rather than relying on first- or
 // last-value YAML behavior that could differ between host and target readers.
 void test_duplicate_field_is_rejected(const char* valid_path)
@@ -203,6 +269,8 @@ int main(int argc, char* argv[])
     test_motion_pulse_is_exactly_bounded(argv[4]);
     test_reverse_pulse_is_exactly_bounded(argv[5]);
     test_sweep_pulses_are_exactly_bounded(&argv[6]);
+    test_system_id_matrix_is_exactly_bounded();
+    test_system_id_maximum_recipe_loads();
     test_duplicate_field_is_rejected(argv[1]);
     return 0;
 }

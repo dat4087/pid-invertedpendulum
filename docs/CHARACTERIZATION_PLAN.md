@@ -248,6 +248,21 @@ but sequential sampling, ADC variation, and battery state are confounded.
 Repeated interleaved trials with measured current are required before assigning
 the speed difference to motor, gearbox, driver, or supply.
 
+The maintained `detached-arm-system-id-v1` experiment supplies that repetition
+without requiring motor-current telemetry. Its 13 magnitude/duration pairs span
+12.5--75% duty and 25--500 ms, use both signs, and repeat in five balanced
+blocks for 130 pulses. The first block qualifies peak duty progressively;
+subsequent pair order and sign-first order are deterministic randomizations from
+seed 4087. A pulse is followed by at least 5 s in STANDBY and must then remain
+within 2 encoder counts and 0.05 rad/s for 1 s. Failure to settle within 20 s
+aborts the run. The last pulse of each block waits at least 10 s.
+
+Because current is unavailable, identification from this dataset is limited to
+lumped duty-to-motion parameters: deadband, directional gain, effective
+inertia/torque ratio, Coulomb friction, and viscous/electrical damping. It
+cannot independently separate winding current, torque constant, gearbox
+efficiency, driver loss, and mechanical inertia.
+
 ## 7. Coupled mechanical characterization
 
 | ID | Measurement | Procedure | Required output / acceptance |

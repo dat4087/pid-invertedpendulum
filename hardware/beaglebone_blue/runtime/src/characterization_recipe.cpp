@@ -136,13 +136,13 @@ bool load_motor_characterization_recipe(
                            valid_identifier(parsed.recipe_id) &&
                            parsed.motor_channel == 1 &&
                            parsed.duty != 0.0 &&
-                           std::abs(parsed.duty) <= 0.25 &&
-                           parsed.duration_ms > 0 && parsed.duration_ms <= 250 &&
+                           std::abs(parsed.duty) <= 0.75 &&
+                           parsed.duration_ms > 0 && parsed.duration_ms <= 500 &&
                            parsed.maximum_duty > 0.0 &&
-                           parsed.maximum_duty <= 0.25 &&
+                           parsed.maximum_duty <= 0.75 &&
                            std::abs(parsed.duty) <= parsed.maximum_duty &&
                            parsed.maximum_duty_slew_per_s > 0.0 &&
-                           parsed.maximum_duty_slew_per_s <= 50.0 &&
+                           parsed.maximum_duty_slew_per_s <= 150.0 &&
                            parsed.maximum_abs_arm_speed_rad_s > 0.0 &&
                            parsed.minimum_battery_voltage_v >= 6.5 &&
                            parsed.maximum_battery_voltage_v <= 8.5 &&
@@ -214,6 +214,50 @@ ConnectedTestDenial evaluate_connected_test_admission(
 bool admits_attended_connected_recipe(
     const MotorCharacterizationRecipe& recipe) noexcept
 {
+    struct AllowedSystemIdRecipe {
+        const char* id;
+        double duty;
+        int duration_ms;
+    };
+    // This table is the native authority for generated contiguous-run recipes.
+    // Every sign/duty/duration combination is explicit; configuration cannot
+    // expand the experiment beyond these reviewed pulse energies.
+    static constexpr AllowedSystemIdRecipe system_id_recipes[] = {
+        {"m1-sysid-d125-t250-positive-v1", 0.125, 250},
+        {"m1-sysid-d125-t250-negative-v1", -0.125, 250},
+        {"m1-sysid-d150-t250-positive-v1", 0.15, 250},
+        {"m1-sysid-d150-t250-negative-v1", -0.15, 250},
+        {"m1-sysid-d200-t100-positive-v1", 0.20, 100},
+        {"m1-sysid-d200-t100-negative-v1", -0.20, 100},
+        {"m1-sysid-d200-t250-positive-v1", 0.20, 250},
+        {"m1-sysid-d200-t250-negative-v1", -0.20, 250},
+        {"m1-sysid-d200-t500-positive-v1", 0.20, 500},
+        {"m1-sysid-d200-t500-negative-v1", -0.20, 500},
+        {"m1-sysid-d250-t250-positive-v1", 0.25, 250},
+        {"m1-sysid-d250-t250-negative-v1", -0.25, 250},
+        {"m1-sysid-d250-t500-positive-v1", 0.25, 500},
+        {"m1-sysid-d250-t500-negative-v1", -0.25, 500},
+        {"m1-sysid-d350-t100-positive-v1", 0.35, 100},
+        {"m1-sysid-d350-t100-negative-v1", -0.35, 100},
+        {"m1-sysid-d350-t250-positive-v1", 0.35, 250},
+        {"m1-sysid-d350-t250-negative-v1", -0.35, 250},
+        {"m1-sysid-d500-t050-positive-v1", 0.50, 50},
+        {"m1-sysid-d500-t050-negative-v1", -0.50, 50},
+        {"m1-sysid-d500-t100-positive-v1", 0.50, 100},
+        {"m1-sysid-d500-t100-negative-v1", -0.50, 100},
+        {"m1-sysid-d750-t025-positive-v1", 0.75, 25},
+        {"m1-sysid-d750-t025-negative-v1", -0.75, 25},
+        {"m1-sysid-d750-t050-positive-v1", 0.75, 50},
+        {"m1-sysid-d750-t050-negative-v1", -0.75, 50},
+    };
+    bool system_id_pulse = false;
+    for (const auto& allowed : system_id_recipes) {
+        if (recipe.recipe_id == allowed.id && recipe.duty == allowed.duty &&
+            recipe.duration_ms == allowed.duration_ms) {
+            system_id_pulse = true;
+            break;
+        }
+    }
     const bool first_pulse =
         recipe.recipe_id == "m1-first-connected-candidate-v1" &&
         std::abs(recipe.duty) == 0.02 && recipe.duration_ms == 50 &&
@@ -249,19 +293,25 @@ bool admits_attended_connected_recipe(
         recipe.maximum_duty == std::abs(recipe.duty) &&
         recipe.maximum_duty_slew_per_s == 200.0 * std::abs(recipe.duty) &&
         recipe.maximum_abs_arm_speed_rad_s == 5.0;
+    const bool system_id_bounds =
+        system_id_pulse && recipe.maximum_duty == std::abs(recipe.duty) &&
+        recipe.maximum_duty_slew_per_s == 200.0 * std::abs(recipe.duty) &&
+        recipe.maximum_abs_arm_speed_rad_s == 12.0 &&
+        recipe.cooldown_ms >= 5'000;
     return (first_pulse || second_pulse || motion_pulse || reverse_pulse ||
-            sweep_pulse) &&
+            sweep_pulse || system_id_bounds) &&
            recipe.motor_channel == 1 &&
            std::isfinite(recipe.duty) &&
-           ((sweep_pulse && recipe.maximum_abs_arm_speed_rad_s == 5.0) ||
+           ((system_id_pulse && recipe.maximum_abs_arm_speed_rad_s == 12.0) ||
+            (sweep_pulse && recipe.maximum_abs_arm_speed_rad_s == 5.0) ||
             ((motion_pulse || reverse_pulse) &&
              recipe.maximum_abs_arm_speed_rad_s == 2.0) ||
-            (!(motion_pulse || reverse_pulse || sweep_pulse) &&
+            (!(motion_pulse || reverse_pulse || sweep_pulse || system_id_pulse) &&
              recipe.maximum_abs_arm_speed_rad_s == 1.0)) &&
            recipe.minimum_battery_voltage_v == 6.5 &&
            recipe.maximum_battery_voltage_v == 8.5 &&
            recipe.terminal_bridge_mode == BridgeMode::standby &&
-           recipe.cooldown_ms >= 10'000;
+           (system_id_pulse || recipe.cooldown_ms >= 10'000);
 }
 
 } // namespace pidpendulum
