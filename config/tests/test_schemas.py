@@ -14,6 +14,7 @@ CONFIG_KINDS = (
     "reversal",
     "swingup",
     "hybrid",
+    "hybrid_robustness",
     "plant",
     "calibration",
     "controller",
@@ -34,7 +35,13 @@ def load_schema(kind):
     """Load the schema corresponding to one versioned configuration directory."""
     # ``rstrip`` handles the historical plural directories, while analysis is
     # already singular and would otherwise be incorrectly reduced to analysi.
-    schema_name = kind if kind == "analysis" else kind.rstrip("s")
+    # Most directory names are already exact schema stems. Preserve words such
+    # as ``analysis`` and ``robustness`` whose trailing s is not a plural, and
+    # singularize only the two historical plural directory names.
+    schema_name = {
+        "experiments": "experiment",
+        "scenarios": "scenario",
+    }.get(kind, kind)
     with (CONFIG_ROOT / "schemas" / f"{schema_name}.schema.json").open() as stream:
         return json.load(stream)
 

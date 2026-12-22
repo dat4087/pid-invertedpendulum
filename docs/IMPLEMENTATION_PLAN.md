@@ -243,6 +243,15 @@ Motor power remains physically disconnected.
 This phase begins only after the powered-test gates in the
 [bring-up guide](BRINGUP.md) pass.
 
+Status: in progress. The first motor-disconnected slice adds an allocation-free
+native one-shot pulse with immutable duty, cumulative DRIVE duration, arm-speed
+trip, sticky completion/abort, and a non-DRIVE terminal mode. The Blue dry-run
+daemon exercises a compiled-in 5%/100 ms recipe through lifecycle, lease,
+scheduler, limiter, telemetry, and supervisor IPC. Unit and process-integration
+tests prove the pulse expires without a Python STOP and cannot resume without a
+disarmed reset. No librobotcontrol motor backend exists yet, so this slice
+cannot energize M1 and does not satisfy the powered-test gate.
+
 ### Deliverables
 
 - Implement the `librobotcontrol` M1 backend with explicit DRIVE, COAST, BRAKE,
@@ -340,6 +349,16 @@ gate. Peak simulated arm speed is about 7.86 rad/s. This is one nominal modeled
 trajectory, not a robustness result or hardware authorization. The swing-up
 law, hybrid supervisor, and capture policy are still Python-only; only the
 balance child has a deployable C++ implementation.
+
+The first fixed-controller native-balance hybrid sensitivity sweep passes 11
+of 17 versioned cases. It fails for pendulum inertia -20%, both ±15% pendulum
+mass cases, weak-drive/6.5 V operation, 10 ms observation delay, and combined
+adverse assumptions. Noise, a 0.3 rad sensor dead zone, periodic two-tick
+dropout, 5 ms delay, arm-inertia and damping bounds, and the configured release
+perturbation pass. These engineering bounds are not characterized
+distributions. Time-localized bumps, continuous jitter, bus sag, temperature,
+and repeated capture attempts remain gaps, so the approved-envelope gate stays
+open.
 
 ### Deliverables
 

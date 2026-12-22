@@ -7,7 +7,9 @@ from pidpendulum.simulator.balance_evaluation import load_upright_observer_confi
 from pidpendulum.simulator.hybrid_evaluation import (
     HybridEvaluationConfig,
     load_hybrid_config,
+    load_hybrid_robustness_config,
     run_hybrid_evaluation,
+    run_hybrid_robustness_evaluation,
 )
 
 
@@ -41,3 +43,23 @@ def test_hybrid_config_rejects_capture_hysteresis_reversal():
         assert "exit bounds" in str(error)
     else:
         raise AssertionError("reversed capture hysteresis was accepted")
+
+
+def test_hybrid_robustness_sweep_preserves_identity_and_nominal_acceptance():
+    """Protect fixed-controller case order and the nominal end-to-end baseline.
+
+    Individual adverse cases are sensitivity evidence and are not required to
+    pass. The nominal case must remain accepted, while stable identities allow
+    failures to be compared without relying on incidental tuple positions.
+    """
+    config = load_hybrid_config("config/hybrid/hybrid_nominal.yaml")
+    observer = load_upright_observer_config("config/balance/upright_observer.yaml")
+    robustness = load_hybrid_robustness_config(
+        "config/hybrid_robustness/hybrid_robustness.yaml"
+    )
+    summaries = run_hybrid_robustness_evaluation(config, observer, robustness)
+    assert tuple(summary.case_id for summary in summaries) == tuple(
+        case.case_id for case in robustness.cases
+    )
+    assert summaries[0].case_id == "nominal"
+    assert summaries[0].hybrid.accepted

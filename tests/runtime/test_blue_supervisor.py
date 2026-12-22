@@ -144,6 +144,43 @@ def test_protocol_rejects_malformed_oversized_and_signed_identity(dry_runtime):
         client.request("START -1")
 
 
+def test_native_characterization_pulse_expires_without_supervisor_stop(dry_runtime):
+    """Prove native elapsed time ends DRIVE while the lease remains valid.
+
+    The dry-run recipe requests 5% duty for at most 100 ms. Python deliberately
+    sends no STOP during that interval, protecting the requirement that a hung
+    or disconnected client cannot extend a physical characterization pulse.
+    """
+    _process, socket_path, _lock_path = dry_runtime
+    client = BlueSupervisorClient(socket_path)
+    client.configure()
+    _wait_until(lambda: client.status()["configured"] == "1")
+    client.start(1)
+
+    def active_status():
+        """Return telemetry after the bounded native recipe requests DRIVE."""
+        status = client.status()
+        return status if status["requested_bridge"] == "3" else None
+
+    active = _wait_until(active_status)
+    assert float(active["requested_duty"]) == pytest.approx(0.05)
+
+    def completed_status():
+        """Return telemetry once pulse time expires without a lifecycle fault."""
+        status = client.status()
+        return (
+            status
+            if status["state"] == "ARMED_MANUAL" and status["requested_bridge"] == "0"
+            else None
+        )
+
+    completed = _wait_until(completed_status)
+    assert completed["faults"] == "0"
+    assert float(completed["applied_duty"]) == 0.0
+    client.stop()
+    _wait_until(lambda: client.status()["state"] == "DISARMED")
+
+
 def test_second_daemon_cannot_acquire_backend_ownership(dry_runtime):
     """Require a second process sharing the owner lock to fail before serving IPC."""
     first, _first_socket, lock_path = dry_runtime

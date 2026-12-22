@@ -155,7 +155,6 @@ public:
 void consume_supervisor_commands(SupervisorCommandMailbox& mailbox,
                                  SupervisorLease& lease, ModeManager& mode,
                                  RuntimeEngine& engine,
-                                 ManualController& controller,
                                  bool& configured,
                                  std::atomic<bool>& shutdown_requested) noexcept
 {
@@ -166,16 +165,12 @@ void consume_supervisor_commands(SupervisorCommandMailbox& mailbox,
             if (mode.state() == RuntimeState::disarmed &&
                 mode.latched_faults() == Fault::none &&
                 engine.reset_while_disarmed()) {
-                controller.set_request(0.05, true);
                 configured = true;
             }
             break;
         case SupervisorCommandType::start:
             if (configured && mode.state() == RuntimeState::disarmed &&
                 lease.start(command.generation, command.receipt_time_ns)) {
-                // STOP resets controller state. Reapply the validated fixed
-                // configuration only after a fresh generation is accepted.
-                controller.set_request(0.05, true);
                 if (!mode.arm_manual(true)) {
                     lease.revoke();
                 }
@@ -241,7 +236,11 @@ int run(const Options& options)
     PosixMonotonicClock clock;
     DryRunBackend backend(clock);
     DryRunEstimator estimator;
-    ManualController controller;
+    // This no-I/O recipe mirrors the first characterization pulse without
+    // initializing librobotcontrol. Native elapsed-time and overspeed bounds
+    // therefore receive scheduler/lease integration coverage before M1 exists.
+    BoundedPulseController controller(
+        BoundedPulseConfig {0.05, 0.1, 5.0, BridgeMode::standby});
     StateSafetySupervisor safety(
         SafetyPolicy {Validity::arm_position | Validity::pendulum_position |
                           Validity::arm_velocity | Validity::pendulum_velocity,
@@ -332,8 +331,8 @@ int run(const Options& options)
             break;
         }
 
-        consume_supervisor_commands(commands, lease, mode, engine, controller,
-                                    configured, shutdown_requested);
+        consume_supervisor_commands(commands, lease, mode, engine, configured,
+                                    shutdown_requested);
         RuntimeHealth health {};
         health.shutdown_requested =
             stop_requested || shutdown_requested.load();

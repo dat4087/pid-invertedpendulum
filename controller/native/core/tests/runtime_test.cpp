@@ -175,6 +175,49 @@ void test_disabled_and_manual_controllers_reset_safe()
            BridgeMode::standby);
 }
 
+// The native controller, rather than Python or IPC timing, must own the pulse
+// deadline so a disconnected or stalled supervisor cannot extend motor output.
+void test_bounded_pulse_completes_once_and_requires_safe_reset()
+{
+    BoundedPulseController pulse(
+        BoundedPulseConfig {0.05, 0.02, 5.0, BridgeMode::coast});
+    const EstimatedState state = valid_state();
+    for (int tick = 0; tick < 4; ++tick) {
+        const Action action = pulse.step(state, 0.005);
+        assert(action.bridge_mode == BridgeMode::drive);
+        assert(action.duty == 0.05);
+    }
+    assert(std::abs(pulse.elapsed_drive_s() - 0.02) < 1e-12);
+    assert(pulse.step(state, 0.005).bridge_mode == BridgeMode::coast);
+    assert(pulse.complete());
+    assert(!pulse.aborted());
+    assert(pulse.step(state, 0.005).bridge_mode == BridgeMode::coast);
+
+    pulse.reset();
+    assert(!pulse.complete());
+    assert(pulse.step(state, 0.005).bridge_mode == BridgeMode::drive);
+}
+
+// Invalid speed or recipe data must terminate locally before final lifecycle,
+// safety, slew, and backend boundaries independently apply their own checks.
+void test_bounded_pulse_aborts_on_overspeed_or_invalid_configuration()
+{
+    BoundedPulseController pulse(
+        BoundedPulseConfig {-0.04, 0.05, 2.0, BridgeMode::standby});
+    EstimatedState state = valid_state();
+    state.arm_velocity_rad_s = 2.0;
+    assert(pulse.step(state, 0.005).bridge_mode == BridgeMode::standby);
+    assert(pulse.aborted());
+    state.arm_velocity_rad_s = 0.0;
+    assert(pulse.step(state, 0.005).bridge_mode == BridgeMode::standby);
+
+    BoundedPulseController invalid(
+        BoundedPulseConfig {0.1, 0.0, 2.0, BridgeMode::drive});
+    assert(invalid.step(valid_state(), 0.005).bridge_mode ==
+           BridgeMode::standby);
+    assert(invalid.aborted());
+}
+
 } // namespace
 
 // Run every allocation-free unit case without introducing a test framework
@@ -187,5 +230,7 @@ int main()
     test_output_limiter_clamps_then_slews_and_resets_on_safe_mode();
     test_output_limiter_rejects_nonfinite_or_invalid_time();
     test_disabled_and_manual_controllers_reset_safe();
+    test_bounded_pulse_completes_once_and_requires_safe_reset();
+    test_bounded_pulse_aborts_on_overspeed_or_invalid_configuration();
     return 0;
 }

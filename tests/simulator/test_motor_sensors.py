@@ -49,9 +49,9 @@ def test_family_priors_reproduce_stall_current_and_no_load_speed():
 
 
 def test_encoder_and_adc_quantize_then_estimate_in_si_units():
-    """Verify one encoder count and upright ADC conversion within half an LSB."""
+    """Verify one measured-resolution encoder count and upright ADC conversion."""
     sensors = SensorModel()
-    state = PlantState(2.0 * math.pi / 1040.0, math.pi, 0.0, 0.0)
+    state = PlantState(2.0 * math.pi / 1080.0, math.pi, 0.0, 0.0)
     raw = sensors.sample(state, 1, 0, 7.4)
     assert raw.arm_encoder_count == 1
     assert raw.validity & Validity.PENDULUM_ADC
@@ -61,22 +61,55 @@ def test_encoder_and_adc_quantize_then_estimate_in_si_units():
     adc_resolution = (
         sensors.parameters.pendulum_electrical_span_rad / sensors.adc_max_count
     )
-    assert abs(estimated.pendulum_position_rad - math.pi) <= (
-        adc_resolution / 2.0 + 1e-15
+    # A cyclic absolute sensor cannot distinguish +pi from -pi at startup, so
+    # compare the shortest angular distance rather than an arbitrary turn index.
+    pendulum_error = math.atan2(
+        math.sin(estimated.pendulum_position_rad - math.pi),
+        math.cos(estimated.pendulum_position_rad - math.pi),
     )
+    assert abs(pendulum_error) <= adc_resolution / 2.0 + 1e-15
 
 
 def test_adc_electrical_gap_is_invalid_despite_continuous_mechanical_rotation():
-    """Prevent the WDD35D4 track gap from masquerading as a valid angle seam."""
+    """Model the measured floating WDD35D4 gap as arbitrary invalid counts."""
     sensors = SensorModel()
-    raw = sensors.sample(PlantState(0.0, -0.5 * math.pi, 0.0, 0.0), 1, 0, 7.4)
-    assert not raw.validity & Validity.PENDULUM_ADC
-    assert raw.pendulum_adc_count == sensors.adc_max_count
+    gap_center = math.radians(-20.612629594722)
+    first = sensors.sample(PlantState(0.0, gap_center, 0.0, 0.0), 1, 0, 7.4)
+    second = sensors.sample(PlantState(0.0, gap_center, 0.0, 0.0), 2, 0, 7.4)
+    assert not first.validity & Validity.PENDULUM_ADC
+    assert not second.validity & Validity.PENDULUM_ADC
+    assert first.pendulum_adc_count != second.pendulum_adc_count
+
+
+def test_default_pendulum_calibration_reproduces_cardinal_measurements():
+    """Lock the measured down, horizontal, upright, and horizontal ADC fit."""
+    sensors = SensorModel()
+    expected_counts = (3927, 2866, 1805, 744)
+    for index, (angle, expected) in enumerate(
+        zip(
+            (0.0, 0.5 * math.pi, math.pi, 1.5 * math.pi),
+            expected_counts,
+            strict=True,
+        ),
+        start=1,
+    ):
+        raw = sensors.sample(PlantState(0.0, angle, 0.0, 0.0), index, 0, 7.4)
+        assert raw.validity & Validity.PENDULUM_ADC
+        assert raw.pendulum_adc_count == pytest.approx(expected, abs=1)
 
 
 def test_estimator_unwraps_forward_and_reverse_across_invalid_track_gap():
     """Protect continuous multi-turn angle recovery on both gap-crossing directions."""
-    sensors = SensorModel()
+    # Use positive polarity here so the test angles read directly in electrical
+    # order; the default negative-polarity empirical mapping is protected by
+    # the separate cardinal-point calibration test above.
+    sensors = SensorModel(
+        SensorParameters(
+            pendulum_track_start_rad=-0.5 * math.pi + 0.05,
+            pendulum_electrical_span_rad=2.0 * math.pi - 0.1,
+            pendulum_sign=1,
+        )
+    )
     estimator = QuantizedStateEstimator(sensors.parameters)
     start = sensors.parameters.pendulum_track_start_rad
     span = sensors.parameters.pendulum_electrical_span_rad
@@ -204,14 +237,14 @@ def test_estimator_uses_sample_timestamp_and_reset_restores_warmup():
     estimator = QuantizedStateEstimator(sensors.parameters)
     first = sensors.sample(PlantState(), 1, 1_000_000, 7.4)
     second = sensors.sample(
-        PlantState(arm_position_rad=2.0 * math.pi / 1040.0),
+        PlantState(arm_position_rad=2.0 * math.pi / 1080.0),
         2,
         11_000_000,
         7.4,
     )
     assert not estimator.update(first, 0.005).validity & Validity.ARM_VELOCITY
     rate = estimator.update(second, 0.005).arm_velocity_rad_s
-    expected_raw_rate = (2.0 * math.pi / 1040.0) / 0.010
+    expected_raw_rate = (2.0 * math.pi / 1080.0) / 0.010
     expected_alpha = 1.0 - math.exp(-2.0 * math.pi * 8.0 * 0.010)
     assert rate == pytest.approx(expected_alpha * expected_raw_rate)
     estimator.reset()

@@ -86,6 +86,29 @@ Do not power the potentiometer from 5 V when its wiper is connected directly
 to the STM32 ADC. Supplying it from 3.3 V ensures that the ADC input remains
 within the MCU supply rails.
 
+For BeagleBone Blue, the installed sensor is excited from the 1.8 V ADC rail
+and its wiper is connected to AI0. Bench testing verified the full 0--4095 ADC
+range. The potentiometer wiper floats over its resistive-track gap, producing
+apparently random full-range counts rather than a clean 0/4095 transition.
+
+After mechanically indexing that gap before downward, the measured cardinal
+readings were:
+
+| Pendulum position | AI0 raw count |
+| --- | ---: |
+| Down, 6 o'clock | 3933 |
+| 9 o'clock | 2855 |
+| Upright, 12 o'clock | 1806 |
+| 3 o'clock | 746 |
+
+A least-squares fit gives `count = 3926.5 - 11.7889 * angle_deg`, where zero
+degrees is downward and positive angle follows the tested 6-to-9-to-12-to-3
+direction. Fit residuals at the four cardinal positions are within 11 counts,
+or approximately one degree. The implied valid electrical span is 347.361
+degrees and the invalid gap is 12.639 degrees wide, centered approximately
+20.613 degrees before downward. The physical frame/viewpoint still must be
+recorded before assigning this tested direction to the final controller sign.
+
 #### 6-pin motor and encoder assembly
 
 <img src="images/mg513p2012v-encoder-board.jpg" width="800"
@@ -96,38 +119,48 @@ optical encoder. The photograph shows two discrete three-lead sensors adjacent
 to the rotating magnet, two resistors marked `1301` (1.30 kohm), and a local
 decoupling capacitor `C1`. No regulator or logic-level translator is visible
 on this face of the board. The Chinese silkscreen identifies motor positive
-and negative, encoder ground, and encoder A/B connections. Component markings,
-the reverse-side traces, and the encoder supply label are not visible, so the
-sensor IC type and its guaranteed minimum supply voltage remain unknown.
+and negative, encoder ground and supply, and encoder A/B connections. The
+sensor IC markings remain unreadable, so the exact sensor type is unknown.
 
 An MG513P20 supplier specifies a 3.3--5 V Hall encoder for this motor family:
 [MG513P20 encoder specification](https://s2ins.com/product/dc-gear-motor-encoder-hall-260ppr-37mm-549rpm-mg513-dc12v-shaft-6mm-pid/).
-Combined with the photographed circuit, the estimated probability that this
-particular board operates correctly from 3.3 V is approximately **80%**. This
-is an engineering estimate, not a guaranteed rating. The two 1.30 kohm parts
-are plausibly A/B pull-up resistors; if so, powering the board from 3.3 V will
-also make the output-high voltage 3.3 V-compatible. That function must be
-confirmed by an unpowered resistance/continuity check because the photograph
-does not reveal enough of the traces.
+Bench testing subsequently confirmed that this installed encoder operates from
+3.3 V and that both channels switch between valid logic states as the arm is
+turned. Supply current was below the bench supply's useful display resolution.
+With power removed, both channel A-to-supply and channel B-to-supply resistance
+measured approximately 10 kohm. This symmetry supports the signal
+identification, but also shows that the visible `1301` components are not
+simple 1.30 kohm pull-ups measurable directly between each output and supply.
 
-Before connecting A or B to the BeagleBone Blue:
+The following cavity order is now confirmed by the board silkscreen,
+continuity/resistance measurements, and powered encoder testing. Numbering is
+from top to bottom **as the board-side connector appears in the photograph
+above**. The mating cable appears mirrored when viewed into its contact face.
 
-1. With power removed, measure resistance from encoder A to encoder supply and
-   from B to encoder supply. Values near 1.30 kohm would support the pull-up
-   interpretation.
-2. Apply current-limited 3.3 V to encoder supply and ground, leaving A/B
-   disconnected from the Blue.
-3. Turn the shaft and observe both channels with an oscilloscope or logic
-   analyzer. Require clean quadrature transitions, preferably below 0.4 V for
-   low and above 2.7 V for high.
-4. If 3.3 V operation is unreliable, use a current-limited 5 V encoder supply
-   and characterize the output topology. Use 3.3 V pull-ups for confirmed
-   open-collector outputs, or a 5 V-tolerant buffer/level shifter for push-pull
-   outputs. Never apply a 5 V logic output directly to the Blue.
+| Board cavity | Confirmed signal |
+| ---: | --- |
+| 1 | Motor + |
+| 2 | Encoder ground |
+| 3 | Encoder B |
+| 4 | Encoder A |
+| 5 | Encoder supply; verified at 3.3 V |
+| 6 | Motor - |
+
+Channel names follow the PCB silkscreen. The encoder count sign for each arm
+direction still depends on the controller mapping and must be established
+during encoder characterization.
+
+On BeagleBone Blue, connector E1 was verified to drive the `eQEP0` counter.
+Manual rotation produced increasing counts clockwise and decreasing counts
+counterclockwise using the test viewpoint. A 10-revolution measurement produced
+10794 counts, so **1080 counts per arm revolution** is the rounded working
+calibration. A later 22677-count trial had an ambiguous manual turn count and
+was excluded from the scale calculation. Controller coordinate sign and the
+physical viewing reference must still be recorded together before powered use.
 
 | Signal | Controller or motor-driver connection |
 | --- | --- |
-| Encoder supply | 5 V |
+| Encoder supply | 5 V on the legacy STM32 controller; verified functional at 3.3 V for the Blue |
 | Encoder ground | GND |
 | Encoder channel A | PB6 / TIM4_CH1 |
 | Encoder channel B | PB7 / TIM4_CH2 |
@@ -144,23 +177,43 @@ The STM32 controls channel B of the TB6612FNG motor driver as follows:
 | 5 V | STBY | Driver enable on the original lower board |
 | GND | GND | Common reference |
 
-Information found for the MG513 motor family suggests the following likely
-6-pin order, but this order is **not confirmed by the repository** and may be
-mirrored depending on whether the connector is viewed from the wire side or
-the mating side:
+#### Measured motor resistance and steady-speed operation
 
-1. Motor negative
-2. Encoder +5 V
-3. Encoder A
-4. Encoder B
-5. Encoder ground
-6. Motor positive
+Repeated resistance measurements between motor cavities 1 and 6, with the arm
+moved between readings to sample different commutator positions, ranged from
+**3.7 to 4.2 ohm**. The midpoint, **3.95 ohm**, is the present nominal winding
+resistance. The spread includes winding/commutator/brush variation and meter
+uncertainty; it should not be interpreted as temperature dependence alone.
+Driver on-resistance is separate and is not included in these direct harness
+measurements.
 
-Before connecting the assembly, use resistance measurements to identify the
-two motor wires and the three potentiometer terminals. Then power the motor
-encoder separately from a current-limited 5 V supply and observe channels A
-and B while turning the shaft manually. Never apply motor voltage until the
-connector order and common ground have been verified.
+The following steady-speed measurements were made with the arm installed and
+the pendulum detached. Voltage and current were read from the bench supply;
+arm speed was estimated by timing repeated arm positions in video. Current
+fluctuated slightly, so the table reports approximate average display values.
+
+| Applied motor voltage (V) | Supply current (A) | Arm speed (rad/s) | Arm speed (rpm) |
+| ---: | ---: | ---: | ---: |
+| 1.0 | 0.09 | 3.14 | 30 |
+| 1.5 | 0.10 | 5.23 | 50 |
+| 2.0 | 0.125 | 6.97 | 67 |
+| 2.5 | 0.145 | 8.97 | 86 |
+| 3.0 | 0.16 | 11.08 | 106 |
+
+For a steady run, the output-side back-EMF estimate is
+`K_e,out = (V - I R_w) / omega`, where `R_w = 3.95 ohm` and `omega` is arm
+speed. The five points give approximately 0.21 V s/rad, with the 1 V point
+least reliable because friction and current-display resolution are most
+significant there. With the currently assumed 20:1 reduction, the corresponding
+motor-side estimate is approximately **0.0107 V s/rad**. This agrees closely
+with the prior model value of 0.0104 V s/rad.
+
+Under the usual SI motor convention, the provisional motor torque constant is
+therefore also approximately **0.0107 N m/A**. An ideal lossless 20:1 gearbox
+would imply 0.214 N m/A at the arm shaft, but actual output torque is lower and
+remains uncertain because gearbox efficiency and speed-dependent friction have
+not yet been measured. These tests support the back-EMF constant; they do not
+by themselves identify gearbox efficiency, static friction, or stall torque.
 
 ## Calibration
 Before use, the system should be calibrated as follows:
@@ -203,8 +256,8 @@ OLED readout shows values as follows:
  - A: Amplitudes, i.e. the amount by which the corresponding PID parameter will be adjusted each time +/- is pressed
  - VOL: Voltage
  - T: Target Position
- - P: Motor/arm encoder reading; its direction, scale, and safe limits remain to be measured on the rotary hardware
- - ADC: Rotary Encoder Reading  (0 when pointing left, increasing anti-clockwise to 4096 after full rotation. So 1024=down, 2048=right, 3072=up)
+ - P: Legacy STM32 motor/arm encoder reading; the Blue calibration is 1080 counts per arm revolution
+ - ADC: Legacy STM32 display convention reported 0 at left, increasing anti-clockwise toward 4096; it is not the measured Blue AI0 calibration above
  - Note that the selected PID parameter that will be edited by the +/- buttons is indicated by a Y, other parameters have an N
 ![](images/OLED_output.png)
 

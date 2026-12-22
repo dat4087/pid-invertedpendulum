@@ -24,6 +24,9 @@ The Phase 3 foundation is in `include/pidpendulum/runtime.hpp`:
 - `ManualController` provides a bounded-test request source; its output is only
   intent and must still pass through lifecycle authorization, safety, and the
   output limiter.
+- `BoundedPulseController` owns an immutable one-shot duty, cumulative DRIVE
+  duration, arm-speed trip, and terminal bridge mode. Completion or abort is
+  sticky until a disarmed reset, so loss of Python/IPC cannot extend a pulse.
 - `RuntimeEngine` composes one deterministic release and exposes raw, estimated,
   requested, authorized, permitted, attempted, and applied values for telemetry.
   Scheduler health is supplied explicitly; the engine owns no clock or thread.
@@ -68,5 +71,6 @@ controller request
 ```
 
 None of these software layers constitutes motor-current protection or an
-independent hardware watchdog. The daemon and BeagleBone adapters will be added
-in later Phase 3 slices, and powered motion remains deferred to Phase 5.
+independent hardware watchdog. The bounded pulse now runs in the no-I/O daemon
+for scheduler, lease, and supervisor integration tests, but the librobotcontrol
+backend and physical cutoff remain incomplete. Powered motion is still deferred.

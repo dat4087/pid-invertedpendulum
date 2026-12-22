@@ -23,8 +23,10 @@ from .controllers import (
     ObserverLqrBalanceController,
     SwingUpBalanceController,
 )
-from .mechanics import ReducedFurutaPlant
+from .mechanics import PlantState, ReducedFurutaPlant
+from .motor import MotorParameters, QuasiStaticMotor
 from .runner import SimulationConfig, run_simulation
+from .sensors import SensorModel, SensorParameters
 
 
 @dataclasses.dataclass(frozen=True)
@@ -133,7 +135,129 @@ class HybridSummary:
     accepted: bool
 
 
-def _build_controller(config, observer_config, controller_implementation):
+@dataclasses.dataclass(frozen=True)
+class HybridRobustnessCase:
+    """One fixed-controller plant, drive, sensor, delay, or release perturbation."""
+
+    case_id: str
+    arm_inertia_scale: float = 1.0
+    pendulum_inertia_scale: float = 1.0
+    pendulum_mass_scale: float = 1.0
+    arm_friction_scale: float = 1.0
+    pendulum_friction_scale: float = 1.0
+    motor_torque_scale: float = 1.0
+    motor_resistance_scale: float = 1.0
+    bus_voltage_v: float = 7.4
+    sensor_noise_peak_counts: int = 0
+    dead_zone_center_rad: float = -0.359758253922
+    dead_zone_width_rad: float = 0.220592509606
+    dropout_period_samples: int = 0
+    dropout_duration_samples: int = 0
+    dropout_start_sample: int = 101
+    observation_delay_ticks: int = 0
+    initial_pendulum_angle_rad: float = 0.0
+    initial_arm_rate_rad_s: float = 0.0
+    initial_pendulum_rate_rad_s: float = 0.0
+
+    def validate(self):
+        """Reject unnamed, nonphysical, nonfinite, or inconsistent cases."""
+        if not self.case_id:
+            raise ValueError("hybrid robustness case identity is required")
+        positive = (
+            self.arm_inertia_scale,
+            self.pendulum_inertia_scale,
+            self.pendulum_mass_scale,
+            self.arm_friction_scale,
+            self.pendulum_friction_scale,
+            self.motor_torque_scale,
+            self.motor_resistance_scale,
+            self.bus_voltage_v,
+            self.dead_zone_width_rad,
+        )
+        if any(not math.isfinite(value) or value <= 0.0 for value in positive):
+            raise ValueError("hybrid robustness scales and bounds must be positive")
+        if self.dead_zone_width_rad >= 2.0 * math.pi:
+            raise ValueError("hybrid sensor dead zone must be below one revolution")
+        if self.sensor_noise_peak_counts < 0 or self.observation_delay_ticks < 0:
+            raise ValueError("hybrid noise and delay must be nonnegative")
+        if self.dropout_period_samples < 0 or self.dropout_duration_samples < 0:
+            raise ValueError("hybrid dropout schedule must be nonnegative")
+        if self.dropout_period_samples == 0 and self.dropout_duration_samples:
+            raise ValueError("hybrid dropout duration requires a period")
+        if self.dropout_period_samples and (
+            self.dropout_duration_samples >= self.dropout_period_samples
+        ):
+            raise ValueError("hybrid dropout duration must be shorter than period")
+        if self.dropout_start_sample < 1:
+            raise ValueError("hybrid dropout start must be positive")
+        finite = (
+            self.dead_zone_center_rad,
+            self.initial_pendulum_angle_rad,
+            self.initial_arm_rate_rad_s,
+            self.initial_pendulum_rate_rad_s,
+        )
+        if any(not math.isfinite(value) for value in finite):
+            raise ValueError("hybrid angles and initial rates must be finite")
+
+
+@dataclasses.dataclass(frozen=True)
+class HybridRobustnessConfig:
+    """Versioned deterministic cases for one complete hybrid sweep."""
+
+    schema_version: int
+    analysis_id: str
+    cases: tuple
+
+    def validate(self):
+        """Require supported identity plus unique, valid case identities."""
+        if self.schema_version != 1 or not self.analysis_id:
+            raise ValueError("supported hybrid robustness identity required")
+        identities = [case.case_id for case in self.cases]
+        if not identities or len(identities) != len(set(identities)):
+            raise ValueError("unique hybrid robustness cases are required")
+        for case in self.cases:
+            case.validate()
+
+
+@dataclasses.dataclass(frozen=True)
+class HybridRobustnessSummary:
+    """Stable case identity paired with its ordinary hybrid outcome metrics."""
+
+    case_id: str
+    hybrid: HybridSummary
+
+
+class _DelayedHybridController:
+    """Delay complete estimates while exposing hybrid diagnostics to analysis."""
+
+    def __init__(self, controller, delay_ticks):
+        self.controller = controller
+        self.delay_ticks = delay_ticks
+        self.controller_id = f"{controller.controller_id}-delay-{delay_ticks}"
+        self._queue = []
+
+    def reset(self):
+        """Clear queued estimates and reset the complete hybrid controller."""
+        self._queue.clear()
+        self.controller.reset()
+
+    def step(self, state, dt_s):
+        """Request STANDBY while filling, then use the delayed estimate."""
+        from pidpendulum.contracts import Action
+
+        self._queue.append(state)
+        if len(self._queue) <= self.delay_ticks:
+            return Action()
+        return self.controller.step(self._queue.pop(0), dt_s)
+
+    def __getattr__(self, name):
+        """Expose mode history, transition times, and abort state read-only."""
+        return getattr(self.controller, name)
+
+
+def _build_controller(
+    config, observer_config, controller_implementation, bus_voltage_v=7.4
+):
     """Construct hybrid children from one reviewed plant/control design."""
     design = design_discrete_lqr(sample_period_s=config.control_period_s)
     observer = design_upright_observer(
@@ -147,6 +271,7 @@ def _build_controller(config, observer_config, controller_implementation):
         "discrete_b_voltage": design.discrete_b_voltage,
         "correction_gain": observer.correction_gain,
         "sample_period_s": config.control_period_s,
+        "bus_voltage_v": bus_voltage_v,
         "maximum_duty": config.balance_maximum_duty,
         "maximum_duty_rate_per_s": config.balance_maximum_duty_rate_per_s,
     }
@@ -185,14 +310,68 @@ def _build_controller(config, observer_config, controller_implementation):
     )
 
 
-def run_hybrid_evaluation(config, observer_config, controller_implementation="python"):
+def run_hybrid_evaluation(
+    config,
+    observer_config,
+    controller_implementation="python",
+    robustness_case=None,
+):
     """Run downward-to-balance simulation and return summary, result, and modes."""
     config.validate()
     observer_config.validate()
-    controller = _build_controller(config, observer_config, controller_implementation)
+    case = robustness_case or HybridRobustnessCase(case_id="nominal")
+    case.validate()
+    nominal_plant = ReducedFurutaPlant().parameters
+    plant_parameters = dataclasses.replace(
+        nominal_plant,
+        arm_inertia_kg_m2=nominal_plant.arm_inertia_kg_m2 * case.arm_inertia_scale,
+        pendulum_pivot_inertia_kg_m2=(
+            nominal_plant.pendulum_pivot_inertia_kg_m2 * case.pendulum_inertia_scale
+        ),
+        pendulum_mass_kg=nominal_plant.pendulum_mass_kg * case.pendulum_mass_scale,
+        arm_viscous_friction_n_m_s=(
+            nominal_plant.arm_viscous_friction_n_m_s * case.arm_friction_scale
+        ),
+        pendulum_viscous_friction_n_m_s=(
+            nominal_plant.pendulum_viscous_friction_n_m_s * case.pendulum_friction_scale
+        ),
+    )
+    nominal_motor = MotorParameters()
+    motor_parameters = dataclasses.replace(
+        nominal_motor,
+        torque_constant_n_m_a=(
+            nominal_motor.torque_constant_n_m_a * case.motor_torque_scale
+        ),
+        resistance_ohm=nominal_motor.resistance_ohm * case.motor_resistance_scale,
+        bus_voltage_v=case.bus_voltage_v,
+    )
+    sensor_parameters = SensorParameters(
+        pendulum_track_start_rad=(
+            -case.dead_zone_center_rad + 0.5 * case.dead_zone_width_rad
+        ),
+        pendulum_electrical_span_rad=(2.0 * math.pi - case.dead_zone_width_rad),
+        pendulum_sign=-1,
+        slip_ring_noise_peak_counts=case.sensor_noise_peak_counts,
+        slip_ring_dropout_period_samples=case.dropout_period_samples,
+        slip_ring_dropout_duration_samples=case.dropout_duration_samples,
+        slip_ring_dropout_start_sample=case.dropout_start_sample,
+    )
+    base_controller = _build_controller(
+        config, observer_config, controller_implementation, case.bus_voltage_v
+    )
+    controller = _DelayedHybridController(base_controller, case.observation_delay_ticks)
     result = run_simulation(
         SimBackend(
-            plant=ReducedFurutaPlant(),
+            plant=ReducedFurutaPlant(
+                parameters=plant_parameters,
+                initial_state=PlantState(
+                    pendulum_position_rad=case.initial_pendulum_angle_rad,
+                    arm_velocity_rad_s=case.initial_arm_rate_rad_s,
+                    pendulum_velocity_rad_s=case.initial_pendulum_rate_rad_s,
+                ),
+            ),
+            motor=QuasiStaticMotor(motor_parameters),
+            sensors=SensorModel(sensor_parameters),
             integration_step_s=config.integration_step_s,
         ),
         controller=controller,
@@ -242,6 +421,28 @@ def run_hybrid_evaluation(config, observer_config, controller_implementation="py
     return summary, result, modes
 
 
+def run_hybrid_robustness_evaluation(
+    config,
+    observer_config,
+    robustness_config,
+    controller_implementation="python",
+):
+    """Run every fixed-controller hybrid case in stable configured order."""
+    robustness_config.validate()
+    return tuple(
+        HybridRobustnessSummary(
+            case_id=case.case_id,
+            hybrid=run_hybrid_evaluation(
+                config,
+                observer_config,
+                controller_implementation,
+                case,
+            )[0],
+        )
+        for case in robustness_config.cases
+    )
+
+
 def load_hybrid_config(path):
     """Load strict version-one hybrid YAML into an immutable configuration."""
     payload = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8"))
@@ -254,3 +455,33 @@ def load_hybrid_config(path):
     config = HybridEvaluationConfig(**payload)
     config.validate()
     return config
+
+
+def load_hybrid_robustness_config(path):
+    """Load strict version-one robustness YAML with nested case records."""
+    payload = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise TypeError("hybrid robustness configuration must be a mapping")
+    known = {field.name for field in dataclasses.fields(HybridRobustnessConfig)}
+    unknown = set(payload) - known
+    if unknown:
+        raise ValueError(f"unknown hybrid robustness fields: {sorted(unknown)}")
+    raw_cases = payload.get("cases")
+    if not isinstance(raw_cases, list):
+        raise TypeError("hybrid robustness cases must be a list")
+    case_fields = {field.name for field in dataclasses.fields(HybridRobustnessCase)}
+    cases = []
+    for raw_case in raw_cases:
+        if not isinstance(raw_case, dict):
+            raise TypeError("each hybrid robustness case must be a mapping")
+        unknown_case = set(raw_case) - case_fields
+        if unknown_case:
+            raise ValueError(f"unknown hybrid case fields: {sorted(unknown_case)}")
+        cases.append(HybridRobustnessCase(**raw_case))
+    selected = HybridRobustnessConfig(
+        schema_version=payload.get("schema_version"),
+        analysis_id=payload.get("analysis_id"),
+        cases=tuple(cases),
+    )
+    selected.validate()
+    return selected

@@ -15,7 +15,9 @@ remains under `apps/control_loop_hello` during extraction.
   stopping, and service-watchdog notifications; and
 - `pidpendulum_runtime_dry_run`, a bounded 200 Hz no-I/O daemon skeleton that
   exercises scheduling, externally renewed leases, runtime telemetry, signal
-  cleanup, and safe shutdown without initializing `librobotcontrol`.
+  cleanup, and safe shutdown without initializing `librobotcontrol`. Its
+  compiled-in 5%/100 ms one-shot pulse exercises native pulse expiry and an
+  arm-speed trip against inert state; no action reaches physical I/O.
 
 The daemon accepts the bounded local `PDP/1` Unix-socket protocol from
 `pidpendulum.blue_supervisor`. The IPC thread parses commands and reads telemetry
@@ -37,8 +39,8 @@ permits only same-user peers, is mode `0660`, rejects oversized lines, and times
 out a partial client without delaying control. Successful queueing does not mean
 a state transition completed; clients confirm transitions through `STATUS`.
 
-This daemon still cannot authorize real hardware. `CONFIGURE` selects only a
-compiled-in no-I/O diagnostic request; motor-capable configuration and hardware
+This daemon still cannot authorize real hardware. `CONFIGURE` resets only the
+compiled-in no-I/O bounded pulse; motor-capable configuration and hardware
 adapters remain deferred. The reviewed profile is
 `config/runtime/blue_dry_run.yaml`; the inert service template and its security
 assumptions are documented under `deploy/systemd/`.

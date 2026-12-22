@@ -357,4 +357,102 @@ private:
     bool enabled_ = false;
 };
 
+/// Immutable bounds for one characterization pulse owned by native code.
+struct BoundedPulseConfig {
+    /// Signed normalized DRIVE request before the independent output limiter.
+    double duty = 0.0;
+    /// Maximum cumulative DRIVE time; it may never exceed this bound.
+    double duration_s = 0.0;
+    /// Absolute arm-speed trip threshold evaluated before every DRIVE request.
+    double maximum_abs_arm_speed_rad_s = 0.0;
+    /// Electrical state requested after completion or a local abort.
+    BridgeMode terminal_bridge_mode = BridgeMode::standby;
+};
+
+/// Allocation-free, one-shot pulse whose duration cannot be extended by IPC.
+class BoundedPulseController final : public Controller {
+public:
+    /// Validate immutable recipe bounds once; invalid recipes remain disabled.
+    explicit BoundedPulseController(const BoundedPulseConfig config) noexcept
+        : config_(config), valid_(valid_config(config))
+    {
+    }
+
+    /// Re-arm the same immutable one-shot recipe from zero elapsed DRIVE time.
+    void reset() noexcept override
+    {
+        elapsed_drive_s_ = 0.0;
+        complete_ = false;
+        aborted_ = false;
+    }
+
+    // Emit DRIVE only while the next complete control interval fits inside the
+    // native duration bound and measured speed remains below its trip limit.
+    // Once complete or aborted, no later sample can resume this pulse; a safe
+    // disarmed reset is required before another operator-authorized run.
+    Action step(const EstimatedState& state, const double dt_s) noexcept override
+    {
+        if (!valid_ || complete_ || aborted_ || !std::isfinite(dt_s) ||
+            dt_s <= 0.0) {
+            if (!valid_ || !std::isfinite(dt_s) || dt_s <= 0.0) {
+                aborted_ = true;
+            }
+            return terminal_action();
+        }
+        if (!has_validity(state.validity, Validity::arm_velocity) ||
+            !std::isfinite(state.arm_velocity_rad_s) ||
+            std::abs(state.arm_velocity_rad_s) >=
+                config_.maximum_abs_arm_speed_rad_s) {
+            aborted_ = true;
+            return terminal_action();
+        }
+        // Refuse a fractional final interval. This guarantees cumulative DRIVE
+        // authority never exceeds duration_s even when timing does not divide it.
+        if (elapsed_drive_s_ + dt_s > config_.duration_s + 1.0e-12) {
+            complete_ = true;
+            return terminal_action();
+        }
+        Action action {};
+        action.bridge_mode = BridgeMode::drive;
+        action.duty = config_.duty;
+        elapsed_drive_s_ += dt_s;
+        return action;
+    }
+
+    /// Report normal exhaustion of the configured cumulative DRIVE duration.
+    bool complete() const noexcept { return complete_; }
+    /// Report malformed timing, invalid state, overspeed, or invalid recipe.
+    bool aborted() const noexcept { return aborted_; }
+    /// Return cumulative time for which this controller requested DRIVE.
+    double elapsed_drive_s() const noexcept { return elapsed_drive_s_; }
+
+private:
+    /// Accept only finite, nonzero, conservative one-shot recipe parameters.
+    static bool valid_config(const BoundedPulseConfig& config) noexcept
+    {
+        const bool safe_terminal =
+            config.terminal_bridge_mode == BridgeMode::standby ||
+            config.terminal_bridge_mode == BridgeMode::coast ||
+            config.terminal_bridge_mode == BridgeMode::brake;
+        return std::isfinite(config.duty) && config.duty != 0.0 &&
+               std::abs(config.duty) <= 1.0 &&
+               std::isfinite(config.duration_s) && config.duration_s > 0.0 &&
+               std::isfinite(config.maximum_abs_arm_speed_rad_s) &&
+               config.maximum_abs_arm_speed_rad_s > 0.0 && safe_terminal;
+    }
+
+    /// Build a zero-duty terminal action without permitting DRIVE as fallback.
+    Action terminal_action() const noexcept
+    {
+        return safe_action(valid_ ? config_.terminal_bridge_mode
+                                  : BridgeMode::standby);
+    }
+
+    BoundedPulseConfig config_ {};
+    bool valid_ = false;
+    double elapsed_drive_s_ = 0.0;
+    bool complete_ = false;
+    bool aborted_ = false;
+};
+
 } // namespace pidpendulum

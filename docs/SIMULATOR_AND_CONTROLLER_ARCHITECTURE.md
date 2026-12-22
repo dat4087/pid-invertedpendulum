@@ -77,11 +77,14 @@ The design goals are:
 | Stall output torque | approximately 3.8 kgf cm = 0.373 N m | S2ins MG513 family listing and published MG513P20 table |
 | Nominal mechanical power | approximately 4 W | Published MG513P20 table |
 | Encoder resolution | likely 260 pulses/channel/output revolution, or 1040 quadrature edges | S2ins listing; consistent with the original firmware's 13 x 4 x 20 calculation |
+| Installed arm encoder calibration | 1080 quadrature counts/output revolution | Accepted 10-revolution measurement through Blue E1/eQEP0; rounded working value |
 | Original motor driver | TB6612FNG channel B | STM32 pin mapping and original lower-board information |
 | Original control interval | 5 ms (200 Hz) | TIM1 configuration and control callback |
 | Original PWM | 10 kHz, period count 7200 | TIM3 configuration |
 | Motor encoder scale assumed by firmware | 13 edges/rev, quadrature x4, 20:1 gearbox = 1040 counts/output rev | Comment in `control.c` |
 | Pendulum sensor | WDD35D4-5K potentiometer | Root README |
+| Installed pendulum ADC fit | count = 3926.5 - 11.7889 angle_deg over the valid branch | Four cardinal measurements on Blue AI0 after mechanical indexing |
+| Installed pendulum dead zone | 12.639 degrees wide, centered 20.613 degrees before downward | Floating-wiper behavior and four-point fit |
 | Arm and pendulum rotation | Unlimited complete rotations and reversals; pendulum analog signal uses a slip ring | Direct inspection of the installed mechanism |
 | STM32 pendulum ADC | 12-bit, 0 to 3.3 V | STM32F103 and firmware configuration |
 | BeagleBone pendulum ADC | 12-bit, 0 to 1.8 V | BeagleBone Blue ADC interface |
@@ -104,7 +107,7 @@ or configuration identifier:
 - base-bearing and pendulum-bearing viscous/Coulomb friction;
 - motor-driver voltage drop and effective resistance;
 - battery open-circuit voltage and source resistance;
-- actual quadrature counts per arm revolution and sign;
+- encoder scale uncertainty and repeatability under powered operation;
 - potentiometer electrical travel, offset, direction, noise, and linearity;
 - ADC sample latency and effective noise;
 - maximum safe angular speed/acceleration, motor current, and temperature; and
@@ -805,7 +808,9 @@ measured trajectory residual shows the point-mass approximation is inadequate.
 ### 9.1 Base quadrature encoder
 
 The maintained STM32 firmware assumes 1040 quadrature counts per arm
-revolution. The simulated raw count is
+revolution, while manual testing of the installed mechanism through Blue
+E1/eQEP0 measured approximately 1080 counts per arm revolution. The simulator
+uses 1080 as its working default. The simulated raw count is
 
 $$
 n_\theta=\operatorname{round}\left(
@@ -847,15 +852,36 @@ n_\alpha=\operatorname{clip}\left(
 0,4095\right).
 $$
 
-Calibration maps each valid ADC branch to wrapped angle. The implemented
+Calibration maps each valid ADC branch to wrapped angle. For the installed
+sensor after mechanical indexing, counts at down, 9 o'clock, upright, and
+3 o'clock were 3933, 2855, 1806, and 746. A linear fit is
+
+$$
+n_\alpha = 3926.5 - 11.7889\alpha_{deg},
+$$
+
+with residuals no larger than 11 counts at those four points. It implies a
+347.361-degree valid span and a 12.639-degree invalid sector centered 20.613
+degrees before downward. Counts decrease in the tested 6-to-9-to-12-to-3
+direction; the final physical frame mapping remains a separate polarity
+calibration.
+
+The gap does not produce a trustworthy rail code. Its disconnected wiper
+floats and generates apparently random values across the entire ADC range, so
+raw count alone cannot declare a sample valid. Plausibility, predicted angle,
+maximum rate, temporal consistency, and bounded propagation are required.
+
+The implemented
 stateful estimator unwraps valid successive angles into a continuous coordinate
 and propagates the last measured rate through an invalid sector for a bounded
 configured interval. Raw ADC validity remains clear during propagation; the
 estimated position/rate remain valid only until that interval expires. On
 recovery it selects the revolution nearest the predicted angle. The sensor
-model injects configurable deterministic track gaps, count noise, and periodic
-slip-ring dropouts rather than joining electrical endpoints with an artificial
-valid seam. Their defaults are provisional sensitivity values, not measurements.
+model injects deterministic full-range pseudo-random counts while inside the
+measured track gap, plus configurable count noise and periodic slip-ring
+dropouts, rather than joining electrical endpoints with an artificial valid
+seam. Its default gap geometry, polarity, and scale are measured values; noise,
+dropout, latency, and dynamic behavior remain sensitivity assumptions.
 
 The proposed BeagleBone connection uses the 1.8 V ADC reference rail for both
 $V_{exc}$ and $V_{ref}$. If that rail can safely source the potentiometer, the
@@ -1817,23 +1843,25 @@ directory name.
 
 ### 16.2 Count-to-SI conversion
 
-With the firmware assumptions,
+For the Blue implementation, using the measured working calibration,
 
 $$
-\theta = s_\theta\frac{2\pi}{1040}(n_\theta-n_{\theta,0}),
+\theta = s_\theta\frac{2\pi}{1080}(n_\theta-n_{\theta,0}),
 $$
 
-and if the potentiometer spans one revolution over 4096 counts,
+and on the installed potentiometer's principal valid branch,
 
 $$
 \alpha = \operatorname{wrap}_{2\pi}\left[
-s_\alpha\frac{2\pi}{4096}(n_\alpha-n_{\alpha,down})
+\frac{\pi}{180}\frac{3926.5-n_\alpha}{11.7889}
 \right].
 $$
 
-Both slopes and offsets must be calibrated. The README's nominal down/upright
-counts and the code's `ZHONGZHI=3100` are not perfectly identical, reinforcing
-the need for measured calibration rather than constants copied from firmware.
+This equation is invalid inside the measured floating-wiper sector. The
+measurement pipeline must reject implausible samples and unwrap each recovered
+valid branch near the predicted continuous angle. The legacy README counts and
+the code's `ZHONGZHI=3100` describe a different indexing/supply context and must
+not replace the Blue calibration.
 
 ### 16.3 Converting sample-difference gains
 
@@ -2421,10 +2449,40 @@ From nominal downward rest, the current model first enters CAPTURE at about
 2.085 s and BALANCE at about 2.095 s, remains in BALANCE through 15 s, and ends
 with approximately $6.8\times10^{-5}$ rad upright error. Peak modeled current is
 about 0.873 A and peak arm speed about 7.86 rad/s. Both Python and native C++
-observer/LQR children meet the versioned nominal acceptance test. These numbers
-do not establish a safe physical envelope: uncertainty, noise, delay, bus
-voltage, sensor dead zones, transient disturbances, and repeated-capture cases
-have not yet been swept, and the high arm speed needs explicit safety review.
+observer/LQR children meet the versioned nominal acceptance test.
+
+The first fixed-controller hybrid robustness sweep is versioned in
+`config/hybrid_robustness/hybrid_robustness.yaml`. It perturbs plant, drive,
+sensor, delay, and release assumptions without redesigning the nominal
+controller. The native balance implementation accepts 11 of 17 cases:
+
+| Case group | Accepted | Result |
+|---|---:|---|
+| Nominal, arm inertia ±20% | 3/3 | BALANCE |
+| Pendulum inertia ±20% | 1/2 | -20% never captures |
+| Pendulum mass ±15% | 0/2 | Neither case captures |
+| Damping 0.5×/2× | 2/2 | BALANCE; 2× captures at 7.43 s |
+| Weak drive, 6.5 V bus | 0/1 | Capture followed by FAULT |
+| Noise, wide dead zone, dropout | 3/3 | BALANCE |
+| Observation delay 5/10 ms | 1/2 | 10 ms faults and reaches 1.005 A |
+| Release-state disturbance | 1/1 | BALANCE |
+| Combined adverse assumptions | 0/1 | Capture followed by FAULT |
+
+This is sensitivity analysis, not a probability-of-success statement. The
+release-rate case is only an impulse-like initial condition. Time-localized
+external torque, continuous scheduler jitter, repeated capture attempts,
+temperature, bus sag, and current regulation remain absent, so the result does
+not establish a safe physical envelope. Reproduce it with:
+
+```sh
+pixi run build-host
+pixi run hybrid-robustness \
+  --config config/hybrid/hybrid_nominal.yaml \
+  --observer-config config/balance/upright_observer.yaml \
+  --robustness-config config/hybrid_robustness/hybrid_robustness.yaml \
+  --controller native \
+  --output build/hybrid-robustness
+```
 
 The self-contained interactive artifact can be generated after building the
 host binding:

@@ -99,9 +99,12 @@ rotating components.
 The WDD35D4-5K is commonly sold as a 5 kOhm, three-terminal, continuously
 rotating conductive-plastic potentiometer. Marketplace descriptions of “360
 degree rotation” describe mechanical motion and do not establish a 360-degree
-valid electrical angle. No trustworthy exact-part datasheet has yet established
-the installed unit's effective electrical angle or dead-zone width. Treat a
-track gap, discontinuity, or invalid sector as expected until measured.
+valid electrical angle. No trustworthy exact-part datasheet established the
+installed unit's effective electrical angle or dead-zone width, so these were
+measured on Blue AI0. After mechanical indexing, the down/9/upright/3-o'clock
+readings were 3933/2855/1806/746 counts. The fitted valid span is 347.361
+degrees; the 12.639-degree floating-wiper gap is centered 20.613 degrees before
+downward.
 
 All tests in this section run with motor power physically disconnected.
 
@@ -116,19 +119,37 @@ All tests in this section run with motor power physically disconnected.
 | PEN-007 | Wrap/unwrap estimator | Replay repeated forward/reverse rotations and dead-zone crossings | No false revolution changes; continuous angle and velocity recover after each valid crossing |
 | PEN-008 | Motor interference | Repeat stationary and slow-rotation noise tests during separately approved low-energy motor commands | Quantified conducted/mechanical interference and filter requirement |
 
-The simulator now implements the PEN-003/004/007 behaviors as configurable,
-deterministic sensitivity assumptions: a cyclic valid track, invalid gap,
-count noise, periodic dropout, bounded rate propagation, and wrap recovery in
-both directions. This is implementation status only; every numeric sensor value
-remains provisional until the physical tests above replace it.
+The simulator now uses the measured cyclic span, gap position, negative raw
+count slope, and arbitrary full-range gap values. Count noise, periodic
+dropout, bounded rate propagation, and wrap recovery remain configurable for
+sensitivity testing. Dynamic noise, hysteresis, latency, and motor interference
+still require the physical tests above.
 
 The calibration profile must store the raw-to-wrapped-angle mapping, polarity,
 valid sectors, dead-zone hysteresis, noise model, maximum trustworthy angular
 rate, and reset behavior. During an invalid sector the estimator may propagate
 angle only for a separately bounded interval using prior angle/rate; it must
 mark the measurement invalid and must not invent an ADC interpolation across
-the resistive-track gap. Place the sensor's dead zone away from upright if its
-mechanical index can be adjusted.
+the resistive-track gap.
+
+To calibrate an adjustable dead-zone placement with motor power disconnected:
+
+1. Excite the potentiometer from the Blue's 1.8 V ADC rail and monitor raw AI0.
+2. Rotate slowly through the floating sector in both directions and mark the
+   last repeatable low-count angle and first repeatable high-count angle; do not
+   mistake random intermediate counts for a valid wrap.
+3. Loosen the sensor index adjustment and rotate the sensor body/shaft relation
+   so the gap lies before downward in the tested rotation direction.
+4. Use a stable downward target near 3950 counts; 3925--3975 is acceptable for
+   this installed span and places downward beyond the high-count gap edge.
+5. Tighten the adjustment, then remeasure down, both horizontals, upright, and
+   both gap edges. Accept only if downward is stable, upright is far from the
+   gap, and the gap center is roughly 15--25 degrees before downward.
+6. Record connector viewpoint and rotation direction with the readings so the
+   controller polarity is not inferred from ambiguous clockwise terminology.
+
+The target count is mechanism-specific: replacement sensors must repeat this
+procedure rather than copying 3950 without measuring their span and gap.
 
 ## 5. Arm encoder characterization
 

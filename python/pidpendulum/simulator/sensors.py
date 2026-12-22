@@ -17,25 +17,29 @@ from pidpendulum.contracts import EstimatedState, RawSample, Validity
 
 @dataclasses.dataclass(frozen=True)
 class SensorParameters:
-    """Resolution, polarity, and provisional cyclic-potentiometer behavior.
+    """Measured sensor geometry plus configurable deterministic fault behavior.
 
     ``pendulum_track_start_rad`` is the first valid electrical angle after the
     resistive-track gap. ``pendulum_electrical_span_rad`` maps monotonically
     from ADC zero to full scale; the remainder of one revolution is invalid.
-    Defaults place a provisional 0.1 rad gap around -pi/2, away from downward
-    and upright. They are sensitivity assumptions pending PEN-002/003 tests.
+    The defaults reproduce the installed sensor's four-point fit: 3926.5 counts
+    at downward, -11.7889 counts/degree in the measured positive direction,
+    and a 12.639-degree invalid sector centered 20.613 degrees before downward.
+    ``pendulum_sign=-1`` captures the observed decreasing count direction.
 
+    The 1080-count encoder default is the rounded calibration obtained from a
+    ten-turn measurement of the installed arm on BeagleBone Blue E1/eQEP0.
     Encoder counts intentionally accumulate without wrapping at this layer.
     Slip-ring noise is a deterministic integer perturbation. A nonzero dropout
     period invalidates the first configured number of samples in each period.
     """
 
-    encoder_counts_per_revolution: int = 1040
+    encoder_counts_per_revolution: int = 1080
     encoder_sign: int = 1
     adc_bits: int = 12
-    pendulum_track_start_rad: float = -0.5 * math.pi + 0.05
-    pendulum_electrical_span_rad: float = 2.0 * math.pi - 0.1
-    pendulum_sign: int = 1
+    pendulum_track_start_rad: float = 0.470054508725
+    pendulum_electrical_span_rad: float = 6.062592797573
+    pendulum_sign: int = -1
     slip_ring_noise_peak_counts: int = 0
     slip_ring_dropout_period_samples: int = 0
     slip_ring_dropout_duration_samples: int = 0
@@ -97,13 +101,16 @@ class SensorModel:
         electrical_angle = p.pendulum_sign * state.pendulum_position_rad
         phase = (electrical_angle - p.pendulum_track_start_rad) % (2.0 * math.pi)
         adc_valid = phase <= p.pendulum_electrical_span_rad
-        # An invalid gap has no trustworthy voltage. Retaining the nearest rail
-        # creates a useful raw diagnostic while validity prevents its use as an
-        # angle. The exact installed gap behavior must replace this assumption.
-        fraction = min(phase, p.pendulum_electrical_span_rad) / (
-            p.pendulum_electrical_span_rad
-        )
-        adc = round(fraction * self.adc_max_count)
+        if adc_valid:
+            fraction = phase / p.pendulum_electrical_span_rad
+            adc = round(fraction * self.adc_max_count)
+        else:
+            # The installed potentiometer's wiper floats over its track gap and
+            # produces apparently arbitrary full-range readings. A stateless
+            # hash reproduces that unsafe behavior deterministically without
+            # pretending the raw count itself identifies an invalid sample.
+            hashed = (sequence * 1_103_515_245 + 12_345) & 0x7FFFFFFF
+            adc = hashed % (self.adc_max_count + 1)
         if p.slip_ring_noise_peak_counts:
             # A stateless integer hash makes identical sequence/configuration
             # pairs bitwise reproducible across processes and Python versions.

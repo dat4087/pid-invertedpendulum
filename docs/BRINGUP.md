@@ -508,15 +508,36 @@ Blue:
 Save the measurements as a versioned calibration profile rather than embedding
 counts in controller source.
 
+On the installed Buster image, the base device tree leaves the ADC disabled.
+Enable the installed overlay in an unused `/boot/uEnv.txt` slot and reboot:
+
+```text
+uboot_overlay_addr4=/lib/firmware/BB-ADC-00A0.dtbo
+```
+
+Verify that `/sys/bus/iio/devices/iio:device0/in_voltage0_raw` exists before
+calibration. For the installed sensor, mechanically index the gap using the
+detailed procedure in `CHARACTERIZATION_PLAN.md`: target 3925--3975 counts at
+downward, then require stable cardinal readings and a gap centered 15--25
+degrees before downward. The accepted calibration measured 3933, 2855, 1806,
+and 746 counts at down, 9 o'clock, upright, and 3 o'clock respectively.
+
 ## 7. Encoder bring-up
 
 Keep the motor disconnected and rotate the arm by hand:
 
 1. Verify encoder supply voltage and A/B logic levels before connecting E1.
-2. Run `rc_test_encoders` or the installed equivalent.
+2. Read E1 through its eQEP0 sysfs position node. On the installed Buster image,
+   `rc_test_encoders` faults while initializing PRU-backed encoder support even
+   though the eQEP counters operate correctly.
 3. Establish positive direction using the architecture's right-hand-rule frame.
-4. Measure counts per complete arm revolution; do not assume the STM32 value of
-   1040 without verification.
+   Initial manual testing found increasing counts clockwise and decreasing
+   counts counterclockwise using the operator's test viewpoint; record that
+   physical viewpoint before converting the observation into a coordinate sign.
+4. Use 1080 counts per complete arm revolution as the rounded working
+   calibration. The accepted measurement was 10794 counts over 10 turns. A
+   22677-count trial was excluded because its manual turn count was ambiguous;
+   repeat under powered operation to bound scale uncertainty and missed counts.
 5. Check count continuity, A/B phase, reset behavior, counter width, rollover,
    maximum manual rate, and behavior during cable movement.
 6. Verify that disconnecting either encoder channel is detected by the planned

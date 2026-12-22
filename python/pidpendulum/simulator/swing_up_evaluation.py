@@ -28,7 +28,7 @@ from .sensors import SensorModel, SensorParameters
 
 @dataclasses.dataclass(frozen=True)
 class SwingUpSensorCase:
-    """One provisional dead-zone, noise, and dropout sensitivity assumption."""
+    """One physical gap location plus noise and dropout sensitivity settings."""
 
     case_id: str
     dead_zone_center_rad: float
@@ -40,16 +40,17 @@ class SwingUpSensorCase:
     maximum_propagation_s: float = 0.05
 
     def sensor_parameters(self):
-        """Convert intuitive gap-center/width settings to track parameters."""
+        """Convert mechanical gap settings using the measured negative polarity."""
         if not self.case_id:
             raise ValueError("sensor case identity is required")
         if not 0.0 < self.dead_zone_width_rad < 2.0 * math.pi:
             raise ValueError("sensor dead-zone width must be in (0, 2*pi)")
         parameters = SensorParameters(
             pendulum_track_start_rad=(
-                self.dead_zone_center_rad + 0.5 * self.dead_zone_width_rad
+                -self.dead_zone_center_rad + 0.5 * self.dead_zone_width_rad
             ),
             pendulum_electrical_span_rad=(2.0 * math.pi - self.dead_zone_width_rad),
+            pendulum_sign=-1,
             slip_ring_noise_peak_counts=self.noise_peak_counts,
             slip_ring_dropout_period_samples=self.dropout_period_samples,
             slip_ring_dropout_duration_samples=self.dropout_duration_samples,
@@ -232,9 +233,9 @@ def run_swing_up_evaluation(config, plant_parameters=None):
     selected_plant.validate()
     sensor_cases = config.sensor_cases or (
         SwingUpSensorCase(
-            case_id="provisional-side-gap",
-            dead_zone_center_rad=-0.5 * math.pi,
-            dead_zone_width_rad=0.1,
+            case_id="measured-before-down-gap",
+            dead_zone_center_rad=-0.359758253922,
+            dead_zone_width_rad=0.220592509606,
         ),
     )
     return tuple(

@@ -1,6 +1,5 @@
-# Simulation-only sensitivity study for the uncharacterized WDD35D4 electrical
-# gap and slip-ring behavior. Values are deliberate assumptions, not measured
-# calibration of the installed sensor.
+# Simulation-only sensitivity study anchored by the measured WDD35D4 electrical
+# gap. Wider-gap, upright-gap, noise, and dropout cases remain adverse assumptions.
 schema_version: 1
 analysis_id: swing-up-sensor-sensitivity-v1
 plant_profile: initial_estimate
@@ -16,22 +15,22 @@ maximum_arm_velocity_rad_s: 15.0
 capture_angle_rad: 0.2617993877991494
 capture_rate_rad_s: 3.0
 sensor_cases:
-  # Nominal provisional gap placed ninety degrees away from downward.
-  - case_id: side-gap-0p1
-    dead_zone_center_rad: -1.5707963267948966
-    dead_zone_width_rad: 0.1
+  # Nominal installed gap after mechanical indexing.
+  - case_id: measured-before-down-gap
+    dead_zone_center_rad: -0.359758253922
+    dead_zone_width_rad: 0.220592509606
   # A wider gap tests whether the 50 ms propagation bound remains adequate.
-  - case_id: side-gap-0p3
-    dead_zone_center_rad: -1.5707963267948966
+  - case_id: measured-center-wide-gap
+    dead_zone_center_rad: -0.359758253922
     dead_zone_width_rad: 0.3
   # A gap centered at upright is deliberately unfavorable for capture sensing.
   - case_id: upright-gap-0p1
     dead_zone_center_rad: 3.141592653589793
     dead_zone_width_rad: 0.1
-  # Repeat the nominal location with deterministic noise and 10 ms dropouts.
+  # Repeat the measured location with deterministic noise and 10 ms dropouts.
   - case_id: noisy-slip-ring
-    dead_zone_center_rad: -1.5707963267948966
-    dead_zone_width_rad: 0.1
+    dead_zone_center_rad: -0.359758253922
+    dead_zone_width_rad: 0.220592509606
     noise_peak_counts: 4
     dropout_period_samples: 200
     dropout_duration_samples: 2

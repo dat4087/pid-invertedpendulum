@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Simulation-only hybrid swing-up robustness sweep",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "analysis_id", "cases"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "analysis_id": {"type": "string", "minLength": 1},
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["case_id"],
+        "properties": {
+          "case_id": {"description": "Stable deterministic case identity.", "type": "string", "minLength": 1},
+          "arm_inertia_scale": {"description": "Actual arm inertia divided by nominal design inertia.", "type": "number", "exclusiveMinimum": 0},
+          "pendulum_inertia_scale": {"description": "Actual pendulum pivot inertia divided by nominal.", "type": "number", "exclusiveMinimum": 0},
+          "pendulum_mass_scale": {"description": "Actual pendulum mass divided by nominal.", "type": "number", "exclusiveMinimum": 0},
+          "arm_friction_scale": {"description": "Actual arm viscous friction divided by nominal.", "type": "number", "exclusiveMinimum": 0},
+          "pendulum_friction_scale": {"description": "Actual pendulum viscous friction divided by nominal.", "type": "number", "exclusiveMinimum": 0},
+          "motor_torque_scale": {"description": "Actual motor torque constant divided by nominal.", "type": "number", "exclusiveMinimum": 0},
+          "motor_resistance_scale": {"description": "Actual winding resistance divided by nominal.", "type": "number", "exclusiveMinimum": 0},
+          "bus_voltage_v": {"description": "Fixed modeled motor bus voltage in volts.", "type": "number", "exclusiveMinimum": 0},
+          "sensor_noise_peak_counts": {"description": "Peak deterministic pendulum ADC count perturbation.", "type": "integer", "minimum": 0},
+          "dead_zone_center_rad": {"description": "Pendulum mechanical angle at invalid electrical-sector center.", "type": "number"},
+          "dead_zone_width_rad": {"description": "Invalid pendulum sensor sector below one revolution.", "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 6.283185307179586},
+          "dropout_period_samples": {"description": "Periodic sensor-dropout interval; zero disables it.", "type": "integer", "minimum": 0},
+          "dropout_duration_samples": {"description": "Invalid samples at each dropout-period start.", "type": "integer", "minimum": 0},
+          "dropout_start_sample": {"description": "One-based first sample eligible for dropout.", "type": "integer", "minimum": 1},
+          "observation_delay_ticks": {"description": "Complete 5 ms estimated-state delays before controller use.", "type": "integer", "minimum": 0},
+          "initial_pendulum_angle_rad": {"description": "Release angle from downward in radians.", "type": "number"},
+          "initial_arm_rate_rad_s": {"description": "Release arm angular velocity in radians per second.", "type": "number"},
+          "initial_pendulum_rate_rad_s": {"description": "Release pendulum angular velocity in radians per second.", "type": "number"}
+        }
+      }
+    }
+  }
+}
