@@ -23,6 +23,7 @@ CONFIG_KINDS = (
     "scenarios",
     "experiments",
     "runtime",
+    "motor_characterization",
 )
 EXAMPLES = tuple(
     (kind, path.name)

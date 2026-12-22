@@ -1,0 +1,142 @@
+#include <pidpendulum/characterization_recipe.hpp>
+
+#include <charconv>
+#include <cmath>
+#include <fstream>
+#include <limits>
+#include <string>
+
+namespace pidpendulum {
+namespace {
+
+/// Strip surrounding ASCII whitespace without accepting YAML transformations.
+std::string trim(const std::string& value)
+{
+    const auto first = value.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+        return {};
+    }
+    const auto last = value.find_last_not_of(" \t\r\n");
+    return value.substr(first, last - first + 1U);
+}
+
+/// Parse a complete base-10 integer token without suffixes or coercion.
+template <typename Integer>
+bool parse_integer(const std::string& text, Integer& value) noexcept
+{
+    const char* begin = text.data();
+    const char* end = begin + text.size();
+    const auto result = std::from_chars(begin, end, value, 10);
+    return !text.empty() && result.ec == std::errc {} && result.ptr == end;
+}
+
+/// Parse one complete finite decimal; startup inherits the process C locale.
+bool parse_double(const std::string& text, double& value) noexcept
+{
+    try {
+        std::size_t used = 0;
+        value = std::stod(text, &used);
+        return used == text.size() && std::isfinite(value);
+    } catch (...) {
+        return false;
+    }
+}
+
+} // namespace
+
+bool load_motor_characterization_recipe(
+    const std::string& path, MotorCharacterizationRecipe& recipe) noexcept
+{
+    try {
+        std::ifstream stream(path);
+        if (!stream) {
+            return false;
+        }
+        MotorCharacterizationRecipe parsed {};
+        std::uint32_t fields = 0;
+        constexpr std::uint32_t all_fields = (1U << 12U) - 1U;
+        std::string line;
+        while (std::getline(stream, line)) {
+            const std::string content = trim(line);
+            if (content.empty() || content.front() == '#') {
+                continue;
+            }
+            const auto separator = content.find(':');
+            if (separator == std::string::npos ||
+                content.find(':', separator + 1U) != std::string::npos) {
+                return false;
+            }
+            const std::string key = trim(content.substr(0, separator));
+            const std::string value = trim(content.substr(separator + 1U));
+            std::uint32_t bit = 0;
+            int integer = 0;
+            if (key == "schema_version" && parse_integer(value, integer) &&
+                integer == 1) {
+                parsed.schema_version = 1;
+                bit = 1U << 0U;
+            } else if (key == "recipe_id" && !value.empty()) {
+                parsed.recipe_id = value;
+                bit = 1U << 1U;
+            } else if (key == "motor_channel" && parse_integer(value, integer)) {
+                parsed.motor_channel = integer;
+                bit = 1U << 2U;
+            } else if (key == "duty" && parse_double(value, parsed.duty)) {
+                bit = 1U << 3U;
+            } else if (key == "duration_ms" && parse_integer(value, parsed.duration_ms)) {
+                bit = 1U << 4U;
+            } else if (key == "maximum_duty" &&
+                       parse_double(value, parsed.maximum_duty)) {
+                bit = 1U << 5U;
+            } else if (key == "maximum_duty_slew_per_s" &&
+                       parse_double(value, parsed.maximum_duty_slew_per_s)) {
+                bit = 1U << 6U;
+            } else if (key == "maximum_abs_arm_speed_rad_s" &&
+                       parse_double(value, parsed.maximum_abs_arm_speed_rad_s)) {
+                bit = 1U << 7U;
+            } else if (key == "minimum_battery_voltage_v" &&
+                       parse_double(value, parsed.minimum_battery_voltage_v)) {
+                bit = 1U << 8U;
+            } else if (key == "maximum_battery_voltage_v" &&
+                       parse_double(value, parsed.maximum_battery_voltage_v)) {
+                bit = 1U << 9U;
+            } else if (key == "terminal_bridge_mode" && value == "standby") {
+                parsed.terminal_bridge_mode = BridgeMode::standby;
+                bit = 1U << 10U;
+            } else if (key == "cooldown_ms" &&
+                       parse_integer(value, parsed.cooldown_ms)) {
+                bit = 1U << 11U;
+            } else {
+                return false;
+            }
+            if ((fields & bit) != 0U) {
+                return false;
+            }
+            fields |= bit;
+        }
+        const bool valid = fields == all_fields && parsed.motor_channel == 1 &&
+                           parsed.duty != 0.0 &&
+                           std::abs(parsed.duty) <= 0.05 &&
+                           parsed.duration_ms > 0 && parsed.duration_ms <= 100 &&
+                           parsed.maximum_duty > 0.0 &&
+                           parsed.maximum_duty <= 0.05 &&
+                           std::abs(parsed.duty) <= parsed.maximum_duty &&
+                           parsed.maximum_duty_slew_per_s > 0.0 &&
+                           parsed.maximum_duty_slew_per_s <= 10.0 &&
+                           parsed.maximum_abs_arm_speed_rad_s > 0.0 &&
+                           parsed.minimum_battery_voltage_v >= 6.5 &&
+                           parsed.maximum_battery_voltage_v <= 8.5 &&
+                           parsed.maximum_battery_voltage_v >
+                               parsed.minimum_battery_voltage_v &&
+                           parsed.cooldown_ms >= 1000 &&
+                           parsed.cooldown_ms <= 60'000;
+        if (!valid) {
+            return false;
+        }
+        recipe = parsed;
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+} // namespace pidpendulum

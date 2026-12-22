@@ -90,6 +90,18 @@ struct SupervisorTelemetry {
     bool realtime_scheduling = false;
     /// Whether startup locked current and future mappings into physical RAM.
     bool memory_locked = false;
+    /// Latest raw acquisition; invalid fields must be interpreted via validity.
+    RawSample raw_sample {};
+    /// Latest arm estimate used by characterization speed protection.
+    EstimatedState estimated_state {};
+    /// True after normal exhaustion of the native one-shot DRIVE allowance.
+    bool recipe_complete = false;
+    /// True after a native recipe/timing/speed abort; sticky until reconfigure.
+    bool recipe_aborted = false;
+    /// Cumulative time for which the controller requested DRIVE, in seconds.
+    double elapsed_drive_s = 0.0;
+    /// True after at least two valid disarmed encoder samples prime velocity.
+    bool estimator_primed = false;
 };
 
 /// Nonblocking single-writer/single-reader triple-buffer telemetry exchange.

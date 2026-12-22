@@ -227,6 +227,20 @@ std::string SupervisorIpcServer::status_response()
              << " apply_ok=" << (telemetry.backend_apply_succeeded ? 1 : 0)
              << " realtime=" << (telemetry.realtime_scheduling ? 1 : 0)
              << " memory_locked=" << (telemetry.memory_locked ? 1 : 0);
+    response << " raw_sequence=" << telemetry.raw_sample.sequence
+             << " raw_validity="
+             << static_cast<std::uint32_t>(telemetry.raw_sample.validity)
+             << " arm_count=" << telemetry.raw_sample.arm_encoder_count
+             << " pendulum_adc=" << telemetry.raw_sample.pendulum_adc_count
+             << " battery_v=" << telemetry.raw_sample.battery_voltage_v
+             << " arm_position_rad="
+             << telemetry.estimated_state.arm_position_rad
+             << " arm_velocity_rad_s="
+             << telemetry.estimated_state.arm_velocity_rad_s
+             << " estimator_primed=" << (telemetry.estimator_primed ? 1 : 0)
+             << " recipe_complete=" << (telemetry.recipe_complete ? 1 : 0)
+             << " recipe_aborted=" << (telemetry.recipe_aborted ? 1 : 0)
+             << " elapsed_drive_s=" << telemetry.elapsed_drive_s;
     return response.str();
 }
 

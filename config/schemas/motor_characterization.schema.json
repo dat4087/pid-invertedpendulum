@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "motor_characterization.schema.json",
+  "title": "Bounded M1 motor-characterization recipe",
+  "$comment": "The native loader also requires abs(duty) <= maximum_duty and minimum_battery_voltage_v < maximum_battery_voltage_v.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "recipe_id", "motor_channel", "duty", "duration_ms", "maximum_duty", "maximum_duty_slew_per_s", "maximum_abs_arm_speed_rad_s", "minimum_battery_voltage_v", "maximum_battery_voltage_v", "terminal_bridge_mode", "cooldown_ms"],
+  "properties": {
+    "schema_version": {"description": "Configuration format version.", "const": 1},
+    "recipe_id": {"description": "Stable experiment-recipe identity.", "type": "string", "minLength": 1},
+    "motor_channel": {"description": "Blue motor output; the first characterization slice permits only M1.", "const": 1},
+    "duty": {"description": "Signed normalized pulse request.", "type": "number", "minimum": -0.05, "maximum": 0.05, "not": {"const": 0}},
+    "duration_ms": {"description": "Maximum cumulative DRIVE time in milliseconds.", "type": "integer", "minimum": 1, "maximum": 100},
+    "maximum_duty": {"description": "Independent absolute duty clamp.", "type": "number", "exclusiveMinimum": 0, "maximum": 0.05},
+    "maximum_duty_slew_per_s": {"description": "Independent duty slew clamp per second.", "type": "number", "exclusiveMinimum": 0, "maximum": 10},
+    "maximum_abs_arm_speed_rad_s": {"description": "Absolute arm-speed abort threshold in rad/s.", "type": "number", "exclusiveMinimum": 0},
+    "minimum_battery_voltage_v": {"description": "Lowest battery voltage that permits DRIVE.", "type": "number", "minimum": 6.5},
+    "maximum_battery_voltage_v": {"description": "Highest battery voltage that permits DRIVE.", "type": "number", "maximum": 8.5},
+    "terminal_bridge_mode": {"description": "Electrical state following pulse completion or abort.", "const": "standby"},
+    "cooldown_ms": {"description": "Minimum delay before operator reconfiguration can re-arm the recipe.", "type": "integer", "minimum": 1000, "maximum": 60000}
+  }
+}

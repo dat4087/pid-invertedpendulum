@@ -1,8 +1,7 @@
 # BeagleBone Blue hardware runtime
 
 This directory contains BeagleBone-specific process-boundary components. The
-production motor backend remains future work; the earlier LED vertical slice
-remains under `apps/control_loop_hello` during extraction.
+earlier LED vertical slice remains under `apps/control_loop_hello`.
 
 `runtime/` currently provides:
 
@@ -96,5 +95,27 @@ sudo ./build/hardware/beaglebone_blue/runtime/\
 pidpendulum_characterization_sensor_test
 ```
 
-No sensor-capable motor daemon selects this backend yet; a passing diagnostic
-does not authorize connecting or energizing the motor.
+The first sensor-capable daemon is
+`pidpendulum_runtime_characterize`. It accepts only the strict reviewed recipe
+in `config/motor_characterization/m1_initial_scope.yaml`, primes encoder
+velocity while DISARMED, and refuses START without a current in-range battery
+sample. Native duration, arm-speed, duty, slew, lease, deadline, and cooldown
+bounds remain authoritative after START. Completion or abort revokes the lease,
+disarms the process, applies STANDBY, and requires a new CONFIGURE after the
+cooldown; it never repeats automatically. STATUS includes raw E1/AI0/battery,
+the arm estimate, priming state, elapsed DRIVE time, and completion/abort state.
+
+Initial use remains an open-connector scope validation and therefore requires
+an explicit physical assertion:
+
+```sh
+sudo ./build/hardware/beaglebone_blue/runtime/\
+pidpendulum_runtime_characterize \
+  --runtime-config config/runtime/blue_dry_run.yaml \
+  --recipe config/motor_characterization/m1_initial_scope.yaml \
+  --i-confirm-motor-disconnected
+```
+
+A passing run does not authorize connecting or energizing the motor. External
+current measurement and an independent cutoff/watchdog remain prerequisites for
+connected-motor characterization.

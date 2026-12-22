@@ -265,8 +265,18 @@ verified E1 sysfs counter, AI0, and battery divider. It initializes sensors
 before M1, makes M1 safe before sensor cleanup, blocks DRIVE until a complete
 same-process sample reports 6.5--8.5 V, and provides a two-sample 1080-count/rev
 arm estimator with filtered velocity. Host mocks and a read-only Blue diagnostic
-cover this path. It is not yet selected by a supervisor/lease-owned hardware
-daemon and therefore still cannot authorize a connected motor.
+cover this path. The following slice selects it in a bounded daemon; this
+acquisition work alone does not authorize a connected motor.
+
+The fourth motor-disconnected slice adds a strict, versioned M1 recipe and the
+supervisor-owned `pidpendulum_runtime_characterize` daemon. It primes E1
+velocity while disarmed, gates START on complete in-window battery data, and
+enforces native pulse duration, arm speed, duty, slew, lease, deadline, and
+cooldown bounds. It auto-disarms after one completion or abort and exports raw
+sensor, estimate, battery, elapsed DRIVE, and terminal state through PDP/1
+telemetry. The executable still requires explicit motor-disconnected
+confirmation; target build and open-connector validation are required before
+this slice is considered complete, and neither authorizes a connected motor.
 
 ### Deliverables
 

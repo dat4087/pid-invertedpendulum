@@ -2,6 +2,7 @@ add_library(
   pidpendulum_blue_runtime
   src/posix_runtime.cpp
   src/process_runtime.cpp
+  src/characterization_recipe.cpp
   src/supervisor_ipc.cpp
 )
 find_package(Threads REQUIRED)
@@ -61,6 +62,19 @@ if(BUILD_BEAGLEBONE_APPS)
     pidpendulum_characterization_sensor_test
     src/characterization_sensor_test_main.cpp
   )
+
+  add_executable(
+    pidpendulum_runtime_characterize
+    src/characterization_main.cpp
+  )
+  target_link_libraries(
+    pidpendulum_runtime_characterize
+    PRIVATE
+      pidpendulum_blue_motor_backend
+      pidpendulum_blue_runtime
+      Threads::Threads
+      "${ROBOTCONTROL_LIBRARY}"
+  )
   target_link_libraries(
     pidpendulum_characterization_sensor_test
     PRIVATE
@@ -106,6 +120,20 @@ if(BUILD_TESTING)
     COMMAND
       blue_process_runtime_test
       "${PROJECT_SOURCE_DIR}/config/runtime/blue_dry_run.yaml"
+  )
+
+  add_executable(
+    blue_characterization_recipe_test
+    tests/characterization_recipe_test.cpp
+  )
+  target_link_libraries(
+    blue_characterization_recipe_test PRIVATE pidpendulum_blue_runtime
+  )
+  add_test(
+    NAME blue_characterization_recipe_test
+    COMMAND
+      blue_characterization_recipe_test
+      "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_initial_scope.yaml"
   )
 
   add_test(
