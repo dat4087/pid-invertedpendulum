@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "arm_excitation_robustness.schema.json",
+  "title": "Arm-excited free-decay deterministic robustness sweep",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "analysis_id", "duration_s", "settling_evaluation_start_s", "parameter_scales", "battery_voltages_v", "initial_pendulum_angles_rad", "excursion_signs", "sensor_noise_counts", "acceptance"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "analysis_id": {"type": "string", "minLength": 1},
+    "duration_s": {"type": "number", "minimum": 5.0, "maximum": 30.0},
+    "settling_evaluation_start_s": {"type": "number", "minimum": 2.0, "maximum": 10.0},
+    "parameter_scales": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["motor_constant", "arm_inertia", "arm_viscous_friction", "pendulum_pivot_inertia", "pendulum_viscous_friction"],
+      "properties": {
+        "motor_constant": {"$ref": "#/$defs/scales"},
+        "arm_inertia": {"$ref": "#/$defs/scales"},
+        "arm_viscous_friction": {"$ref": "#/$defs/scales"},
+        "pendulum_pivot_inertia": {"$ref": "#/$defs/scales"},
+        "pendulum_viscous_friction": {"$ref": "#/$defs/scales"}
+      }
+    },
+    "battery_voltages_v": {"type": "array", "minItems": 3, "uniqueItems": true, "items": {"type": "number", "minimum": 6.5, "maximum": 8.5}},
+    "initial_pendulum_angles_rad": {"type": "array", "minItems": 3, "uniqueItems": true, "items": {"type": "number", "minimum": -0.35, "maximum": 0.35}},
+    "excursion_signs": {"const": [-1, 1]},
+    "sensor_noise_counts": {"type": "array", "minItems": 2, "uniqueItems": true, "items": {"type": "integer", "minimum": 0, "maximum": 30}},
+    "acceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["maximum_return_error_rad", "maximum_return_velocity_rad_s", "maximum_duty", "minimum_peak_pendulum_deflection_rad", "minimum_pendulum_valid_fraction"],
+      "properties": {
+        "maximum_return_error_rad": {"type": "number", "exclusiveMinimum": 0, "maximum": 0.0873},
+        "maximum_return_velocity_rad_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 0.2},
+        "maximum_duty": {"type": "number", "exclusiveMinimum": 0, "maximum": 0.25},
+        "minimum_peak_pendulum_deflection_rad": {"type": "number", "exclusiveMinimum": 0, "maximum": 0.35},
+        "minimum_pendulum_valid_fraction": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    }
+  },
+  "$defs": {
+    "scales": {"type": "array", "minItems": 3, "uniqueItems": true, "items": {"type": "number", "exclusiveMinimum": 0, "maximum": 3.0}}
+  }
+}

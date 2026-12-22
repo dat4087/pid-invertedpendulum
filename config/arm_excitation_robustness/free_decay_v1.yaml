@@ -1,0 +1,20 @@
+schema_version: 1
+analysis_id: arm-excited-free-decay-robustness-v1
+duration_s: 8.0
+settling_evaluation_start_s: 3.0
+parameter_scales:
+  motor_constant: [0.8, 1.0, 1.2]
+  arm_inertia: [0.75, 1.0, 1.25]
+  arm_viscous_friction: [0.5, 1.0, 1.5]
+  pendulum_pivot_inertia: [0.85, 1.0, 1.15]
+  pendulum_viscous_friction: [0.5, 1.0, 2.0]
+battery_voltages_v: [6.5, 7.4, 8.5]
+initial_pendulum_angles_rad: [-0.174532925, 0.0, 0.174532925]
+excursion_signs: [-1, 1]
+sensor_noise_counts: [0, 8]
+acceptance:
+  maximum_return_error_rad: 0.017453293
+  maximum_return_velocity_rad_s: 0.05
+  maximum_duty: 0.15
+  minimum_peak_pendulum_deflection_rad: 0.017453293
+  minimum_pendulum_valid_fraction: 0.95

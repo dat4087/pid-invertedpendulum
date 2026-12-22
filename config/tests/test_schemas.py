@@ -28,6 +28,7 @@ CONFIG_KINDS = (
     "detached_arm_model",
     "attached_pendulum_arm_model",
     "arm_excitation",
+    "arm_excitation_robustness",
 )
 EXAMPLES = tuple(
     (kind, path.name)

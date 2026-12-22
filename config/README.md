@@ -57,3 +57,13 @@ for the nonlinear coupled plant model used by swing-up and balance simulation.
 out-and-back arm trajectory, position-feedback bounds, return-settling gate,
 and decay acquisition window. Its explicit deployment flag prevents treating
 untuned feedback values as Blue motor authorization.
+
+`arm_excitation_robustness/free_decay_v1.yaml` defines the deterministic,
+balanced Mac sweep for that native controller. Run it with:
+
+```sh
+pixi run free-decay-robustness \
+  --excitation config/arm_excitation/free_decay_v1.yaml \
+  --robustness config/arm_excitation_robustness/free_decay_v1.yaml \
+  --output results/free-decay-robustness-v1
+```

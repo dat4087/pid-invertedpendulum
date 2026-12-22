@@ -357,6 +357,20 @@ promotion sequence is model-uncertainty simulation, daemon/logging dry-run
 integration, then progressively bounded Blue tuning that demonstrates return
 and hold accuracy before automated repetitions are permitted.
 
+The deterministic uncertainty sweep subsequently passed all 36 balanced cases.
+It varied motor constants by +/-20%, arm inertia by -25/+25%, arm friction by
+-50%, pendulum pivot inertia by +/-15%, pendulum damping by -50/+100%, battery
+voltage from 6.5 to 8.5 V, initial pendulum angle by +/-10 degrees, ADC noise,
+both trajectory directions, and two combined interaction corners. Worst hold
+error was 0.333 degrees and worst duty was 6.47%; no controller aborted. All
+decay-window pendulum samples remained outside the modeled dead zone. Peak
+pendulum deflection ranged from 2.70 to 3.29 degrees, sufficient for a small-
+amplitude decay estimate but not for identifying amplitude-dependent damping.
+
+The profile remains `simulation_only`: this sweep closes the model-uncertainty
+gate but does not implement the Blue daemon phase sequencing, evidence logging,
+or motor allowlist. Those dry-run integration items are the next promotion gate.
+
 ## 8. Timing and runtime characterization
 
 | ID | Measurement | Procedure | Required output / acceptance |
