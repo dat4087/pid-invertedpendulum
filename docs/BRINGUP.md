@@ -565,6 +565,20 @@ motor output. Do not add balance or swing-up control at this stage.
 
 Only after Sections 1 through 8 pass:
 
+Before connecting the motor, validate M1 into an open-circuit oscilloscope. The
+dedicated `pidpendulum_motor_scope_test` requires an explicit motor-disconnected
+assertion, waits two seconds in STANDBY, and emits one fixed 5%/100 ms pulse at
+the library's 25 kHz default. It is intentionally not configurable beyond sign.
+Use single-shot triggering and run positive and negative directions separately.
+Require opposite differential polarity, no pulse longer than 100 ms, and return
+to approximately zero differential voltage after the pulse, SIGINT, SIGTERM,
+or any reported backend error. Because the Blue motor rail is battery-only, an
+installed 2-cell source is required to observe H-bridge voltage.
+
+This tool supplies synthetic zero arm speed and therefore must never be used
+with a motor attached. A battery-powered isolated scope can connect across M1;
+never connect an earth-referenced ground clip to either floating H-bridge output.
+
 1. Remove or mechanically secure the pendulum and clear the arm's swept volume.
 2. Connect the physical cutoff, watchdog disconnect, fuse, current-limited 2S
    source, and external current measurement.

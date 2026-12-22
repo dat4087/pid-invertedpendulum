@@ -1447,14 +1447,24 @@ automatic balance handoff. Increasing duty alone is not an accepted remedy.
 | Function | Blue resource | Library interface | Notes |
 | --- | --- | --- | --- |
 | Motor drive | Motor 1 (`M1`) | `rc_motor_init`, `rc_motor_set`, standby/brake/free-spin APIs | Signed normalized command; verify polarity at low duty |
-| Base motor encoder | Encoder 1 (`E1`/eQEP0) | `rc_encoder_init`, `rc_encoder_read(1)` | Hardware quadrature decoder; verify 3.3 V encoder operation |
+| Base motor encoder | Encoder 1 (`E1`/eQEP0) | `rc_encoder_eqep_init`, `rc_encoder_eqep_read(1)` | Avoid the combined encoder API, whose PRU channel faults on the installed image |
 | Pendulum potentiometer | `AIN0` | `rc_adc_init`, `rc_adc_read_raw(0)` | Absolute maximum 1.8 V |
 | Motor supply measurement | onboard battery ADC | `rc_adc_batt()` | Used for logs and undervoltage policy |
 | Emergency operator input | dedicated external cutoff plus optional MODE/PAUSE button | button API only for software request | Software button is not a substitute for power cutoff |
 
-The exact library signatures must be checked against the installed
-`librobotcontrol` version on the selected BeagleBoard image. Record `rc_version`
-with every hardware dataset.
+The installed librobotcontrol 1.0.5 API has been checked for these calls. Its
+`rc_motor_init()` configures 25 kHz PWM, puts channels in free-spin, and releases
+global standby; the backend must therefore request channel COAST and then
+`rc_motor_standby(1)` immediately after initialization. Portable STANDBY repeats
+that sequence, while COAST, BRAKE, and DRIVE release standby before calling
+`rc_motor_free_spin(1)`, `rc_motor_brake(1)`, or `rc_motor_set(1,duty)`.
+Every failed operation attempts global standby and reports backend failure.
+
+The motor-disconnected scope executable validates this mapping with a fixed
+5%/100 ms pulse before the production sensor-capable daemon exists. It uses
+synthetic zero speed, requires an explicit open-connector assertion, and is
+never authorized with a motor attached. Record `rc_version` with every hardware
+dataset.
 
 ### 13.2 Blue connector pinouts
 

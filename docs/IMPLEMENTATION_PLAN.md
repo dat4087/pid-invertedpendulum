@@ -252,6 +252,22 @@ tests prove the pulse expires without a Python STOP and cannot resume without a
 disarmed reset. No librobotcontrol motor backend exists yet, so this slice
 cannot energize M1 and does not satisfy the powered-test gate.
 
+The second motor-disconnected slice adds a mock-tested M1 backend mapping
+DRIVE, COAST, BRAKE, and global STANDBY onto librobotcontrol. Every malformed
+action or failed library call attempts COAST followed by global STANDBY. A
+separate scope-only executable owns a fixed 5%/100 ms open-circuit pulse and
+requires explicit motor-disconnected confirmation. It intentionally uses
+synthetic zero speed and has no battery/current/watchdog acquisition, so it is
+not authorized for a connected motor or credited as the production backend.
+
+The third motor-disconnected slice adds a composed acquisition backend for the
+verified E1 sysfs counter, AI0, and battery divider. It initializes sensors
+before M1, makes M1 safe before sensor cleanup, blocks DRIVE until a complete
+same-process sample reports 6.5--8.5 V, and provides a two-sample 1080-count/rev
+arm estimator with filtered velocity. Host mocks and a read-only Blue diagnostic
+cover this path. It is not yet selected by a supervisor/lease-owned hardware
+daemon and therefore still cannot authorize a connected motor.
+
 ### Deliverables
 
 - Implement the `librobotcontrol` M1 backend with explicit DRIVE, COAST, BRAKE,

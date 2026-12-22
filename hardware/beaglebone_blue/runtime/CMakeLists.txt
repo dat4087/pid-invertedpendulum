@@ -23,7 +23,78 @@ target_link_libraries(
   PRIVATE pidpendulum_blue_runtime Threads::Threads
 )
 
+if(BUILD_BEAGLEBONE_APPS)
+  find_library(ROBOTCONTROL_LIBRARY robotcontrol)
+  if(NOT ROBOTCONTROL_LIBRARY)
+    message(FATAL_ERROR "librobotcontrol is required for the M1 scope test")
+  endif()
+  add_library(
+    pidpendulum_blue_motor_backend
+    src/motor_backend.cpp
+    src/characterization_backend.cpp
+  )
+  target_compile_features(pidpendulum_blue_motor_backend PUBLIC cxx_std_17)
+  target_include_directories(
+    pidpendulum_blue_motor_backend
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  )
+  target_link_libraries(
+    pidpendulum_blue_motor_backend
+    PUBLIC pidpendulum_controller_core
+    PRIVATE "${ROBOTCONTROL_LIBRARY}"
+  )
+
+  add_executable(
+    pidpendulum_motor_scope_test
+    src/motor_scope_test_main.cpp
+  )
+  target_link_libraries(
+    pidpendulum_motor_scope_test
+    PRIVATE
+      pidpendulum_blue_motor_backend
+      pidpendulum_blue_runtime
+      Threads::Threads
+      "${ROBOTCONTROL_LIBRARY}"
+  )
+
+  add_executable(
+    pidpendulum_characterization_sensor_test
+    src/characterization_sensor_test_main.cpp
+  )
+  target_link_libraries(
+    pidpendulum_characterization_sensor_test
+    PRIVATE
+      pidpendulum_blue_motor_backend
+      "${ROBOTCONTROL_LIBRARY}"
+  )
+endif()
+
 if(BUILD_TESTING)
+  add_executable(blue_motor_backend_test tests/motor_backend_test.cpp)
+  target_link_libraries(blue_motor_backend_test PRIVATE pidpendulum_controller_core)
+  target_include_directories(
+    blue_motor_backend_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  )
+  add_test(NAME blue_motor_backend_test COMMAND blue_motor_backend_test)
+
+  add_executable(
+    blue_characterization_backend_test
+    tests/characterization_backend_test.cpp
+  )
+  target_link_libraries(
+    blue_characterization_backend_test
+    PRIVATE pidpendulum_controller_core
+  )
+  target_include_directories(
+    blue_characterization_backend_test
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  )
+  add_test(
+    NAME blue_characterization_backend_test
+    COMMAND blue_characterization_backend_test
+  )
+
   add_executable(blue_posix_runtime_test tests/posix_runtime_test.cpp)
   target_link_libraries(blue_posix_runtime_test PRIVATE pidpendulum_blue_runtime)
   add_test(NAME blue_posix_runtime_test COMMAND blue_posix_runtime_test)

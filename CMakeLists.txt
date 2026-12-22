@@ -13,6 +13,15 @@ include(CTest)
 # pybind11.
 option(BUILD_PYTHON_BINDINGS "Build host Python adapters for native control" OFF)
 
+# Define the hardware option before adding the runtime directory because that
+# directory conditionally builds the librobotcontrol M1 backend. Host tasks
+# override it explicitly; native Linux builds include hardware tools by default.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  option(BUILD_BEAGLEBONE_APPS "Build BeagleBone Blue hardware applications" ON)
+else()
+  option(BUILD_BEAGLEBONE_APPS "Build BeagleBone Blue hardware applications" OFF)
+endif()
+
 # Hardware-independent contracts and controller interfaces build on every
 # platform. This makes the Mac build exercise the exact headers consumed by the
 # BeagleBone daemon rather than maintaining a second host-only definition.
@@ -22,15 +31,6 @@ add_subdirectory(hardware/beaglebone_blue/runtime)
 
 if(BUILD_TESTING)
   add_subdirectory(contracts/tests/native)
-endif()
-
-# Hardware applications default on only for Linux. This lets a Mac configure
-# the repository for future simulator work without requiring librobotcontrol,
-# while BeagleBone builds include every hardware/toolchain example by default.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  option(BUILD_BEAGLEBONE_APPS "Build BeagleBone Blue hardware applications" ON)
-else()
-  option(BUILD_BEAGLEBONE_APPS "Build BeagleBone Blue hardware applications" OFF)
 endif()
 
 if(BUILD_BEAGLEBONE_APPS)

@@ -44,3 +44,57 @@ compiled-in no-I/O bounded pulse; motor-capable configuration and hardware
 adapters remain deferred. The reviewed profile is
 `config/runtime/blue_dry_run.yaml`; the inert service template and its security
 assumptions are documented under `deploy/systemd/`.
+
+## Open-circuit M1 scope tool
+
+`pidpendulum_motor_scope_test` is a separate, deliberately constrained hardware
+executable. It initializes librobotcontrol motor channel 1, immediately requests
+channel COAST plus global STANDBY, waits two seconds, and emits exactly one 5%
+DRIVE pulse for at most 100 ms before returning to STANDBY. Positive or negative
+direction must be selected explicitly. Native controller duration, final duty
+and slew limits, signal cleanup, backend failure fallback, and library cleanup
+are all active; no Python process controls pulse duration.
+
+The tool has no encoder, ADC, battery, current, lease, or watchdog input. Its
+estimator declares synthetic zero speed solely to exercise an **open connector**
+with an oscilloscope. It must never run with a motor connected and does not
+constitute the production motor daemon. The command refuses to start unless the
+operator supplies `--i-confirm-motor-disconnected` and a direction:
+
+```sh
+sudo ./build/hardware/beaglebone_blue/runtime/pidpendulum_motor_scope_test \
+  --i-confirm-motor-disconnected --direction positive
+```
+
+The Blue motor rail is powered only from its 2-cell battery input, not USB or
+the DC jack. A floating battery-powered scope may measure directly across M1;
+an earth-referenced scope requires a differential probe or two ground-referenced
+channels and subtraction. Never ground either H-bridge terminal through an
+earth-referenced probe.
+
+## Characterization acquisition backend
+
+The next motor-disconnected slice composes M1 with E1/eQEP0, AI0, and battery
+acquisition. It reads E1 through the verified sysfs counter rather than the
+combined librobotcontrol encoder initializer, avoiding that API's PRU fault and
+its ambiguous `-1` position/error return. AI0 and the battery divider use the
+installed librobotcontrol ADC API. Sensor initialization precedes motor
+initialization; shutdown makes M1 safe before closing acquisition resources.
+
+DRIVE remains interlocked until the same backend has acquired an encoder count,
+AI0 code, and finite battery voltage inside 6.5--8.5 V. Loss of any channel or
+an out-of-window battery marks the raw sample invalid and blocks DRIVE while
+preserving STANDBY authority. `ArmCharacterizationEstimator` uses the measured
+1080 counts/revolution, establishes an arbitrary relative zero on its first
+sample, and exposes filtered velocity only after a second sample.
+
+The read-only target diagnostic validates acquisition without constructing a
+motor backend:
+
+```sh
+sudo ./build/hardware/beaglebone_blue/runtime/\
+pidpendulum_characterization_sensor_test
+```
+
+No sensor-capable motor daemon selects this backend yet; a passing diagnostic
+does not authorize connecting or energizing the motor.

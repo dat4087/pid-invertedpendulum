@@ -1,0 +1,160 @@
+#include <pidpendulum/characterization_backend.hpp>
+
+#include <cassert>
+#include <cmath>
+
+namespace {
+
+using namespace pidpendulum;
+
+/// Minimal successful motor double with observable duty and standby requests.
+class FakeMotorApi final : public MotorDriverApi {
+public:
+    int initialize() noexcept override { return 0; }
+    int cleanup() noexcept override { return 0; }
+    int set_standby(const int enabled) noexcept override
+    {
+        standby = enabled;
+        return 0;
+    }
+    int set_duty(int, const double value) noexcept override
+    {
+        duty = value;
+        return 0;
+    }
+    int free_spin(int) noexcept override { return 0; }
+    int brake(int) noexcept override { return 0; }
+
+    int standby = -1;
+    double duty = 0.0;
+};
+
+/// Deterministic sensor double supporting voltage and channel-failure cases.
+class FakeSensorApi final : public CharacterizationSensorApi {
+public:
+    bool initialize() noexcept override
+    {
+        initialized = initialize_result;
+        return initialize_result;
+    }
+    bool cleanup() noexcept override
+    {
+        initialized = false;
+        return true;
+    }
+    bool read_arm_count(std::int64_t& output) noexcept override
+    {
+        output = arm_count;
+        return arm_valid;
+    }
+    bool read_pendulum_adc(std::uint16_t& output) noexcept override
+    {
+        output = pendulum_count;
+        return pendulum_valid;
+    }
+    bool read_battery_voltage(double& output) noexcept override
+    {
+        output = battery_voltage;
+        return battery_valid;
+    }
+    std::int64_t monotonic_time_ns() noexcept override { return timestamp_ns; }
+
+    bool initialize_result = true;
+    bool initialized = false;
+    bool arm_valid = true;
+    bool pendulum_valid = true;
+    bool battery_valid = true;
+    std::int64_t arm_count = 100;
+    std::uint16_t pendulum_count = 1806;
+    double battery_voltage = 7.9;
+    std::int64_t timestamp_ns = 1'000'000;
+};
+
+/// Construct a signed DRIVE request for backend voltage-interlock tests.
+Action drive(const double duty)
+{
+    Action result {};
+    result.bridge_mode = BridgeMode::drive;
+    result.duty = duty;
+    return result;
+}
+
+// A complete acquisition must preserve physical readings and authorize DRIVE
+// only after the same backend has observed an in-range battery voltage.
+void test_complete_sample_authorizes_drive_after_acquisition()
+{
+    FakeMotorApi motor_api;
+    BlueMotorBackend motor(motor_api);
+    FakeSensorApi sensors;
+    BlueCharacterizationBackend backend(
+        motor, sensors, CharacterizationBackendConfig {6.5, 8.5});
+    assert(backend.initialize());
+    assert(!backend.apply(drive(0.05)));
+    const RawSample sample = backend.acquire();
+    assert(sample.faults == Fault::none);
+    assert(has_validity(sample.validity, Validity::arm_encoder));
+    assert(has_validity(sample.validity, Validity::pendulum_adc));
+    assert(has_validity(sample.validity, Validity::battery_voltage));
+    assert(sample.arm_encoder_count == 100);
+    assert(sample.pendulum_adc_count == 1806);
+    assert(std::abs(sample.battery_voltage_v - 7.9) < 1e-12);
+    assert(backend.apply(drive(0.05)));
+    assert(std::abs(motor_api.duty - 0.05) < 1e-12);
+    assert(backend.shutdown());
+}
+
+// Undervoltage and any missing channel must set an upstream fault and block
+// DRIVE while retaining STANDBY authority for deterministic cleanup.
+void test_invalid_or_undervoltage_sample_blocks_drive()
+{
+    FakeMotorApi motor_api;
+    BlueMotorBackend motor(motor_api);
+    FakeSensorApi sensors;
+    sensors.battery_voltage = 6.0;
+    sensors.pendulum_valid = false;
+    BlueCharacterizationBackend backend(
+        motor, sensors, CharacterizationBackendConfig {6.5, 8.5});
+    assert(backend.initialize());
+    const RawSample sample = backend.acquire();
+    assert(has_fault(sample.faults, Fault::sensor_invalid));
+    assert(!has_validity(sample.validity, Validity::pendulum_adc));
+    assert(!backend.apply(drive(-0.05)));
+    assert(motor_api.standby == 1);
+    assert(backend.apply(safe_action()));
+    backend.shutdown();
+}
+
+// The first encoder sample establishes an arbitrary relative zero without a
+// fabricated velocity; the next sample produces filtered SI position and rate.
+void test_arm_estimator_requires_two_valid_samples_for_velocity()
+{
+    ArmCharacterizationEstimator estimator(1080.0, 8.0);
+    RawSample first {};
+    first.sequence = 1;
+    first.arm_encoder_count = 500;
+    first.validity = Validity::arm_encoder;
+    EstimatedState state = estimator.update(first, 0.005);
+    assert(has_validity(state.validity, Validity::arm_position));
+    assert(!has_validity(state.validity, Validity::arm_velocity));
+    assert(state.arm_position_rad == 0.0);
+
+    RawSample second = first;
+    second.sequence = 2;
+    second.arm_encoder_count = 501;
+    state = estimator.update(second, 0.005);
+    assert(has_validity(state.validity, Validity::arm_velocity));
+    assert(std::abs(state.arm_position_rad - 2.0 * std::acos(-1.0) / 1080.0) <
+           1e-12);
+    assert(state.arm_velocity_rad_s > 0.0);
+}
+
+} // namespace
+
+/// Run sensor/battery interlock cases without accessing target hardware.
+int main()
+{
+    test_complete_sample_authorizes_drive_after_acquisition();
+    test_invalid_or_undervoltage_sample_blocks_drive();
+    test_arm_estimator_requires_two_valid_samples_for_velocity();
+    return 0;
+}
