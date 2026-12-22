@@ -145,6 +145,18 @@ backend, expanded configurations, Git/platform provenance, outcome, and SHA-256
 hashes. The common Python replay reader accepts both Blue and simulation
 records while ignoring the Blue metadata/summary envelope records.
 
+On the Mac, validate and render either backend with the same report command:
+
+```sh
+pixi run bundle-report \
+  --bundle results/2026-12-21-m1-open-connector-run1 \
+  --output results/2026-12-21-m1-open-connector-run1-report
+```
+
+The command refuses an existing output directory and verifies both manifest
+hashes before decoding records. It writes `summary.json`, `report.md`, a full
+`overview.png`, and an event-centered `event.png` when DRIVE samples exist.
+
 A passing run does not authorize connecting or energizing the motor. External
 current measurement and an independent cutoff/watchdog remain prerequisites for
 connected-motor characterization.

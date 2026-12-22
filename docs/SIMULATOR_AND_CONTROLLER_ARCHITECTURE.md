@@ -1307,6 +1307,11 @@ block motor control.
 
 ### 12.3 Standard plots and animation
 
+`pixi run bundle-report --bundle ... --output ...` implements the first common
+simulation/Blue report boundary. It verifies the configuration and exact record
+hashes, decodes the shared wire contracts, and produces a machine-readable
+summary plus full-run and actuation-event plots without modifying the bundle.
+
 Every simulation/hardware run should be renderable by the same command into:
 
 1. arm and pendulum angles with mode transitions;

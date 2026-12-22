@@ -80,6 +80,11 @@ cmd = "python -m pidpendulum.hardware_bundle"
 env = { PYTHONPATH = "python" }
 description = "Validate a native Blue JSONL log and create the common hashed bundle"
 
+[tasks.bundle-report]
+cmd = "python -m pidpendulum.bundle_report"
+env = { PYTHONPATH = "python" }
+description = "Validate and plot a shared simulation or Blue experiment bundle"
+
 [tasks.frequency-response]
 cmd = "python -m pidpendulum.simulator.frequency_response"
 env = { PYTHONPATH = "python" }
