@@ -41,3 +41,19 @@ PYTHONPATH=python python -m pidpendulum.motor_system_id \
   --experiment config/motor_system_id/detached_arm_system_id.yaml \
   --plan-output build/detached-arm-system-id-plan.json
 ```
+
+`detached_arm_model/identified_v1.yaml` records the lumped acceleration model
+fit from the completed 130-pulse run. It remains separate from the full Furuta
+`plant/` profile: without current or independently measured effective inertia,
+duty gain and friction are identifiable only as acceleration ratios and cannot
+be converted uniquely into physical torque parameters.
+
+`attached_pendulum_arm_model/identified_v1.yaml` records the corresponding
+effective arm response with the pendulum attached near its hanging equilibrium.
+It is useful for local prediction and comparison, but it is not a substitute
+for the nonlinear coupled plant model used by swing-up and balance simulation.
+
+`arm_excitation/free_decay_v1.yaml` defines the simulation-only smooth
+out-and-back arm trajectory, position-feedback bounds, return-settling gate,
+and decay acquisition window. Its explicit deployment flag prevents treating
+untuned feedback values as Blue motor authorization.

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "arm_excitation.schema.json",
+  "title": "Automated arm-excited pendulum free-decay experiment",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "profile_id", "status", "control_period_s", "trajectory", "controller", "limits", "acquisition", "deployment"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "profile_id": {"type": "string", "minLength": 1},
+    "status": {"enum": ["simulation_only", "dry_run_validated", "blue_qualified"]},
+    "control_period_s": {"const": 0.005},
+    "trajectory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["excursion_rad", "outbound_duration_s", "return_duration_s"],
+      "properties": {
+        "excursion_rad": {"type": "number", "exclusiveMinimum": 0, "maximum": 0.523598776},
+        "outbound_duration_s": {"type": "number", "minimum": 0.25, "maximum": 5.0},
+        "return_duration_s": {"type": "number", "minimum": 0.25, "maximum": 5.0}
+      }
+    },
+    "controller": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["position_gain_duty_per_rad", "velocity_gain_duty_per_rad_s"],
+      "properties": {
+        "position_gain_duty_per_rad": {"type": "number", "exclusiveMinimum": 0, "maximum": 1.0},
+        "velocity_gain_duty_per_rad_s": {"type": "number", "minimum": 0, "maximum": 1.0}
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["maximum_duty", "maximum_duty_rate_per_s", "maximum_position_error_rad", "maximum_arm_velocity_rad_s"],
+      "properties": {
+        "maximum_duty": {"type": "number", "exclusiveMinimum": 0, "maximum": 0.25},
+        "maximum_duty_rate_per_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 5.0},
+        "maximum_position_error_rad": {"type": "number", "exclusiveMinimum": 0, "maximum": 0.785398163},
+        "maximum_arm_velocity_rad_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 5.0}
+      }
+    },
+    "acquisition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pre_excitation_s", "decay_record_s", "return_settle_window_s", "maximum_return_error_rad", "maximum_return_velocity_rad_s", "repetitions_per_direction"],
+      "properties": {
+        "pre_excitation_s": {"type": "number", "minimum": 1.0, "maximum": 10.0},
+        "decay_record_s": {"type": "number", "minimum": 10.0, "maximum": 60.0},
+        "return_settle_window_s": {"type": "number", "minimum": 0.5, "maximum": 5.0},
+        "maximum_return_error_rad": {"type": "number", "exclusiveMinimum": 0, "maximum": 0.087266463},
+        "maximum_return_velocity_rad_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 0.2},
+        "repetitions_per_direction": {"type": "integer", "minimum": 3, "maximum": 10}
+      }
+    },
+    "deployment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blue_motor_authorized", "reason"],
+      "properties": {
+        "blue_motor_authorized": {"const": false},
+        "reason": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

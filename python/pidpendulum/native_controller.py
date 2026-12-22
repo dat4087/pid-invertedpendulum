@@ -11,6 +11,7 @@ import math
 from pidpendulum.contracts import Action, BridgeMode
 
 _DEFAULT_EXIT_UPRIGHT_ERROR_RAD = math.radians(25.0)
+_DEFAULT_ARM_EXCURSION_RAD = math.radians(15.0)
 
 try:
     import _pidpendulum_native_controller as _native
@@ -86,6 +87,62 @@ class NativeManualController:
 
     def step(self, state, dt_s):
         """Evaluate one native manual-controller release in the simulator."""
+        return _step_native(self._controller, state, dt_s)
+
+
+class NativeArmPositionExcitationController:
+    """Simulator adapter for the deployable out-and-back arm position control."""
+
+    controller_id = "native-arm-position-excitation-v1"
+
+    def __init__(
+        self,
+        sample_period_s=0.005,
+        excursion_rad=_DEFAULT_ARM_EXCURSION_RAD,
+        outbound_duration_s=0.75,
+        return_duration_s=0.75,
+        position_gain_duty_per_rad=0.30,
+        velocity_gain_duty_per_rad_s=0.05,
+        maximum_duty=0.15,
+        maximum_duty_rate_per_s=1.0,
+        maximum_position_error_rad=0.35,
+        maximum_arm_velocity_rad_s=3.5,
+    ):
+        """Copy reviewed trajectory, feedback, and authority bounds to C++."""
+        self._controller = _native.ArmPositionExcitationController(
+            sample_period_s,
+            excursion_rad,
+            outbound_duration_s,
+            return_duration_s,
+            position_gain_duty_per_rad,
+            velocity_gain_duty_per_rad_s,
+            maximum_duty,
+            maximum_duty_rate_per_s,
+            maximum_position_error_rad,
+            maximum_arm_velocity_rad_s,
+        )
+
+    @property
+    def aborted(self):
+        """Return whether invalid input or a tracking limit latched safe output."""
+        return self._controller.aborted
+
+    @property
+    def phase(self):
+        """Return native phase: zero outbound, one return, two hold, three abort."""
+        return self._controller.phase
+
+    @property
+    def target_position_rad(self):
+        """Return the most recently evaluated smooth position reference."""
+        return self._controller.target_position_rad
+
+    def reset(self):
+        """Clear captured reference, phase time, prior duty, and abort latch."""
+        self._controller.reset()
+
+    def step(self, state, dt_s):
+        """Evaluate one native trajectory/position-feedback release."""
         return _step_native(self._controller, state, dt_s)
 
 

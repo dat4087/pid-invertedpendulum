@@ -2,6 +2,7 @@
 # The native daemon still executes every entry as an independent one-shot.
 schema_version: 1
 experiment_id: detached-arm-system-id-v1
+mechanism_configuration: pendulum_detached
 random_seed: 4087
 repetitions: 5
 minimum_settle_s: 5.0

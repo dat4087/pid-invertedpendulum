@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "detached_arm_model.schema.json",
+  "title": "Lumped pendulum-detached arm model",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "profile_id", "status", "provenance", "parameters", "validation"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "profile_id": {"type": "string", "minLength": 1},
+    "status": {"enum": ["estimated", "characterized", "invalid"]},
+    "provenance": {"type": "string", "minLength": 1},
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["positive_gain_rad_s2_per_v_duty", "negative_gain_rad_s2_per_v_duty", "drive_decay_per_s", "positive_drive_coulomb_rad_s2", "negative_drive_coulomb_rad_s2", "coast_decay_per_s", "positive_coast_coulomb_rad_s2", "negative_coast_coulomb_rad_s2"],
+      "properties": {
+        "positive_gain_rad_s2_per_v_duty": {"type": "number", "exclusiveMinimum": 0},
+        "negative_gain_rad_s2_per_v_duty": {"type": "number", "exclusiveMinimum": 0},
+        "drive_decay_per_s": {"type": "number", "minimum": 0},
+        "positive_drive_coulomb_rad_s2": {"type": "number", "minimum": 0},
+        "negative_drive_coulomb_rad_s2": {"type": "number", "minimum": 0},
+        "coast_decay_per_s": {"type": "number", "minimum": 0},
+        "positive_coast_coulomb_rad_s2": {"type": "number", "minimum": 0},
+        "negative_coast_coulomb_rad_s2": {"type": "number", "minimum": 0}
+      }
+    },
+    "validation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["training_blocks", "holdout_block", "current_model_holdout_rmse_counts", "fitted_holdout_rmse_counts", "final_all_data_rmse_counts"],
+      "properties": {
+        "training_blocks": {"const": [1, 2, 3, 4]},
+        "holdout_block": {"const": 5},
+        "current_model_holdout_rmse_counts": {"type": "number", "minimum": 0},
+        "fitted_holdout_rmse_counts": {"type": "number", "minimum": 0},
+        "final_all_data_rmse_counts": {"type": "number", "minimum": 0}
+      }
+    }
+  }
+}

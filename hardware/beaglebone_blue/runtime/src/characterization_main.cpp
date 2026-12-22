@@ -129,7 +129,7 @@ int run(const Options& options)
     BlueCharacterizationBackend backend(
         motor, sensor_api,
         {options.recipe.minimum_battery_voltage_v,
-         options.recipe.maximum_battery_voltage_v});
+         options.recipe.maximum_battery_voltage_v, 2U});
     if (!backend.initialize()) {
         std::cerr << "sensor/M1 initialization or initial STANDBY failed\n";
         return EXIT_FAILURE;

@@ -79,6 +79,8 @@ The design goals are:
 | Encoder resolution | likely 260 pulses/channel/output revolution, or 1040 quadrature edges | S2ins listing; consistent with the original firmware's 13 x 4 x 20 calculation |
 | Installed arm encoder calibration | 1080 quadrature counts/output revolution | Accepted 10-revolution measurement through Blue E1/eQEP0; rounded working value |
 | Installed M1 motor polarity $s_m$ | -1 relative to the calibrated encoder sign | Raw +15% produced -35 counts and raw -15% produced +18 counts in matched 250 ms pulses; asymmetry remains to characterize |
+| Detached-arm lumped drive gain | +14.115 / -15.043 rad/s^2 per volt-duty | 130-pulse, five-block Blue identification; current was not measured, so gain is an acceleration ratio rather than physical torque per volt |
+| Detached-arm fit validation | 20.27 count holdout RMSE; 18.11 count all-data RMSE | Randomized block 5 held out; prior ideal reduction yielded 460.27 count holdout RMSE |
 | Original motor driver | TB6612FNG channel B | STM32 pin mapping and original lower-board information |
 | Original control interval | 5 ms (200 Hz) | TIM1 configuration and control callback |
 | Original PWM | 10 kHz, period count 7200 | TIM3 configuration |

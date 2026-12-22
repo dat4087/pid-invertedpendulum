@@ -1,0 +1,28 @@
+schema_version: 1
+profile_id: arm-excited-free-decay-v1
+status: simulation_only
+control_period_s: 0.005
+trajectory:
+  excursion_rad: 0.261799388
+  outbound_duration_s: 0.75
+  return_duration_s: 0.75
+controller:
+  position_gain_duty_per_rad: 0.30
+  velocity_gain_duty_per_rad_s: 0.05
+limits:
+  maximum_duty: 0.15
+  maximum_duty_rate_per_s: 1.0
+  maximum_position_error_rad: 0.35
+  maximum_arm_velocity_rad_s: 3.5
+acquisition:
+  pre_excitation_s: 2.0
+  decay_record_s: 30.0
+  return_settle_window_s: 1.0
+  maximum_return_error_rad: 0.017453293
+  maximum_return_velocity_rad_s: 0.05
+  repetitions_per_direction: 3
+deployment:
+  blue_motor_authorized: false
+  reason: >-
+    Nominal nonlinear simulation passed, but uncertainty sweeps, dry-run daemon
+    integration, and progressively bounded Blue qualification remain incomplete.

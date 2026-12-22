@@ -263,7 +263,65 @@ inertia/torque ratio, Coulomb friction, and viscous/electrical damping. It
 cannot independently separate winding current, torque constant, gearbox
 efficiency, driver loss, and mechanical inertia.
 
+The first contiguous attempt completed five pulses and stopped during pulse 6
+on the original single-sample battery interlock. A lone 8.773 V sample followed
+normal 8.00--8.09 V readings during a -20%, 100 ms command. Native STANDBY and
+the outer runner both stopped correctly. The maintained backend now requires
+two consecutive out-of-range samples after an in-range observation, rejecting
+sustained voltage within 10 ms while tolerating one switching/ADC transient.
+
+The fresh retry completed all 130 pulses with zero faulted or aborted records.
+Native logs contained one summary each; observed battery samples spanned
+7.385--8.569 V and peak filtered arm speed was 5.773 rad/s. Blocks 1--4 trained
+the initial fit and randomized block 5 was held out. The original parameter
+reduction produced 460.27 counts holdout trajectory RMSE. A lumped model with
+direction-specific drive gain and Coulomb losses produced 20.27 counts holdout
+RMSE; the all-data refit produced 18.11 counts RMSE.
+
+The final acceleration parameters are versioned in
+`config/detached_arm_model/identified_v1.yaml`. Positive and negative drive
+gains are 14.115 and 15.043 rad/s^2 per volt-duty, versus 46.933 from the prior
+ideal reduction. At a representative 7.85 V, fitted breakaway duty is about
+3.8% positive and 5.8% negative, explaining the previous model's low-duty
+error. These ratios validate a detached-arm predictor but do not uniquely
+determine physical torque or effective inertia for the coupled equations.
+
 ## 7. Coupled mechanical characterization
+
+The maintained `attached-pendulum-system-id-v1` profile repeats the exact
+detached 130-pulse plan and seed. Before every START, it additionally requires
+the pendulum ADC to remain within 3925--3975 counts for a full second. The
+stationary channel measured 11 counts peak-to-peak over 200 samples, so the
+settling criterion permits 20 counts while retaining the arm's 2-count and
+0.05 rad/s limits.
+
+The 2026-12-22 attached run completed pulses 1--129 with zero dropped records.
+Pulse 130 completed mechanically, but its logger reported 597 dropped records;
+that file remains evidence but is excluded from analysis. A targeted repeat of
+the same deterministic pulse (-25% for 500 ms) completed with zero faults,
+aborts, or dropped records. Reproducible analysis combines primary pulses
+1--129 with that explicit pulse-130 recovery rather than silently replacing
+the original file.
+
+Relative to paired detached trials, median peak arm travel fell to 47.1%. The
+local attached-pendulum arm fit produced effective positive/negative gains of
+6.415 and 5.896 rad/s^2 per volt-duty, versus 14.115 and 15.043 detached. Its
+block-5 holdout RMSE was 33.46 encoder counts and all-data RMSE was 28.43
+counts. These values describe local arm response with the pendulum near down;
+they do not identify the full angle-dependent coupled Furuta dynamics.
+
+Pendulum telemetry also confirmed the calibration's known limitation. Nineteen
+traces contained impossible adjacent ADC jumps while crossing the potentiometer
+dead zone and are excluded from pendulum-angle extrema, though their arm logs
+remain valid. The other 111 traces had a median peak pendulum deflection of
+12.13 degrees and a maximum of 25.53 degrees. Controller/estimator work must
+therefore treat the dead zone as missing data using continuity and timeout
+rules; raw 0--4095 wrap arithmetic alone is insufficient.
+
+The versioned local fit is in
+`config/attached_pendulum_arm_model/identified_v1.yaml`. The analysis command is
+implemented by `python -m pidpendulum.coupled_system_id_analysis`; its report
+records the split primary/recovery provenance and per-pulse validity flags.
 
 | ID | Measurement | Procedure | Required output / acceptance |
 | --- | --- | --- | --- |
@@ -272,6 +330,32 @@ efficiency, driver loss, and mechanical inertia.
 | CPL-003 | Small-signal coupled response | Run bounded stepped-sine/chirp only after sensor and motor gates | Arm/pendulum gain/phase, current, nonlinear distortion, and uncertainty |
 | CPL-004 | Swing-up model validation | Compare progressively bounded no-capture motions with simulation | Energy-flow sign, phase, current, and trajectory residuals before capture is enabled |
 | CPL-005 | Added-mass configurations | Measure mass, COM, placement, and repeat validation for each configuration | Separate immutable plant profile and acceptance report per configuration |
+
+### 7.1 Automated arm-excited free decay
+
+The first automation slice is implemented by the allocation-free native
+`ArmPositionExcitationController` and the versioned
+`config/arm_excitation/free_decay_v1.yaml` profile. It captures the initial arm
+angle, follows a quintic minimum-jerk trajectory 15 degrees out and back over
+1.5 seconds, then holds the captured angle while pendulum decay is recorded.
+The same C++ class is exposed to Mac simulation through the host-only Python
+binding; no duplicate Python control equation is maintained.
+
+The controller consumes measured arm position and velocity and locally limits
+duty magnitude and slew. Invalid 200 Hz timing, excessive arm velocity, or
+excessive tracking error latches STANDBY. The experiment layer must additionally
+require the returned arm to remain within 1 degree and 0.05 rad/s for one
+second before marking the 30-second decay interval usable. All measured arm
+motion, duty, battery voltage, raw pendulum ADC, and ADC-validity decisions must
+remain in the evidence bundle so fitting can use arm motion as a known input.
+
+This profile is currently `simulation_only` and explicitly denies Blue motor
+authorization. Its initial nominal nonlinear simulation reached 0.283 rad,
+returned to -0.0007 rad, held without abort, and requested at most 4.81% duty;
+the pendulum remained within approximately +/-3.1 degrees. The remaining
+promotion sequence is model-uncertainty simulation, daemon/logging dry-run
+integration, then progressively bounded Blue tuning that demonstrates return
+and hold accuracy before automated repetitions are permitted.
 
 ## 8. Timing and runtime characterization
 

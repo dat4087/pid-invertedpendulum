@@ -1,0 +1,28 @@
+schema_version: 1
+profile_id: attached-pendulum-arm-identified-v1
+status: characterized
+scope: local_arm_response_with_pendulum_near_down
+provenance: >-
+  Fit to the reviewed 130-pulse matrix with the arm and pendulum attached on
+  2026-12-22. Pulses 1--129 came from the complete primary logs; pulse 130 was
+  repeated separately because its original logger dropped records. The repeat
+  completed with zero drops. This is an effective arm-response model near the
+  hanging equilibrium, not a coupled nonlinear Furuta model. No motor current
+  was measured, so its parameters remain lumped acceleration ratios.
+parameters:
+  positive_gain_rad_s2_per_v_duty: 6.4146863
+  negative_gain_rad_s2_per_v_duty: 5.8956014
+  drive_decay_per_s: 0.5886110
+  positive_drive_coulomb_rad_s2: 4.2297714
+  negative_drive_coulomb_rad_s2: 3.7045236
+  coast_decay_per_s: 0.0017163442
+  positive_coast_coulomb_rad_s2: 4.2900237
+  negative_coast_coulomb_rad_s2: 3.8967079
+validation:
+  training_blocks: [1, 2, 3, 4]
+  holdout_block: 5
+  current_model_holdout_rmse_counts: 574.9691
+  fitted_holdout_rmse_counts: 33.4602
+  final_all_data_rmse_counts: 28.4269
+  clean_pendulum_traces: 111
+  dead_zone_artifact_traces: 19

@@ -1,4 +1,4 @@
-"""Plan and execute the contiguous detached-arm Blue identification run.
+"""Plan and execute contiguous Blue mechanism-identification runs.
 
 The Python process never drives M1 directly.  It starts the native one-shot
 daemon once per planned pulse, supplies an exact generated recipe, renews the
@@ -14,6 +14,7 @@ import dataclasses
 import json
 import os
 import random
+import socket
 import subprocess
 import time
 from pathlib import Path
@@ -69,6 +70,10 @@ class Experiment:
     minimum_battery_voltage_v: float
     maximum_battery_voltage_v: float
     conditions: tuple
+    mechanism_configuration: str
+    pendulum_down_min_count: object = None
+    pendulum_down_max_count: object = None
+    pendulum_settle_counts: object = None
 
 
 # Duplicating the reviewed matrix here is intentional: the experiment YAML may
@@ -91,13 +96,12 @@ EXPECTED_CONDITIONS = {
 
 
 def load_experiment(path):
-    """Load the exact v1 experiment and reject authority-expanding edits."""
+    """Load one reviewed v1 experiment and reject authority-expanding edits."""
     document = yaml.safe_load(Path(path).read_text())
     conditions = tuple(Condition(**item) for item in document["conditions"])
     observed = {(item.condition_id, item.duty, item.duration_ms) for item in conditions}
     fixed = {
         "schema_version": 1,
-        "experiment_id": "detached-arm-system-id-v1",
         "repetitions": 5,
         "minimum_settle_s": 5.0,
         "settled_window_s": 1.0,
@@ -114,6 +118,26 @@ def load_experiment(path):
         )
     if observed != EXPECTED_CONDITIONS or len(conditions) != len(observed):
         raise ValueError("condition matrix differs from reviewed v1")
+    identities = {
+        "detached-arm-system-id-v1": "pendulum_detached",
+        "attached-pendulum-system-id-v1": "pendulum_attached",
+    }
+    expected_configuration = identities.get(document.get("experiment_id"))
+    if document.get("mechanism_configuration") != expected_configuration:
+        raise ValueError("experiment identity and mechanism configuration disagree")
+    pendulum_keys = (
+        "pendulum_down_min_count",
+        "pendulum_down_max_count",
+        "pendulum_settle_counts",
+    )
+    if expected_configuration == "pendulum_attached":
+        if tuple(document.get(key) for key in pendulum_keys) != (3925, 3975, 20):
+            raise ValueError("attached pendulum bounds differ from reviewed v1")
+    elif expected_configuration == "pendulum_detached":
+        if any(key in document for key in pendulum_keys):
+            raise ValueError("detached experiment must not specify pendulum bounds")
+    else:
+        raise ValueError("unknown experiment identity")
     return Experiment(
         experiment_id=document["experiment_id"],
         random_seed=int(document["random_seed"]),
@@ -127,6 +151,10 @@ def load_experiment(path):
         minimum_battery_voltage_v=document["minimum_battery_voltage_v"],
         maximum_battery_voltage_v=document["maximum_battery_voltage_v"],
         conditions=conditions,
+        mechanism_configuration=document["mechanism_configuration"],
+        pendulum_down_min_count=document.get("pendulum_down_min_count"),
+        pendulum_down_max_count=document.get("pendulum_down_max_count"),
+        pendulum_settle_counts=document.get("pendulum_settle_counts"),
     )
 
 
@@ -153,6 +181,18 @@ def build_plan(experiment):
                 pulses.append(Pulse(block, next_index, condition, sign))
                 next_index += 1
     return tuple(pulses)
+
+
+def select_pulse(plan, pulse_index):
+    """Select exactly one existing reviewed pulse for evidence recovery.
+
+    This deliberately accepts only a generated plan index: it cannot introduce
+    a new duty, duration, sign, recipe ID, or other motor authority.
+    """
+    selected = tuple(pulse for pulse in plan if pulse.index == pulse_index)
+    if len(selected) != 1:
+        raise ValueError(f"pulse index must be between 1 and {len(plan)}")
+    return selected
 
 
 def write_recipe(path, pulse, experiment):
@@ -183,6 +223,7 @@ def _numeric_status(status):
         "raw_validity": int(status["raw_validity"]),
         "arm_count": int(status["arm_count"]),
         "arm_velocity_rad_s": float(status["arm_velocity_rad_s"]),
+        "pendulum_adc": int(status["pendulum_adc"]),
         "battery_v": float(status["battery_v"]),
         "complete": int(status["recipe_complete"]),
         "aborted": int(status["recipe_aborted"]),
@@ -204,13 +245,26 @@ def _check_status(status, experiment, require_battery=True):
 
 
 def _wait_for_socket(path, process, timeout_s=10.0):
-    """Wait for daemon IPC readiness while also detecting early child failure."""
+    """Wait for connectable IPC while also detecting early child failure.
+
+    Testing only ``Path.exists()`` is insufficient between one-shot daemons:
+    the previous daemon's socket inode can remain briefly after shutdown. A
+    successful local connection proves the newly started listener is ready.
+    """
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
-        if Path(path).exists():
-            return
         if process.poll() is not None:
             raise RuntimeError("native daemon exited before IPC readiness")
+        probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            probe.connect(str(path))
+            return
+        except OSError:
+            # Missing and connection-refused sockets are both normal while the
+            # new daemon removes its predecessor's inode and begins listening.
+            pass
+        finally:
+            probe.close()
         time.sleep(0.05)
     raise RuntimeError("native daemon IPC readiness timeout")
 
@@ -222,7 +276,11 @@ def _wait_for_completion(client, experiment, pulse):
     next_renewal = time.monotonic() + 0.1
     while time.monotonic() < deadline:
         status = client.status()
-        values = _check_status(status, experiment)
+        # Native acquisition owns the two-sample voltage transient filter and
+        # will expose sustained violations as a sticky fault. The Python poll
+        # may observe the tolerated first sample and must not reintroduce a
+        # stricter single-sample abort here.
+        values = _check_status(status, experiment, require_battery=False)
         if values["aborted"]:
             raise RuntimeError(f"recipe aborted: {status}")
         if values["complete"]:
@@ -235,32 +293,64 @@ def _wait_for_completion(client, experiment, pulse):
     raise RuntimeError("pulse completion timeout")
 
 
-def _wait_until_settled(client, experiment, minimum_wait_s):
-    """Require both elapsed pause and a full quiet encoder/speed window."""
+def settling_window_is_valid(samples, experiment):
+    """Return whether a full sample window represents the requested rest state.
+
+    Keeping this decision independent of clocks and IPC makes the attached
+    pendulum position/stability gate directly testable on the development host.
+    """
+    if not samples:
+        return False
+    counts = [sample[1] for sample in samples]
+    speeds = [sample[2] for sample in samples]
+    if max(counts) - min(counts) > experiment.encoder_settle_counts:
+        return False
+    if max(speeds) > experiment.maximum_settled_speed_rad_s:
+        return False
+    if experiment.mechanism_configuration == "pendulum_attached":
+        pendulum = [sample[3] for sample in samples]
+        if not all(
+            experiment.pendulum_down_min_count
+            <= count
+            <= experiment.pendulum_down_max_count
+            for count in pendulum
+        ):
+            return False
+        if max(pendulum) - min(pendulum) > experiment.pendulum_settle_counts:
+            return False
+    return True
+
+
+def _wait_until_settled(client, experiment, minimum_wait_s, require_battery=False):
+    """Require elapsed pause and a full quiet arm/pendulum sample window."""
     start = time.monotonic()
     samples = collections.deque()
     while time.monotonic() - start <= experiment.maximum_settle_s:
         now = time.monotonic()
         status = client.status()
-        values = _check_status(status, experiment)
-        samples.append((now, values["arm_count"], abs(values["arm_velocity_rad_s"])))
+        values = _check_status(status, experiment, require_battery=require_battery)
+        samples.append(
+            (
+                now,
+                values["arm_count"],
+                abs(values["arm_velocity_rad_s"]),
+                values["pendulum_adc"],
+            )
+        )
         while samples and now - samples[0][0] > experiment.settled_window_s:
             samples.popleft()
         elapsed = now - start
         window_full = (
             samples and now - samples[0][0] >= 0.9 * experiment.settled_window_s
         )
-        counts = [sample[1] for sample in samples]
-        speeds = [sample[2] for sample in samples]
         if (
             elapsed >= minimum_wait_s
             and window_full
-            and max(counts) - min(counts) <= experiment.encoder_settle_counts
-            and max(speeds) <= experiment.maximum_settled_speed_rad_s
+            and settling_window_is_valid(samples, experiment)
         ):
             return status
         time.sleep(0.1)
-    raise RuntimeError("arm did not satisfy the settling criterion")
+    raise RuntimeError("mechanism did not satisfy the settling criterion")
 
 
 def _write_progress(path, experiment, plan, completed):
@@ -268,6 +358,7 @@ def _write_progress(path, experiment, plan, completed):
     payload = {
         "schema_version": 1,
         "experiment_id": experiment.experiment_id,
+        "mechanism_configuration": experiment.mechanism_configuration,
         "random_seed": experiment.random_seed,
         "plan": [
             {
@@ -332,8 +423,15 @@ def run_experiment(experiment, plan, executable, runtime_config, output_director
                 _wait_for_socket(socket_path, process)
                 client = BlueSupervisorClient(socket_path)
                 client.configure()
-                pre_status = client.status()
-                _check_status(pre_status, experiment)
+                # Require a complete quiet window before granting START. This
+                # also checks battery strictly and, for the attached profile,
+                # proves the pendulum is hanging down away from its dead zone.
+                pre_status = _wait_until_settled(
+                    client,
+                    experiment,
+                    experiment.settled_window_s,
+                    require_battery=True,
+                )
                 print(
                     f"PULSE {pulse.index}/{len(plan)} block={pulse.block} "
                     f"duty={pulse.duty:+.3f} duration_ms={pulse.condition.duration_ms} "
@@ -357,6 +455,9 @@ def run_experiment(experiment, plan, executable, runtime_config, output_director
                     raise RuntimeError(
                         f"native daemon failed with {process.returncode}"
                     )
+                # The runner must be root to own M1, but evidence should remain
+                # readable by the ordinary repository account afterward.
+                native_log.chmod(0o644)
                 completed.append(
                     {
                         "index": pulse.index,
@@ -391,9 +492,16 @@ def main(argv=None):
     parser.add_argument("--executable", type=Path)
     parser.add_argument("--runtime-config", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--pulse-index",
+        type=int,
+        help="execute or render only this existing deterministic plan entry",
+    )
     arguments = parser.parse_args(argv)
     experiment = load_experiment(arguments.experiment)
     plan = build_plan(experiment)
+    if arguments.pulse_index is not None:
+        plan = select_pulse(plan, arguments.pulse_index)
     if arguments.plan_output:
         _write_progress(arguments.plan_output, experiment, plan, [])
     if arguments.execute:

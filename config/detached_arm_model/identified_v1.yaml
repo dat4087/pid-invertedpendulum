@@ -1,0 +1,25 @@
+schema_version: 1
+profile_id: detached-arm-identified-v1
+status: characterized
+provenance: >-
+  Fit to 130 successful 200 Hz Blue pulses from detached-arm-system-id-v1,
+  run 2026-12-22 with the pendulum removed and arm/encoder installed. Blocks
+  1--4 trained the initial fit and block 5 was held out. The final values were
+  refit using all blocks. No motor current was measured, so parameters are
+  lumped acceleration ratios rather than independent electrical/mechanical
+  constants.
+parameters:
+  positive_gain_rad_s2_per_v_duty: 14.115244
+  negative_gain_rad_s2_per_v_duty: 15.042724
+  drive_decay_per_s: 3.6780370
+  positive_drive_coulomb_rad_s2: 4.2073183
+  negative_drive_coulomb_rad_s2: 6.8048639
+  coast_decay_per_s: 0.096726735
+  positive_coast_coulomb_rad_s2: 7.6609611
+  negative_coast_coulomb_rad_s2: 7.1357438
+validation:
+  training_blocks: [1, 2, 3, 4]
+  holdout_block: 5
+  current_model_holdout_rmse_counts: 460.2728
+  fitted_holdout_rmse_counts: 20.2720
+  final_all_data_rmse_counts: 18.1089

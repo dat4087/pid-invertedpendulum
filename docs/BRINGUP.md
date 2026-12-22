@@ -544,6 +544,14 @@ clear, and the cutoff is accessible before connecting the battery. The battery
 remains connected for the contiguous run; native STANDBY and measured settling
 separate pulses.
 
+Battery START admission remains a strict single in-range sample. During an
+active/settling run, the backend tolerates one isolated out-of-range ADC sample
+only after a known-good reading; a second consecutive violation latches a fault
+and blocks DRIVE within 10 ms at 200 Hz. This filter was added after the first
+contiguous attempt stopped safely on pulse 6 when one 8.773 V sample followed
+8.00--8.09 V readings. The aborted run is retained as evidence and is not
+merged into a later complete dataset.
+
 The repository contains review-only deployment artifacts in `deploy/systemd/`
 and a no-I/O profile in `config/runtime/blue_dry_run.yaml`. Before installation,
 validate the unit on the Blue from the checkout:

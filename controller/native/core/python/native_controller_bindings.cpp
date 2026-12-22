@@ -1,3 +1,4 @@
+#include <pidpendulum/arm_position_excitation.hpp>
 #include <pidpendulum/balance_controller.hpp>
 
 // Host-only pybind11 boundary for calling deployable native controllers from
@@ -96,6 +97,30 @@ ObserverLqrBalanceController make_observer_lqr(
     return ObserverLqrBalanceController(config);
 }
 
+/// Construct the deployable arm excitation from primitive host configuration.
+ArmPositionExcitationController make_arm_position_excitation(
+    const double sample_period_s, const double excursion_rad,
+    const double outbound_duration_s, const double return_duration_s,
+    const double position_gain_duty_per_rad,
+    const double velocity_gain_duty_per_rad_s, const double maximum_duty,
+    const double maximum_duty_rate_per_s,
+    const double maximum_position_error_rad,
+    const double maximum_arm_velocity_rad_s)
+{
+    ArmPositionExcitationConfig config {};
+    config.sample_period_s = sample_period_s;
+    config.excursion_rad = excursion_rad;
+    config.outbound_duration_s = outbound_duration_s;
+    config.return_duration_s = return_duration_s;
+    config.position_gain_duty_per_rad = position_gain_duty_per_rad;
+    config.velocity_gain_duty_per_rad_s = velocity_gain_duty_per_rad_s;
+    config.maximum_duty = maximum_duty;
+    config.maximum_duty_rate_per_s = maximum_duty_rate_per_s;
+    config.maximum_position_error_rad = maximum_position_error_rad;
+    config.maximum_arm_velocity_rad_s = maximum_arm_velocity_rad_s;
+    return ArmPositionExcitationController(config);
+}
+
 /// Convert the fixed diagnostic state without exposing native object memory.
 py::object observer_estimate(const ObserverLqrBalanceController& controller)
 {
@@ -152,6 +177,38 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
              "Store unclamped manual duty intent for the next release.")
         .def("step", &step_controller<ManualController>,
              "Evaluate one native controller release from an SI state.");
+
+    py::class_<ArmPositionExcitationController>(
+        module, "ArmPositionExcitationController")
+        .def(py::init(&make_arm_position_excitation),
+             py::arg("sample_period_s") = 0.005,
+             py::arg("excursion_rad") = 0.2617993877991494,
+             py::arg("outbound_duration_s") = 0.75,
+             py::arg("return_duration_s") = 0.75,
+             py::arg("position_gain_duty_per_rad") = 0.30,
+             py::arg("velocity_gain_duty_per_rad_s") = 0.05,
+             py::arg("maximum_duty") = 0.15,
+             py::arg("maximum_duty_rate_per_s") = 1.0,
+             py::arg("maximum_position_error_rad") = 0.35,
+             py::arg("maximum_arm_velocity_rad_s") = 3.5)
+        .def("reset", &ArmPositionExcitationController::reset,
+             "Clear captured reference, trajectory time, duty, and abort state.")
+        .def("step", &step_controller<ArmPositionExcitationController>,
+             "Evaluate one native excitation/position-hold release.")
+        .def_property_readonly("aborted",
+                               &ArmPositionExcitationController::aborted)
+        .def_property_readonly(
+            "phase", [](const ArmPositionExcitationController& controller) {
+                return static_cast<std::uint8_t>(controller.phase());
+            })
+        .def_property_readonly("reference_rad",
+                               &ArmPositionExcitationController::reference_rad)
+        .def_property_readonly(
+            "target_position_rad",
+            &ArmPositionExcitationController::target_position_rad)
+        .def_property_readonly(
+            "target_velocity_rad_s",
+            &ArmPositionExcitationController::target_velocity_rad_s);
 
     py::class_<ObserverLqrBalanceController>(module,
                                              "ObserverLqrBalanceController")

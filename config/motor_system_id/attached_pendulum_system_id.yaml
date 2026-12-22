@@ -1,0 +1,61 @@
+# Contiguous coupled-mechanism experiment. Every pulse begins with both the arm
+# and the attached pendulum settled, with the pendulum in its calibrated down
+# window and away from the analog sensor dead zone.
+schema_version: 1
+experiment_id: attached-pendulum-system-id-v1
+mechanism_configuration: pendulum_attached
+random_seed: 4087
+repetitions: 5
+minimum_settle_s: 5.0
+settled_window_s: 1.0
+maximum_settle_s: 20.0
+block_pause_s: 10.0
+encoder_settle_counts: 2
+maximum_settled_speed_rad_s: 0.05
+pendulum_down_min_count: 3925
+pendulum_down_max_count: 3975
+# The installed AI0 channel showed an 11-count peak-to-peak stationary spread
+# over 200 samples; 20 counts admits that noise while still rejecting motion.
+pendulum_settle_counts: 20
+minimum_battery_voltage_v: 6.5
+maximum_battery_voltage_v: 8.5
+conditions:
+  - condition_id: d125-t250
+    duty: 0.125
+    duration_ms: 250
+  - condition_id: d150-t250
+    duty: 0.15
+    duration_ms: 250
+  - condition_id: d200-t100
+    duty: 0.20
+    duration_ms: 100
+  - condition_id: d200-t250
+    duty: 0.20
+    duration_ms: 250
+  - condition_id: d200-t500
+    duty: 0.20
+    duration_ms: 500
+  - condition_id: d250-t250
+    duty: 0.25
+    duration_ms: 250
+  - condition_id: d250-t500
+    duty: 0.25
+    duration_ms: 500
+  - condition_id: d350-t100
+    duty: 0.35
+    duration_ms: 100
+  - condition_id: d350-t250
+    duty: 0.35
+    duration_ms: 250
+  - condition_id: d500-t050
+    duty: 0.50
+    duration_ms: 50
+  - condition_id: d500-t100
+    duty: 0.50
+    duration_ms: 100
+  - condition_id: d750-t025
+    duty: 0.75
+    duration_ms: 25
+  - condition_id: d750-t050
+    duty: 0.75
+    duration_ms: 50

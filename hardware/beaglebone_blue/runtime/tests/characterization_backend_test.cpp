@@ -124,6 +124,30 @@ void test_invalid_or_undervoltage_sample_blocks_drive()
     backend.shutdown();
 }
 
+// After an in-range sample has authorized DRIVE, tolerate one isolated battery
+// ADC excursion but trip on the second consecutive violation (10 ms at 200 Hz).
+void test_battery_transient_requires_two_consecutive_bad_samples()
+{
+    FakeMotorApi motor_api;
+    BlueMotorBackend motor(motor_api);
+    FakeSensorApi sensors;
+    BlueCharacterizationBackend backend(
+        motor, sensors, CharacterizationBackendConfig {6.5, 8.5, 2});
+    assert(backend.initialize());
+    assert(backend.acquire().faults == Fault::none);
+
+    sensors.battery_voltage = 8.8;
+    const RawSample transient = backend.acquire();
+    assert(transient.faults == Fault::none);
+    assert(backend.apply(drive(0.05)));
+
+    const RawSample sustained = backend.acquire();
+    assert(has_fault(sustained.faults, Fault::sensor_invalid));
+    assert(!backend.apply(drive(0.05)));
+    assert(motor_api.standby == 1);
+    backend.shutdown();
+}
+
 // The first encoder sample establishes an arbitrary relative zero without a
 // fabricated velocity; the next sample produces filtered SI position and rate.
 void test_arm_estimator_requires_two_valid_samples_for_velocity()
@@ -155,6 +179,7 @@ int main()
 {
     test_complete_sample_authorizes_drive_after_acquisition();
     test_invalid_or_undervoltage_sample_blocks_drive();
+    test_battery_transient_requires_two_consecutive_bad_samples();
     test_arm_estimator_requires_two_valid_samples_for_velocity();
     return 0;
 }

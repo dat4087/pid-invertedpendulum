@@ -4,10 +4,11 @@
   "title": "Detached-arm contiguous motor system-identification experiment",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "experiment_id", "random_seed", "repetitions", "minimum_settle_s", "settled_window_s", "maximum_settle_s", "block_pause_s", "encoder_settle_counts", "maximum_settled_speed_rad_s", "minimum_battery_voltage_v", "maximum_battery_voltage_v", "conditions"],
+  "required": ["schema_version", "experiment_id", "mechanism_configuration", "random_seed", "repetitions", "minimum_settle_s", "settled_window_s", "maximum_settle_s", "block_pause_s", "encoder_settle_counts", "maximum_settled_speed_rad_s", "minimum_battery_voltage_v", "maximum_battery_voltage_v", "conditions"],
   "properties": {
     "schema_version": {"const": 1},
-    "experiment_id": {"const": "detached-arm-system-id-v1"},
+    "experiment_id": {"enum": ["detached-arm-system-id-v1", "attached-pendulum-system-id-v1"]},
+    "mechanism_configuration": {"enum": ["pendulum_detached", "pendulum_attached"]},
     "random_seed": {"type": "integer"},
     "repetitions": {"const": 5},
     "minimum_settle_s": {"const": 5.0},
@@ -18,6 +19,9 @@
     "maximum_settled_speed_rad_s": {"const": 0.05},
     "minimum_battery_voltage_v": {"const": 6.5},
     "maximum_battery_voltage_v": {"const": 8.5},
+    "pendulum_down_min_count": {"type": "integer", "minimum": 0, "maximum": 4095},
+    "pendulum_down_max_count": {"type": "integer", "minimum": 0, "maximum": 4095},
+    "pendulum_settle_counts": {"type": "integer", "minimum": 0, "maximum": 20},
     "conditions": {
       "type": "array",
       "minItems": 13,
@@ -34,5 +38,12 @@
         }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"mechanism_configuration": {"const": "pendulum_attached"}}},
+      "then": {"required": ["pendulum_down_min_count", "pendulum_down_max_count", "pendulum_settle_counts"]},
+      "else": {"not": {"anyOf": [{"required": ["pendulum_down_min_count"]}, {"required": ["pendulum_down_max_count"]}, {"required": ["pendulum_settle_counts"]}]}}
+    }
+  ]
 }

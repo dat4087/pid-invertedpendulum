@@ -5,6 +5,7 @@ import math
 import pytest
 from pidpendulum.contracts import BridgeMode, EstimatedState, Validity
 from pidpendulum.native_controller import (
+    NativeArmPositionExcitationController,
     NativeDisabledController,
     NativeManualController,
     NativeObserverLqrBalanceController,
@@ -78,6 +79,52 @@ def test_native_manual_controller_matches_native_reset_and_time_semantics():
     assert controller.step(_state(), 0.0).bridge_mode is BridgeMode.STANDBY
     controller.reset()
     assert controller.step(_state(), 0.005).bridge_mode is BridgeMode.STANDBY
+
+
+def test_native_arm_excitation_binding_reaches_return_and_hold_phases():
+    """Exercise the deployable smooth reference through the host binding."""
+    controller = NativeArmPositionExcitationController(
+        excursion_rad=0.1,
+        outbound_duration_s=0.02,
+        return_duration_s=0.02,
+        maximum_position_error_rad=1.0,
+    )
+    state = EstimatedState(
+        validity=Validity.ARM_POSITION | Validity.ARM_VELOCITY,
+        arm_position_rad=0.0,
+        arm_velocity_rad_s=0.0,
+    )
+    phases = []
+    for tick in range(11):
+        action = controller.step(state, 0.005)
+        phases.append(controller.phase)
+        expected_mode = BridgeMode.STANDBY if tick == 0 else BridgeMode.DRIVE
+        assert action.bridge_mode is expected_mode
+        assert abs(action.duty) <= 0.15
+    assert 1 in phases
+    assert phases[-1] == 2
+    assert controller.target_position_rad == pytest.approx(0.0)
+    assert not controller.aborted
+
+
+def test_native_arm_excitation_returns_and_holds_in_nonlinear_simulation():
+    """Qualify the initial profile against the ordinary nonlinear plant path."""
+    controller = NativeArmPositionExcitationController()
+    result = run_simulation(
+        SimBackend(),
+        controller=controller,
+        config=SimulationConfig(duration_s=5.0, visualization_period_s=0.005),
+    )
+    final_arm = result.records[-1].true_state.arm_position_rad
+    peak_duty = max(abs(record.requested_action.duty) for record in result.records)
+    peak_pendulum = max(
+        abs(record.true_state.pendulum_position_rad) for record in result.records
+    )
+    assert not controller.aborted
+    assert controller.phase == 2
+    assert abs(final_arm) < math.radians(1.0)
+    assert peak_duty < 0.05
+    assert peak_pendulum < math.radians(4.0)
 
 
 def _observer_controllers():

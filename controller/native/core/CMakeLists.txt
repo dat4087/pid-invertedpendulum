@@ -50,4 +50,16 @@ if(BUILD_TESTING)
   add_executable(controller_balance_test tests/balance_controller_test.cpp)
   target_link_libraries(controller_balance_test PRIVATE pidpendulum_controller_core)
   add_test(NAME controller_balance_test COMMAND controller_balance_test)
+
+  add_executable(
+    controller_arm_position_excitation_test
+    tests/arm_position_excitation_test.cpp
+  )
+  target_link_libraries(
+    controller_arm_position_excitation_test PRIVATE pidpendulum_controller_core
+  )
+  add_test(
+    NAME controller_arm_position_excitation_test
+    COMMAND controller_arm_position_excitation_test
+  )
 endif()

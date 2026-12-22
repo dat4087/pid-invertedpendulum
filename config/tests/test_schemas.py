@@ -25,6 +25,9 @@ CONFIG_KINDS = (
     "runtime",
     "motor_characterization",
     "motor_system_id",
+    "detached_arm_model",
+    "attached_pendulum_arm_model",
+    "arm_excitation",
 )
 EXAMPLES = tuple(
     (kind, path.name)

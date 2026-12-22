@@ -60,6 +60,8 @@ private:
 struct CharacterizationBackendConfig {
     double minimum_battery_voltage_v = 6.5;
     double maximum_battery_voltage_v = 8.5;
+    /// Consecutive invalid voltage samples required after a known-good sample.
+    std::uint32_t battery_trip_samples = 2;
 };
 
 /// Acquire E1/AI0/battery and delegate already-limited actions to M1.
@@ -96,6 +98,8 @@ public:
         }
         initialized_ = true;
         battery_safe_ = false;
+        battery_previously_safe_ = false;
+        battery_out_of_range_samples_ = 0;
         return true;
     }
 
@@ -110,6 +114,8 @@ public:
         initialized_ = false;
         sensors_initialized_ = false;
         battery_safe_ = false;
+        battery_previously_safe_ = false;
+        battery_out_of_range_samples_ = 0;
         return motor_ok && sensors_ok;
     }
 
@@ -147,8 +153,26 @@ public:
             std::isfinite(battery_voltage)) {
             sample.battery_voltage_v = battery_voltage;
             sample.validity = sample.validity | Validity::battery_voltage;
-            battery_safe_ = battery_voltage >= config_.minimum_battery_voltage_v &&
-                            battery_voltage <= config_.maximum_battery_voltage_v;
+            const bool in_range =
+                battery_voltage >= config_.minimum_battery_voltage_v &&
+                battery_voltage <= config_.maximum_battery_voltage_v;
+            if (in_range) {
+                battery_previously_safe_ = true;
+                battery_out_of_range_samples_ = 0;
+                battery_safe_ = true;
+            } else if (battery_previously_safe_ &&
+                       battery_out_of_range_samples_ + 1U <
+                           config_.battery_trip_samples) {
+                // One isolated ADC/switching transient does not revoke DRIVE;
+                // a second consecutive violation trips within the next 5 ms.
+                ++battery_out_of_range_samples_;
+                battery_safe_ = true;
+            } else {
+                if (battery_out_of_range_samples_ < config_.battery_trip_samples) {
+                    ++battery_out_of_range_samples_;
+                }
+                battery_safe_ = false;
+            }
         } else {
             battery_safe_ = false;
         }
@@ -184,9 +208,12 @@ private:
             !std::isfinite(config.maximum_battery_voltage_v) ||
             config.minimum_battery_voltage_v <= 0.0 ||
             config.maximum_battery_voltage_v <=
-                config.minimum_battery_voltage_v) {
+                config.minimum_battery_voltage_v ||
+            config.battery_trip_samples < 1U ||
+            config.battery_trip_samples > 10U) {
             config.minimum_battery_voltage_v = 1.0;
             config.maximum_battery_voltage_v = 0.0;
+            config.battery_trip_samples = 1U;
         }
         return config;
     }
@@ -197,6 +224,8 @@ private:
     bool initialized_ = false;
     bool sensors_initialized_ = false;
     bool battery_safe_ = false;
+    bool battery_previously_safe_ = false;
+    std::uint32_t battery_out_of_range_samples_ = 0;
     std::uint64_t sequence_ = 0;
 };
 
