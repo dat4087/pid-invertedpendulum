@@ -160,4 +160,55 @@ bool load_motor_characterization_recipe(
     }
 }
 
+ConnectedTestDenial evaluate_connected_test_admission(
+    const MotorCharacterizationRecipe& recipe,
+    const ConnectedTestSafetyEvidence& evidence) noexcept
+{
+    ConnectedTestDenial denial = ConnectedTestDenial::none;
+    const bool recipe_bounded =
+        std::isfinite(recipe.duty) && recipe.duty != 0.0 &&
+        std::abs(recipe.duty) <= 0.02 && recipe.duration_ms > 0 &&
+        recipe.duration_ms <= 50 && std::isfinite(recipe.maximum_duty) &&
+        recipe.maximum_duty > 0.0 && recipe.maximum_duty <= 0.02 &&
+        std::abs(recipe.duty) <= recipe.maximum_duty &&
+        std::isfinite(recipe.maximum_duty_slew_per_s) &&
+        recipe.maximum_duty_slew_per_s > 0.0 &&
+        recipe.maximum_duty_slew_per_s <= 4.0 &&
+        std::isfinite(recipe.maximum_abs_arm_speed_rad_s) &&
+        recipe.maximum_abs_arm_speed_rad_s > 0.0 &&
+        recipe.maximum_abs_arm_speed_rad_s <= 1.0 &&
+        recipe.terminal_bridge_mode == BridgeMode::standby &&
+        recipe.cooldown_ms >= 10'000;
+    if (!recipe_bounded) {
+        denial = denial | ConnectedTestDenial::recipe_authority;
+    }
+    if (!evidence.mechanism_restrained) {
+        denial = denial | ConnectedTestDenial::mechanism;
+    }
+    if (!evidence.estop_accessible) {
+        denial = denial | ConnectedTestDenial::estop;
+    }
+    if (!std::isfinite(evidence.fuse_rating_a) ||
+        evidence.fuse_rating_a <= 0.0 || evidence.fuse_rating_a > 1.0) {
+        denial = denial | ConnectedTestDenial::fuse;
+    }
+    if (!evidence.current_measurement_installed ||
+        !std::isfinite(evidence.current_measurement_range_a) ||
+        evidence.current_measurement_range_a < 1.0) {
+        denial = denial | ConnectedTestDenial::current_measurement;
+    }
+    const bool watchdog_valid =
+        evidence.watchdog_disconnect_tested &&
+        evidence.watchdog_timeout_ms > 0 &&
+        evidence.watchdog_timeout_ms <= 250 &&
+        (evidence.watchdog_target ==
+             IndependentDisconnectTarget::motor_power ||
+         evidence.watchdog_target ==
+             IndependentDisconnectTarget::driver_standby);
+    if (!watchdog_valid) {
+        denial = denial | ConnectedTestDenial::independent_watchdog;
+    }
+    return denial;
+}
+
 } // namespace pidpendulum

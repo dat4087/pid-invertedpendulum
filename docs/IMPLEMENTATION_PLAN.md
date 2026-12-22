@@ -300,6 +300,15 @@ reconfirmed the inactive OMAP/softdog baseline; deliberately starving watchdog0
 remains blocked on an approved reboot/recovery setup and independent motor-power
 disconnect.
 
+A portable connected-test admission contract now evaluates the candidate
+recipe separately from bench evidence. It independently denies excessive
+recipe authority, an unrestrained mechanism, inaccessible E-stop, a missing or
+greater-than-1 A fuse, absent/undersized current instrumentation, and an
+untested/slow/targetless external watchdog. Fault-injection tests protect every
+denial. The contract is intentionally not exposed as a daemon command-line
+mode: verified evidence values and their experiment-manifest representation are
+still missing.
+
 The no-I/O daemon has also passed a transient systemd service-watchdog test:
 after READY and advancing keepalives were observed, SIGSTOP caused
 `Result=watchdog` and SIGABRT with no restart. This does not satisfy the OMAP or

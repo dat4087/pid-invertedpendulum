@@ -1074,6 +1074,12 @@ domains and must not be described collectively as a generic "watchdog."
 | External motor-power watchdog | Independent circuit, safety MCU, relay, or load switch receives a bounded heartbeat from the native daemon | Daemon, OS, CPU, GPIO heartbeat, or Blue power-domain failure | Remove motor power or force TB6612 STBY independently of Linux | Requires separate hardware, wiring, and bench validation |
 | Physical cutoff | Operator-accessible switch outside the swept volume | Any observed unsafe condition | Directly remove motor power | Depends on operator access and reaction; it is not autonomous protection |
 
+The first connected-test admission contract encodes these as independent
+causes rather than one broad acknowledgement. Even its restricted 2%/50 ms
+recipe remains denied unless a tested external circuit removes motor power or
+forces STBY within 250 ms; the service watchdog and OMAP reset watchdog do not
+satisfy that field because neither independently controls the bridge supply.
+
 The reproduced Blue exposes `/dev/watchdog0` as the AM335x OMAP hardware
 watchdog and `/dev/watchdog1` as Linux `softdog`. On the reproduced Debian
 Buster image, both reported a 60 s default timeout, the OMAP watchdog was

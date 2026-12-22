@@ -43,4 +43,58 @@ struct MotorCharacterizationRecipe {
 bool load_motor_characterization_recipe(
     const std::string& path, MotorCharacterizationRecipe& recipe) noexcept;
 
+/// Independently actuated physical output disabled by heartbeat loss.
+enum class IndependentDisconnectTarget : std::uint8_t {
+    none = 0,
+    motor_power = 1,
+    driver_standby = 2,
+};
+
+/// Verified bench evidence required before connected-motor authorization.
+struct ConnectedTestSafetyEvidence {
+    /// Mechanism is restrained and its remaining swept volume is cleared.
+    bool mechanism_restrained = false;
+    /// An operator-accessible E-stop directly removes motor authority.
+    bool estop_accessible = false;
+    /// Installed fast fuse rating in amperes; zero means absent/unverified.
+    double fuse_rating_a = 0.0;
+    /// External current instrumentation is installed in the motor-power path.
+    bool current_measurement_installed = false;
+    /// Selected instrument range in amperes; must cover the protection limit.
+    double current_measurement_range_a = 0.0;
+    /// Independent heartbeat-loss circuit has passed a physical disconnect test.
+    bool watchdog_disconnect_tested = false;
+    /// Measured heartbeat-loss-to-disable bound in milliseconds.
+    std::uint32_t watchdog_timeout_ms = 0;
+    /// Physical authority removed by the independent watchdog circuit.
+    IndependentDisconnectTarget watchdog_target =
+        IndependentDisconnectTarget::none;
+};
+
+/// Bitwise reasons a connected test remains fail-closed and unauthorized.
+enum class ConnectedTestDenial : std::uint32_t {
+    none = 0,
+    recipe_authority = 1U << 0U,
+    mechanism = 1U << 1U,
+    estop = 1U << 2U,
+    fuse = 1U << 3U,
+    current_measurement = 1U << 4U,
+    independent_watchdog = 1U << 5U,
+};
+
+/// Combine independent denial causes without permitting one to mask another.
+constexpr ConnectedTestDenial operator|(ConnectedTestDenial left,
+                                        ConnectedTestDenial right) noexcept
+{
+    return static_cast<ConnectedTestDenial>(
+        static_cast<std::uint32_t>(left) | static_cast<std::uint32_t>(right));
+}
+
+// Evaluate immutable recipe bounds and externally verified evidence. This is
+// deliberately not wired to a daemon command-line flag yet: passing unit tests
+// cannot substitute for supplying and recording real bench measurements.
+ConnectedTestDenial evaluate_connected_test_admission(
+    const MotorCharacterizationRecipe& recipe,
+    const ConnectedTestSafetyEvidence& evidence) noexcept;
+
 } // namespace pidpendulum

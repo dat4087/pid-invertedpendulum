@@ -496,6 +496,14 @@ pixi run characterization-preview \
   --output results/m1-first-connected-candidate-preview
 ```
 
+The native admission evaluator accepts this authority envelope only when all
+physical-evidence fields are present: restrained mechanism, accessible E-stop,
+fast fuse no greater than 1 A, installed current instrument with at least a 1 A
+range, and a physically tested independent watchdog that removes motor power or
+forces driver STBY within 250 ms. This evaluator is not connected to a daemon
+CLI option. A software assertion, systemd watchdog result, or operator override
+cannot populate those measured evidence fields.
+
 The repository contains review-only deployment artifacts in `deploy/systemd/`
 and a no-I/O profile in `config/runtime/blue_dry_run.yaml`. Before installation,
 validate the unit on the Blue from the checkout:
