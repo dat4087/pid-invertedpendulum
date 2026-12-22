@@ -35,17 +35,15 @@ def test_motor_current_is_not_artificially_saturated():
     assert result.current_a > 2.0
 
 
-def test_family_priors_reproduce_stall_current_and_no_load_speed():
-    """Lock the documented 12 V/3.2 A/549 RPM family-data derivation."""
-    parameters = MotorParameters(bus_voltage_v=12.0, driver_resistance_ohm=1e-12)
+def test_installed_motor_parameters_reproduce_measured_high_speed_point():
+    """Lock empirical resistance/Ke against the 3 V arm-speed observation."""
+    parameters = MotorParameters(bus_voltage_v=3.0, driver_resistance_ohm=1e-12)
     motor = QuasiStaticMotor(parameters)
-    stall = motor.evaluate(Action(bridge_mode=BridgeMode.DRIVE, duty=1.0), 0.0)
-    assert math.isclose(stall.current_a, 3.2, rel_tol=1e-9)
-    no_load_arm_speed = 549.0 * 2.0 * math.pi / 60.0
-    no_load = motor.evaluate(
-        Action(bridge_mode=BridgeMode.DRIVE, duty=1.0), no_load_arm_speed
-    )
-    assert abs(no_load.current_a) < 0.02
+    measured = motor.evaluate(Action(bridge_mode=BridgeMode.DRIVE, duty=1.0), 11.08)
+    assert parameters.resistance_ohm == 3.95
+    assert parameters.back_emf_v_s_rad == 0.0107
+    assert parameters.torque_constant_n_m_a == 0.0107
+    assert measured.current_a == pytest.approx(0.16, abs=0.002)
 
 
 def test_encoder_and_adc_quantize_then_estimate_in_si_units():

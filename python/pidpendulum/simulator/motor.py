@@ -22,17 +22,15 @@ class MotorParameters:
     asymmetric semiconductor drops are not represented in this first model.
     """
 
-    # Family data report 3.2 A stall current at 12 V, giving the provisional
-    # winding-resistance prior R = V/I = 3.75 ohm. It includes neither supply
-    # sag nor bridge resistance and must eventually be measured on this motor.
-    resistance_ohm: float = 3.75
-    # Family rated output torque/current imply eta*Kt ~= 0.0090 N m/A. We use
-    # 0.0104, equal to the back-EMF estimate in SI units for an ideal motor,
-    # until gearbox efficiency and motor constants are identified separately.
-    torque_constant_n_m_a: float = 0.0104
-    # 549 output RPM and a 20:1 gearbox imply about 1150 motor rad/s. Ignoring
-    # unknown no-load current gives Ke ~= 12/1150 = 0.0104 V s/rad.
-    back_emf_v_s_rad: float = 0.0104
+    # Repeated installed-motor measurements across commutator positions ranged
+    # from 3.7 to 4.2 ohm; 3.95 ohm is their nominal midpoint. Driver and source
+    # resistance remain separate model terms.
+    resistance_ohm: float = 3.95
+    # Five arm-installed, pendulum-removed voltage/current/speed measurements
+    # support motor-side Ke ~= 0.0107. Kt uses the equal-SI ideal-motor relation
+    # until gearbox efficiency and torque are identified independently.
+    torque_constant_n_m_a: float = 0.0107
+    back_emf_v_s_rad: float = 0.0107
     reduction_ratio: float = 20.0
     bus_voltage_v: float = 7.4
     driver_resistance_ohm: float = 0.30

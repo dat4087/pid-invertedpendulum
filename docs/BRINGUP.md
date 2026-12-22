@@ -449,6 +449,17 @@ defined in architecture section 10.5; do not treat them as interchangeable.
 
    The reproduced image reports `OMAP Watchdog` for `watchdog0` and
    `Software Watchdog` for `watchdog1`. Merely reading sysfs does not arm them.
+   A read-only recheck on 2026-12-21 confirmed both devices remained inactive,
+   both exposed a 60 s timeout, and both reported `nowayout=0` under systemd
+   241. No active watchdog timeout override or installed pidpendulum unit was
+   present. This is a safe baseline, not a completed starvation/reset test.
+   A separate transient `Type=notify`, `WatchdogSec=1s` test ran the no-I/O
+   daemon, observed READY and progress-coupled keepalives, then froze the entire
+   process with SIGSTOP. systemd recorded `Result=watchdog`, killed the main
+   process with `SIGABRT`, and did not restart it. Temporary socket/lock files
+   left by the intentionally unclean termination were removed afterward. This
+   validates the daemon-to-systemd service-watchdog path only; it neither opens
+   watchdog0 nor proves independent motor-power removal.
 2. Record the selected systemd hardware-watchdog timeout, daemon service-watchdog
    timeout, supervisor lease duration/renewal period, and external power-watchdog
    timeout. Each must name its owner and failure response.
@@ -470,6 +481,20 @@ defined in architecture section 10.5; do not treat them as interchangeable.
 
 Do not enable `RuntimeWatchdogSec`, install a daemon systemd unit, or energize
 the motor until the timeout values and recovery procedure have been reviewed.
+
+The candidate first connected waveform is versioned at
+`config/motor_characterization/m1_first_connected_candidate.yaml`: 2% duty for
+50 ms, 2% absolute duty, 4 duty/s slew, 1 rad/s arm-speed abort, STANDBY
+termination, and 10 s cooldown. It is simulation/review input only. Its native
+daemon still requires the motor-disconnected assertion, and the recipe does not
+waive the external cutoff/watchdog, fuse/current limit, or current measurement.
+Preview it without hardware authority using:
+
+```sh
+pixi run characterization-preview \
+  --recipe config/motor_characterization/m1_first_connected_candidate.yaml \
+  --output results/m1-first-connected-candidate-preview
+```
 
 The repository contains review-only deployment artifacts in `deploy/systemd/`
 and a no-I/O profile in `config/runtime/blue_dry_run.yaml`. Before installation,

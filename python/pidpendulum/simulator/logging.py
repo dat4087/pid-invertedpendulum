@@ -38,7 +38,7 @@ def _record_dict(record):
     }
 
 
-def write_bundle(output_directory, result, backend):
+def write_bundle(output_directory, result, backend, extra_configuration=None):
     """Create a new canonical bundle and refuse to overwrite an existing one.
 
     The records hash is reproducible for identical inputs and software. The
@@ -62,6 +62,13 @@ def write_bundle(output_directory, result, backend):
         "integration_step_s": backend.integration_step_s,
         "controller_id": result.controller_id,
     }
+    if extra_configuration is not None:
+        # Callers may add an expanded recipe or scenario, but may not replace
+        # the authoritative simulator/model fields assembled above.
+        overlap = configuration.keys() & extra_configuration.keys()
+        if overlap:
+            raise ValueError(f"duplicate bundle configuration fields: {overlap}")
+        configuration.update(extra_configuration)
     return write_manifest(
         output_directory,
         backend="sim",

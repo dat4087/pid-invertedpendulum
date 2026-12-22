@@ -186,6 +186,15 @@ zero and no DRIVE time. These results validate the open-connector software and
 M1 signal path only; they do not validate motor current, polarity, motion, or
 connected-load safety.
 
+The first connected-test candidate is deliberately lower authority: 0.02 duty
+for 50 ms with a 1 rad/s arm-speed abort and 10 s cooldown. At the recipe's
+maximum admitted 8.5 V, the updated quasi-static model (`Rm = 3.95 ohm`,
+`Rdriver = 0.30 ohm`, `Ke = Kt = 0.0107`) predicts 0.040 A initial current,
+0.144 rad/s peak true arm speed, and 0.0342 rad peak arm displacement. These are
+model projections, not hardware bounds: PWM/inductance, stiction, drivetrain
+inertia/loss, source dynamics, and installed mechanical configuration remain
+uncertain. The preview explicitly reports `hardware_authorized=false`.
+
 | ID | Measurement | Procedure | Required output / acceptance |
 | --- | --- | --- | --- |
 | MOT-001 | Winding resistance | Use a low-energy four-wire or validated voltage/current method in both polarities and at recorded temperature | Resistance and temperature coefficient/uncertainty |

@@ -292,6 +292,20 @@ timebase, backend identity, and outcome. The Blue finalizer rejects dropped,
 incomplete, or incompatible native evidence, and cross-language tests prove its
 output replays through the same Python reader as simulation.
 
+A simulation-only candidate for the first motor-connected pulse now reduces
+authority to 2% for 50 ms and evaluates it at the recipe's maximum 8.5 V using
+the empirical 3.95 ohm winding resistance and 0.0107 SI motor constants. It
+does not enable a connected-motor daemon mode. Read-only target inspection also
+reconfirmed the inactive OMAP/softdog baseline; deliberately starving watchdog0
+remains blocked on an approved reboot/recovery setup and independent motor-power
+disconnect.
+
+The no-I/O daemon has also passed a transient systemd service-watchdog test:
+after READY and advancing keepalives were observed, SIGSTOP caused
+`Result=watchdog` and SIGABRT with no restart. This does not satisfy the OMAP or
+external power-watchdog acceptance gates because both cover different failure
+domains.
+
 ### Deliverables
 
 - Implement the `librobotcontrol` M1 backend with explicit DRIVE, COAST, BRAKE,

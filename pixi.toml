@@ -85,6 +85,11 @@ cmd = "python -m pidpendulum.bundle_report"
 env = { PYTHONPATH = "python" }
 description = "Validate and plot a shared simulation or Blue experiment bundle"
 
+[tasks.characterization-preview]
+cmd = "python -m pidpendulum.characterization_preview"
+env = { PYTHONPATH = "python" }
+description = "Simulate a bounded motor-characterization recipe without hardware authority"
+
 [tasks.frequency-response]
 cmd = "python -m pidpendulum.simulator.frequency_response"
 env = { PYTHONPATH = "python" }

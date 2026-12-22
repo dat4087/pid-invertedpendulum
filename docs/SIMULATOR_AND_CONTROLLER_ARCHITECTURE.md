@@ -184,13 +184,16 @@ inertia. The retained `0.002 N m s/rad` arm damping is still an engineering
 placeholder. These limitations are encoded by the plant profile's `estimated`
 status and must be covered by parameter sweeps.
 
-The initial simulator uses `Ke = Kt = 0.0104` in SI units as an ideal-motor
-prior. This is intentionally close to, but somewhat above, the rated-point
-`eta*Kt` estimate; gearbox efficiency/loss is not yet modeled. These are
-family-level estimates, not a datasheet-backed characterization of the exact
-installed unit. No-load current, winding temperature, gearbox loss, driver
-drop, and source sag make the simple derivations uncertain. The former
-`Ke = Kt = 0.030` values had no source and are retired.
+The simulator now uses the installed-motor nominal midpoint `Rm = 3.95 ohm`
+from repeated 3.7--4.2 ohm commutator-position measurements and
+`Ke = Kt = 0.0107` in SI units from the arm-installed,
+pendulum-removed voltage/current/speed series recorded in the repository
+README. Equality of `Ke` and `Kt` remains an ideal-motor assumption;
+gearbox efficiency/loss is not yet modeled. No-load current, winding
+temperature, driver drop, and source sag make the estimates uncertain. The
+former family-derived `Rm = 3.75 ohm`, `Ke = Kt = 0.0104` priors are retained
+above only as provenance; the older `Ke = Kt = 0.030` values had no source and
+are retired.
 
 ## 3. Overall architecture
 
