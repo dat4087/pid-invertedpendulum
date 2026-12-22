@@ -8,6 +8,7 @@
   "required": [
     "schema_version",
     "runtime_id",
+    "motor_polarity",
     "control_period_ns",
     "deadline_tolerance_ns",
     "lease_duration_ns",
@@ -24,6 +25,7 @@
   "properties": {
     "schema_version": {"description": "Configuration format version.", "const": 1},
     "runtime_id": {"description": "Identity recorded for this deployment profile.", "type": "string", "minLength": 1},
+    "motor_polarity": {"description": "Multiplier from controller duty to raw motor-driver duty, measured for the installed wiring.", "enum": [-1, 1]},
     "control_period_ns": {"description": "Nominal control release period in monotonic nanoseconds.", "type": "integer", "minimum": 1000000},
     "deadline_tolerance_ns": {"description": "Allowed release lateness in nanoseconds before a deadline fault.", "type": "integer", "minimum": 0},
     "lease_duration_ns": {"description": "Maximum authority age after the last valid supervisor renewal.", "type": "integer", "exclusiveMinimum": 0},

@@ -4,6 +4,8 @@
 schema_version: 1
 # Human-readable identity recorded with this particular runtime profile.
 runtime_id: blue-dry-run-v1
+# Installed M1 wiring: controller-positive duty requires negative raw M1 duty.
+motor_polarity: -1
 # Nominal 200 Hz control-loop period, expressed in monotonic nanoseconds.
 control_period_ns: 5000000
 # Lateness beyond the scheduled release that latches a deadline fault.

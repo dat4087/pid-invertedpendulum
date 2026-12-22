@@ -49,8 +49,9 @@ public:
 class BlueMotorBackend final : public Backend {
 public:
     /// Bind a process-lifetime API and channel; no hardware access occurs yet.
-    explicit BlueMotorBackend(MotorDriverApi& api, int channel = 1) noexcept
-        : api_(api), channel_(channel)
+    explicit BlueMotorBackend(MotorDriverApi& api, int channel = 1,
+                              int motor_polarity = 1) noexcept
+        : api_(api), channel_(channel), motor_polarity_(motor_polarity)
     {
     }
 
@@ -68,6 +69,7 @@ public:
     bool initialize() noexcept
     {
         if (initialized_ || channel_ < 1 || channel_ > 4 ||
+            (motor_polarity_ != -1 && motor_polarity_ != 1) ||
             api_.initialize() != 0) {
             return false;
         }
@@ -135,7 +137,9 @@ public:
             result = api_.brake(channel_);
             break;
         case BridgeMode::drive:
-            result = api_.set_duty(channel_, action.duty);
+            // Controller and simulator duty remain in the calibrated arm
+            // coordinate; only this hardware boundary applies wiring polarity.
+            result = api_.set_duty(channel_, motor_polarity_ * action.duty);
             break;
         case BridgeMode::standby:
             break;
@@ -161,6 +165,7 @@ private:
 
     MotorDriverApi& api_;
     int channel_ = 1;
+    int motor_polarity_ = 1;
     bool initialized_ = false;
     std::uint64_t sequence_ = 0;
 };

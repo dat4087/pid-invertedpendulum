@@ -78,7 +78,7 @@ The design goals are:
 | Nominal mechanical power | approximately 4 W | Published MG513P20 table |
 | Encoder resolution | likely 260 pulses/channel/output revolution, or 1040 quadrature edges | S2ins listing; consistent with the original firmware's 13 x 4 x 20 calculation |
 | Installed arm encoder calibration | 1080 quadrature counts/output revolution | Accepted 10-revolution measurement through Blue E1/eQEP0; rounded working value |
-| Installed M1 motor polarity $s_m$ | -1 relative to the calibrated encoder sign | Repeated +15% duty, 250 ms pulse at about 7.75 V produced -35 encoder counts (about -11.7 degrees) |
+| Installed M1 motor polarity $s_m$ | -1 relative to the calibrated encoder sign | Raw +15% produced -35 counts and raw -15% produced +18 counts in matched 250 ms pulses; asymmetry remains to characterize |
 | Original motor driver | TB6612FNG channel B | STM32 pin mapping and original lower-board information |
 | Original control interval | 5 ms (200 Hz) | TIM1 configuration and control callback |
 | Original PWM | 10 kHz, period count 7200 | TIM3 configuration |
@@ -263,6 +263,9 @@ mapping must therefore multiply controller duty by -1 unless the motor leads
 are physically reversed. The simulator's controller-facing convention remains
 positive duty/torque producing positive $\theta$; the hardware polarity is a
 boundary calibration, not a change to the plant coordinate system.
+With `motor_polarity: -1` enabled, a controller-facing +15% command for 250 ms
+moved the encoder from -17 to +17 counts (about +11.3 degrees) at an initial
+8.25 V battery reading, confirming the mapped convention end to end.
 
 ### 4.2 Raw sample and estimated-state contracts
 

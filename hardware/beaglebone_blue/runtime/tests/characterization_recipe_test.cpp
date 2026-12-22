@@ -140,6 +140,23 @@ void test_motion_pulse_is_exactly_bounded(const char* path)
     assert(!admits_attended_connected_recipe(recipe));
 }
 
+// Reverse confirmation must match the successful motion pulse in every field
+// except duty sign, ensuring this polarity check adds no energy or authority.
+void test_reverse_pulse_is_exactly_bounded(const char* path)
+{
+    MotorCharacterizationRecipe recipe;
+    assert(load_motor_characterization_recipe(path, recipe));
+    assert(recipe.recipe_id == "m1-connected-reverse-v1");
+    assert(recipe.duty == -0.15);
+    assert(recipe.duration_ms == 250);
+    assert(recipe.maximum_duty == 0.15);
+    assert(recipe.maximum_abs_arm_speed_rad_s == 2.0);
+    assert(admits_attended_connected_recipe(recipe));
+
+    recipe.duty = -0.151;
+    assert(!admits_attended_connected_recipe(recipe));
+}
+
 // A duplicate authority field must fail rather than relying on first- or
 // last-value YAML behavior that could differ between host and target readers.
 void test_duplicate_field_is_rejected(const char* valid_path)
@@ -159,12 +176,13 @@ void test_duplicate_field_is_rejected(const char* valid_path)
 /// Exercise the strict native parser against the maintained deployment input.
 int main(int argc, char* argv[])
 {
-    assert(argc == 5);
+    assert(argc == 6);
     test_committed_recipe_loads(argv[1]);
     test_connected_candidate_requires_complete_verified_evidence(argv[2]);
     test_scope_recipe_is_denied_for_connected_operation(argv[1]);
     test_second_attended_pulse_is_exactly_bounded(argv[3]);
     test_motion_pulse_is_exactly_bounded(argv[4]);
+    test_reverse_pulse_is_exactly_bounded(argv[5]);
     test_duplicate_field_is_rejected(argv[1]);
     return 0;
 }

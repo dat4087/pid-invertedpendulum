@@ -123,7 +123,8 @@ int run(const Options& options)
 
     PosixMonotonicClock clock;
     LibrobotcontrolMotorApi motor_api;
-    BlueMotorBackend motor(motor_api, options.recipe.motor_channel);
+    BlueMotorBackend motor(motor_api, options.recipe.motor_channel,
+                           options.runtime.motor_polarity);
     BlueCharacterizationSensorApi sensor_api(e1_position_path);
     BlueCharacterizationBackend backend(
         motor, sensor_api,

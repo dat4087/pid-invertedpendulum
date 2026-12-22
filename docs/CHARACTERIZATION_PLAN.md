@@ -199,7 +199,7 @@ uncertain. The preview explicitly reports `hardware_authorized=false`.
 | --- | --- | --- | --- |
 | MOT-001 | Winding resistance | Use a low-energy four-wire or validated voltage/current method in both polarities and at recorded temperature | Resistance and temperature coefficient/uncertainty |
 | MOT-002 | Winding inductance | Measure with an LCR meter at documented frequency or fit bounded current-step data | Inductance range and electrical time constant |
-| MOT-003 | Motor/encoder polarity | Apply very short low-duty pulses in each direction | Positive-direction test measured `s_m = -1`: +15% for 250 ms produced -35 counts (~-11.7 degrees) at ~7.75 V; confirm the inverse response with a negative pulse before closing the item |
+| MOT-003 | Motor/encoder polarity | Apply very short low-duty pulses in each direction | Complete: raw +15% produced -35 counts (~-11.7 degrees); raw -15% then produced +18 counts (~+6.0 degrees). `s_m = -1`; directional asymmetry requires later characterization |
 | MOT-004 | No-load speed/current | Sweep conservative duty/bus voltage in both directions with cooldowns | Speed/current/voltage curves and asymmetry |
 | MOT-005 | Back-EMF and torque constants | Fit complete voltage, current, and speed trajectories; cross-check SI consistency | Ke, Kt, covariance, and validation residuals |
 | MOT-006 | Driver loss and supply sag | Compare bus, motor-terminal voltage, and current across approved duties | Bridge drop/resistance and source resistance |

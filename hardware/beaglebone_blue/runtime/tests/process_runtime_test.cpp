@@ -21,6 +21,7 @@ void test_committed_runtime_profile_loads(const char* path)
     assert(load_runtime_process_config(path, config));
     assert(config.schema_version == 1);
     assert(config.runtime_id == "blue-dry-run-v1");
+    assert(config.motor_polarity == -1);
     assert(config.control_period_ns == 5'000'000);
     assert(config.lease_duration_ns == 500'000'000);
     assert(config.lease_renewal_period_ns == 100'000'000);

@@ -135,6 +135,26 @@ void test_driver_call_failure_attempts_global_standby()
     backend.shutdown();
 }
 
+// The measured installed polarity is applied only at the driver boundary;
+// portable actions retain the simulator/controller coordinate convention.
+void test_negative_motor_polarity_inverts_only_drive_duty()
+{
+    FakeMotorApi api;
+    BlueMotorBackend backend(api, 1, -1);
+    assert(backend.initialize());
+    api.calls.clear();
+
+    assert(backend.apply(action(BridgeMode::drive, 0.15)));
+    assert(api.calls.size() == 2);
+    assert(api.calls[1].kind == Call::Kind::duty);
+    assert(std::abs(api.calls[1].duty + 0.15) < 1e-12);
+    backend.shutdown();
+
+    FakeMotorApi invalid_api;
+    BlueMotorBackend invalid(invalid_api, 1, 0);
+    assert(!invalid.initialize());
+}
+
 } // namespace
 
 /// Run dependency-free backend cases on both macOS and BeagleBone ARM builds.
@@ -143,5 +163,6 @@ int main()
     test_initialize_and_shutdown_force_standby();
     test_bridge_modes_map_to_channel_one_and_invalid_input_fails_safe();
     test_driver_call_failure_attempts_global_standby();
+    test_negative_motor_polarity_inverts_only_drive_duty();
     return 0;
 }

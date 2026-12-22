@@ -500,7 +500,7 @@ fast fuse no greater than 1 A, installed current instrument with at least a 1 A
 range, and a physically tested independent watchdog that removes motor power or
 forces driver STBY within 250 ms.
 
-An explicitly attended bring-up exception is also implemented for three exact,
+An explicitly attended bring-up exception is also implemented for four exact,
 allowlisted recipes. It requires
 `--i-confirm-attended-connected-test-without-independent-watchdog`; arbitrary
 recipe values are rejected. The measured progression was 2% for 50 ms with no
@@ -509,6 +509,10 @@ perceptible response, 5% for 100 ms with no encoder response, and 15% for
 M1 motor polarity is `s_m = -1` relative to the calibrated encoder sign. Each
 run ended in STANDBY without a fault. These attended recipes do not constitute
 general motor authorization or replace the normal admission evaluator.
+After adding `motor_polarity: -1` to the runtime profile, a controller-facing
++15%/250 ms verification moved the encoder from -17 to +17 counts at an initial
+8.25 V battery reading. Controller-positive duty therefore produces positive
+calibrated arm motion at the Blue hardware boundary.
 
 The repository contains review-only deployment artifacts in `deploy/systemd/`
 and a no-I/O profile in `config/runtime/blue_dry_run.yaml`. Before installation,

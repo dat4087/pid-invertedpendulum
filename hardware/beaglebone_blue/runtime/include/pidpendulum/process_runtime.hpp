@@ -17,6 +17,8 @@ struct RuntimeProcessConfig {
     std::uint16_t schema_version = 1;
     /// Deployment profile identity for logs and operator diagnostics.
     std::string runtime_id = "blue-dry-run-v1";
+    /// Calibrated multiplier from controller duty to raw motor-driver duty.
+    int motor_polarity = 1;
     /// Nominal interval between control releases, in monotonic nanoseconds.
     std::int64_t control_period_ns = 5'000'000;
     /// Permitted release lateness before a deadline fault, in nanoseconds.

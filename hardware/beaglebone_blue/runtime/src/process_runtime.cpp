@@ -96,7 +96,7 @@ bool load_runtime_process_config(const std::string& path,
         }
         RuntimeProcessConfig parsed {};
         std::uint32_t fields = 0;
-        constexpr std::uint32_t all_fields = (1U << 14U) - 1U;
+        constexpr std::uint32_t all_fields = (1U << 15U) - 1U;
         std::string line;
         while (std::getline(stream, line)) {
             const std::string content = trim(line);
@@ -120,6 +120,11 @@ bool load_runtime_process_config(const std::string& path,
             } else if (key == "runtime_id" && !value.empty()) {
                 parsed.runtime_id = value;
                 bit = 1U << 1U;
+            } else if (key == "motor_polarity" &&
+                       parse_i64(value, signed_value) &&
+                       (signed_value == -1 || signed_value == 1)) {
+                parsed.motor_polarity = static_cast<int>(signed_value);
+                bit = 1U << 14U;
             } else if (key == "control_period_ns" &&
                        parse_i64(value, parsed.control_period_ns)) {
                 bit = 1U << 2U;

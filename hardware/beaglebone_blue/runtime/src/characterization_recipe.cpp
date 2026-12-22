@@ -230,11 +230,19 @@ bool admits_attended_connected_recipe(
         recipe.maximum_duty == 0.15 &&
         recipe.maximum_duty_slew_per_s == 30.0 &&
         recipe.maximum_abs_arm_speed_rad_s == 2.0;
-    return (first_pulse || second_pulse || motion_pulse) &&
+    const bool reverse_pulse =
+        recipe.recipe_id == "m1-connected-reverse-v1" &&
+        recipe.duty == -0.15 && recipe.duration_ms == 250 &&
+        recipe.maximum_duty == 0.15 &&
+        recipe.maximum_duty_slew_per_s == 30.0 &&
+        recipe.maximum_abs_arm_speed_rad_s == 2.0;
+    return (first_pulse || second_pulse || motion_pulse || reverse_pulse) &&
            recipe.motor_channel == 1 &&
            std::isfinite(recipe.duty) &&
-           ((motion_pulse && recipe.maximum_abs_arm_speed_rad_s == 2.0) ||
-            (!motion_pulse && recipe.maximum_abs_arm_speed_rad_s == 1.0)) &&
+           (((motion_pulse || reverse_pulse) &&
+             recipe.maximum_abs_arm_speed_rad_s == 2.0) ||
+            (!(motion_pulse || reverse_pulse) &&
+             recipe.maximum_abs_arm_speed_rad_s == 1.0)) &&
            recipe.minimum_battery_voltage_v == 6.5 &&
            recipe.maximum_battery_voltage_v == 8.5 &&
            recipe.terminal_bridge_mode == BridgeMode::standby &&
