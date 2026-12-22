@@ -136,6 +136,8 @@ if(BUILD_TESTING)
       blue_characterization_recipe_test
       "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_initial_scope.yaml"
       "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_first_connected_candidate.yaml"
+      "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_connected_step2.yaml"
+      "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_connected_step3.yaml"
   )
 
   add_executable(

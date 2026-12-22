@@ -136,13 +136,13 @@ bool load_motor_characterization_recipe(
                            valid_identifier(parsed.recipe_id) &&
                            parsed.motor_channel == 1 &&
                            parsed.duty != 0.0 &&
-                           std::abs(parsed.duty) <= 0.05 &&
-                           parsed.duration_ms > 0 && parsed.duration_ms <= 100 &&
+                           std::abs(parsed.duty) <= 0.15 &&
+                           parsed.duration_ms > 0 && parsed.duration_ms <= 250 &&
                            parsed.maximum_duty > 0.0 &&
-                           parsed.maximum_duty <= 0.05 &&
+                           parsed.maximum_duty <= 0.15 &&
                            std::abs(parsed.duty) <= parsed.maximum_duty &&
                            parsed.maximum_duty_slew_per_s > 0.0 &&
-                           parsed.maximum_duty_slew_per_s <= 10.0 &&
+                           parsed.maximum_duty_slew_per_s <= 30.0 &&
                            parsed.maximum_abs_arm_speed_rad_s > 0.0 &&
                            parsed.minimum_battery_voltage_v >= 6.5 &&
                            parsed.maximum_battery_voltage_v <= 8.5 &&
@@ -209,6 +209,36 @@ ConnectedTestDenial evaluate_connected_test_admission(
         denial = denial | ConnectedTestDenial::independent_watchdog;
     }
     return denial;
+}
+
+bool admits_attended_connected_recipe(
+    const MotorCharacterizationRecipe& recipe) noexcept
+{
+    const bool first_pulse =
+        recipe.recipe_id == "m1-first-connected-candidate-v1" &&
+        std::abs(recipe.duty) == 0.02 && recipe.duration_ms == 50 &&
+        recipe.maximum_duty == 0.02 &&
+        recipe.maximum_duty_slew_per_s == 4.0;
+    const bool second_pulse =
+        recipe.recipe_id == "m1-connected-step2-v1" &&
+        std::abs(recipe.duty) == 0.05 && recipe.duration_ms == 100 &&
+        recipe.maximum_duty == 0.05 &&
+        recipe.maximum_duty_slew_per_s == 10.0;
+    const bool motion_pulse =
+        recipe.recipe_id == "m1-connected-step3-v1" &&
+        std::abs(recipe.duty) == 0.15 && recipe.duration_ms == 250 &&
+        recipe.maximum_duty == 0.15 &&
+        recipe.maximum_duty_slew_per_s == 30.0 &&
+        recipe.maximum_abs_arm_speed_rad_s == 2.0;
+    return (first_pulse || second_pulse || motion_pulse) &&
+           recipe.motor_channel == 1 &&
+           std::isfinite(recipe.duty) &&
+           ((motion_pulse && recipe.maximum_abs_arm_speed_rad_s == 2.0) ||
+            (!motion_pulse && recipe.maximum_abs_arm_speed_rad_s == 1.0)) &&
+           recipe.minimum_battery_voltage_v == 6.5 &&
+           recipe.maximum_battery_voltage_v == 8.5 &&
+           recipe.terminal_bridge_mode == BridgeMode::standby &&
+           recipe.cooldown_ms >= 10'000;
 }
 
 } // namespace pidpendulum

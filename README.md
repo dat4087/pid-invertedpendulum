@@ -158,6 +158,13 @@ calibration. A later 22677-count trial had an ambiguous manual turn count and
 was excluded from the scale calculation. Controller coordinate sign and the
 physical viewing reference must still be recorded together before powered use.
 
+Powered M1 characterization established **motor polarity `s_m = -1`** relative
+to that encoder convention: a `+0.15` duty command for 250 ms produced a
+`-35`-count change (approximately -11.7 degrees). The run completed without a
+fault at approximately 7.75 V battery voltage. This records the installed
+wiring polarity; software must apply `s_m = -1` (or the motor leads must be
+reversed) before treating positive controller torque as positive arm motion.
+
 | Signal | Controller or motor-driver connection |
 | --- | --- |
 | Encoder supply | 5 V on the legacy STM32 controller; verified functional at 3.3 V for the Blue |

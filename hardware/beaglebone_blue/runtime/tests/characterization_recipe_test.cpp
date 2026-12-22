@@ -42,6 +42,7 @@ void test_connected_candidate_requires_complete_verified_evidence(const char* pa
     MotorCharacterizationRecipe recipe;
     assert(load_motor_characterization_recipe(path, recipe));
     assert(recipe.recipe_id == "m1-first-connected-candidate-v1");
+    assert(admits_attended_connected_recipe(recipe));
     ConnectedTestSafetyEvidence evidence {};
     const auto all_missing = evaluate_connected_test_admission(recipe, evidence);
     assert(all_missing != ConnectedTestDenial::none);
@@ -102,6 +103,41 @@ void test_scope_recipe_is_denied_for_connected_operation(const char* path)
     evidence.watchdog_target = IndependentDisconnectTarget::motor_power;
     const auto denial = evaluate_connected_test_admission(recipe, evidence);
     assert(denied_for(denial, ConnectedTestDenial::recipe_authority));
+    assert(!admits_attended_connected_recipe(recipe));
+}
+
+// Escalation to the second pulse is authorized only by its own exact recipe;
+// this prevents command-line values or a similarly named file from expanding
+// the short attended exception.
+void test_second_attended_pulse_is_exactly_bounded(const char* path)
+{
+    MotorCharacterizationRecipe recipe;
+    assert(load_motor_characterization_recipe(path, recipe));
+    assert(recipe.recipe_id == "m1-connected-step2-v1");
+    assert(recipe.duty == 0.05);
+    assert(recipe.duration_ms == 100);
+    assert(recipe.maximum_abs_arm_speed_rad_s == 1.0);
+    assert(recipe.cooldown_ms == 10'000);
+    assert(admits_attended_connected_recipe(recipe));
+
+    recipe.duration_ms = 101;
+    assert(!admits_attended_connected_recipe(recipe));
+}
+
+// The motion-confirmation step is tied to the empirically observed 1.2 V
+// breakaway point and remains a single quarter-second pulse.
+void test_motion_pulse_is_exactly_bounded(const char* path)
+{
+    MotorCharacterizationRecipe recipe;
+    assert(load_motor_characterization_recipe(path, recipe));
+    assert(recipe.recipe_id == "m1-connected-step3-v1");
+    assert(recipe.duty == 0.15);
+    assert(recipe.duration_ms == 250);
+    assert(recipe.maximum_abs_arm_speed_rad_s == 2.0);
+    assert(admits_attended_connected_recipe(recipe));
+
+    recipe.maximum_duty = 0.16;
+    assert(!admits_attended_connected_recipe(recipe));
 }
 
 // A duplicate authority field must fail rather than relying on first- or
@@ -123,10 +159,12 @@ void test_duplicate_field_is_rejected(const char* valid_path)
 /// Exercise the strict native parser against the maintained deployment input.
 int main(int argc, char* argv[])
 {
-    assert(argc == 3);
+    assert(argc == 5);
     test_committed_recipe_loads(argv[1]);
     test_connected_candidate_requires_complete_verified_evidence(argv[2]);
     test_scope_recipe_is_denied_for_connected_operation(argv[1]);
+    test_second_attended_pulse_is_exactly_bounded(argv[3]);
+    test_motion_pulse_is_exactly_bounded(argv[4]);
     test_duplicate_field_is_rejected(argv[1]);
     return 0;
 }

@@ -49,6 +49,8 @@ struct Options {
     RuntimeProcessConfig runtime {};
     MotorCharacterizationRecipe recipe {};
     bool motor_disconnected = false;
+    /// Explicit attended exception for an allowlisted bounded connected pulse.
+    bool attended_connected_test = false;
     /// Optional new JSONL path; existing evidence is never overwritten.
     std::string log_path;
 };
@@ -69,6 +71,9 @@ Options parse_options(int argc, char* argv[])
                 argv[++index], options.recipe);
         } else if (argument == "--i-confirm-motor-disconnected") {
             options.motor_disconnected = true;
+        } else if (argument ==
+                   "--i-confirm-attended-connected-test-without-independent-watchdog") {
+            options.attended_connected_test = true;
         } else if (argument == "--log" && index + 1 < argc) {
             options.log_path = argv[++index];
         } else if (argument == "--lock" && index + 1 < argc) {
@@ -79,12 +84,19 @@ Options parse_options(int argc, char* argv[])
             throw std::runtime_error(
                 "usage: pidpendulum_runtime_characterize --runtime-config PATH "
                 "--recipe PATH --i-confirm-motor-disconnected "
+                "| --i-confirm-attended-connected-test-without-independent-watchdog "
                 "[--log NEW_PATH] [--lock PATH] [--socket PATH]");
         }
     }
-    if (!runtime_loaded || !recipe_loaded || !options.motor_disconnected) {
+    const bool exactly_one_setup =
+        options.motor_disconnected != options.attended_connected_test;
+    const bool connected_recipe_allowed =
+        !options.attended_connected_test ||
+        admits_attended_connected_recipe(options.recipe);
+    if (!runtime_loaded || !recipe_loaded || !exactly_one_setup ||
+        !connected_recipe_allowed) {
         throw std::runtime_error(
-            "valid runtime/recipe and motor-disconnected confirmation required");
+            "valid runtime/recipe and exactly one approved physical setup required");
     }
     return options;
 }

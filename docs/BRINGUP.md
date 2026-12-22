@@ -482,12 +482,10 @@ defined in architecture section 10.5; do not treat them as interchangeable.
 Do not enable `RuntimeWatchdogSec`, install a daemon systemd unit, or energize
 the motor until the timeout values and recovery procedure have been reviewed.
 
-The candidate first connected waveform is versioned at
+The first connected waveform is versioned at
 `config/motor_characterization/m1_first_connected_candidate.yaml`: 2% duty for
 50 ms, 2% absolute duty, 4 duty/s slew, 1 rad/s arm-speed abort, STANDBY
-termination, and 10 s cooldown. It is simulation/review input only. Its native
-daemon still requires the motor-disconnected assertion, and the recipe does not
-waive the external cutoff/watchdog, fuse/current limit, or current measurement.
+termination, and 10 s cooldown. Preview it using:
 Preview it without hardware authority using:
 
 ```sh
@@ -496,13 +494,21 @@ pixi run characterization-preview \
   --output results/m1-first-connected-candidate-preview
 ```
 
-The native admission evaluator accepts this authority envelope only when all
+The general native admission evaluator accepts this authority envelope only when all
 physical-evidence fields are present: restrained mechanism, accessible E-stop,
 fast fuse no greater than 1 A, installed current instrument with at least a 1 A
 range, and a physically tested independent watchdog that removes motor power or
-forces driver STBY within 250 ms. This evaluator is not connected to a daemon
-CLI option. A software assertion, systemd watchdog result, or operator override
-cannot populate those measured evidence fields.
+forces driver STBY within 250 ms.
+
+An explicitly attended bring-up exception is also implemented for three exact,
+allowlisted recipes. It requires
+`--i-confirm-attended-connected-test-without-independent-watchdog`; arbitrary
+recipe values are rejected. The measured progression was 2% for 50 ms with no
+perceptible response, 5% for 100 ms with no encoder response, and 15% for
+250 ms with -35 counts (about -11.7 degrees) at about 7.75 V. Thus installed
+M1 motor polarity is `s_m = -1` relative to the calibrated encoder sign. Each
+run ended in STANDBY without a fault. These attended recipes do not constitute
+general motor authorization or replace the normal admission evaluator.
 
 The repository contains review-only deployment artifacts in `deploy/systemd/`
 and a no-I/O profile in `config/runtime/blue_dry_run.yaml`. Before installation,

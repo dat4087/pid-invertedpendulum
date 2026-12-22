@@ -97,4 +97,10 @@ ConnectedTestDenial evaluate_connected_test_admission(
     const MotorCharacterizationRecipe& recipe,
     const ConnectedTestSafetyEvidence& evidence) noexcept;
 
+// Admit only the exact low-authority envelope approved for an attended bench
+// exception without an independent watchdog. This does not evaluate or waive
+// mechanism restraint, E-stop, fuse, or current-instrument requirements.
+bool admits_attended_connected_recipe(
+    const MotorCharacterizationRecipe& recipe) noexcept;
+
 } // namespace pidpendulum

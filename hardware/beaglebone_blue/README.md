@@ -96,8 +96,8 @@ pidpendulum_characterization_sensor_test
 ```
 
 The first sensor-capable daemon is
-`pidpendulum_runtime_characterize`. It accepts only the strict reviewed recipe
-in `config/motor_characterization/m1_initial_scope.yaml`, primes encoder
+`pidpendulum_runtime_characterize`. It accepts strict, versioned recipes,
+primes encoder
 velocity while DISARMED, and refuses START without a current in-range battery
 sample. Native duration, arm-speed, duty, slew, lease, deadline, and cooldown
 bounds remain authoritative after START. Completion or abort revokes the lease,
@@ -115,6 +115,14 @@ pidpendulum_runtime_characterize \
   --recipe config/motor_characterization/m1_initial_scope.yaml \
   --i-confirm-motor-disconnected
 ```
+
+For the attended connected-motor bring-up only, three exact recipes are
+allowlisted through the mutually exclusive
+`--i-confirm-attended-connected-test-without-independent-watchdog` assertion.
+The progression culminated in `m1_connected_step3.yaml`: +15% duty for 250 ms
+produced -35 encoder counts at about 7.75 V, establishing installed motor
+polarity `s_m = -1`. Values outside the compiled recipe envelopes fail closed;
+this exception is not general authorization for arbitrary motor commands.
 
 Add `--log results/run.jsonl` to create a new structured telemetry artifact.
 The daemon refuses to overwrite an existing path. A dedicated non-real-time
