@@ -1,5 +1,6 @@
 """Dry-run integration tests for supervisor IPC, leases, and fault recovery."""
 
+import json
 import os
 import pathlib
 import socket
@@ -179,6 +180,89 @@ def test_native_characterization_pulse_expires_without_supervisor_stop(dry_runti
     assert float(completed["applied_duty"]) == 0.0
     client.stop()
     _wait_until(lambda: client.status()["state"] == "DISARMED")
+
+
+def test_arm_excitation_dry_run_traverses_return_and_hold(tmp_path):
+    """Exercise native excitation phases through scheduling, IPC, and leases."""
+    socket_path = pathlib.Path("/tmp") / (
+        f"pidp-excitation-{os.getpid()}-{uuid.uuid4().hex[:8]}.sock"
+    )
+    process = subprocess.Popen(
+        [
+            RUNTIME_BINARY,
+            "--ticks",
+            "100000",
+            "--lock",
+            str(tmp_path / "excitation.lock"),
+            "--socket",
+            str(socket_path),
+            "--controller",
+            "arm-excitation",
+            "--log",
+            str(tmp_path / "excitation.jsonl"),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    _wait_until(lambda: socket_path.exists() or process.poll() is not None)
+    if process.poll() is not None:
+        raise AssertionError(process.stderr.read())
+    client = BlueSupervisorClient(socket_path)
+    try:
+        client.configure()
+        _wait_until(lambda: client.status()["configured"] == "1")
+        client.start(1)
+        phases = set()
+        peak_target = 0.0
+        peak_duty = 0.0
+        renewal = 1
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            status = client.status()
+            phases.add(int(status["controller_phase"]))
+            peak_target = max(
+                peak_target, abs(float(status["target_arm_position_rad"]))
+            )
+            peak_duty = max(peak_duty, abs(float(status["requested_duty"])))
+            if status["recipe_complete"] == "1":
+                break
+            client.renew(1, renewal)
+            renewal += 1
+            time.sleep(0.02)
+        terminal = client.status()
+        assert phases.issuperset({0, 1, 2})
+        assert peak_target > 0.25
+        assert 0.0 < peak_duty <= 0.15
+        assert terminal["recipe_complete"] == "1"
+        assert terminal["recipe_aborted"] == "0"
+        assert terminal["faults"] == "0"
+        assert float(terminal["target_arm_position_rad"]) == pytest.approx(0.0)
+        client.stop()
+        _wait_until(lambda: client.status()["state"] == "DISARMED")
+        client.shutdown()
+        assert process.wait(timeout=2.0) == 0
+        records = [
+            json.loads(line)
+            for line in (tmp_path / "excitation.jsonl").read_text().splitlines()
+        ]
+        telemetry = [record for record in records if record["type"] == "telemetry"]
+        assert records[-1] == {"type": "summary", "dropped_records": 0}
+        assert {record["controller_phase"] for record in telemetry}.issuperset(
+            {0, 1, 2}
+        )
+        assert (
+            max(abs(record["target_arm_position_rad"]) for record in telemetry) > 0.25
+        )
+        assert any(record["recipe_complete"] == 1 for record in telemetry)
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=2.0)
+        try:
+            socket_path.unlink()
+        except FileNotFoundError:
+            pass
 
 
 def test_second_daemon_cannot_acquire_backend_ownership(dry_runtime):

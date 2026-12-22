@@ -367,9 +367,16 @@ decay-window pendulum samples remained outside the modeled dead zone. Peak
 pendulum deflection ranged from 2.70 to 3.29 degrees, sufficient for a small-
 amplitude decay estimate but not for identifying amplitude-dependent damping.
 
-The profile remains `simulation_only`: this sweep closes the model-uncertainty
-gate but does not implement the Blue daemon phase sequencing, evidence logging,
-or motor allowlist. Those dry-run integration items are the next promotion gate.
+The motor-disabled daemon integration now also passes on both Mac and Blue. It
+runs the same C++ controller through 200 Hz scheduling, supervisor IPC, lease
+renewal, safety filtering, and output limiting without selecting librobotcontrol
+or any physical motor backend. Native JSONL evidence includes raw/estimated
+arm and pendulum state, requested/applied duty, controller phase, smooth target
+position/velocity, completion/abort state, and an explicit dropped-record count.
+The Blue test traversed outbound, return, and hold with zero faults and zero
+dropped records. The profile is therefore `dry_run_validated`, while
+`blue_motor_authorized` remains false pending progressively bounded powered
+position-loop tuning and measured return/hold acceptance.
 
 ## 8. Timing and runtime characterization
 

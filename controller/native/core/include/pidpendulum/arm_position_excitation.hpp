@@ -127,6 +127,8 @@ public:
     {
         return target_velocity_rad_s_;
     }
+    /// Return trajectory time accumulated only after estimator priming.
+    double elapsed_s() const noexcept { return elapsed_s_; }
 
 private:
     /// Quintic interpolation with zero endpoint velocity and acceleration.

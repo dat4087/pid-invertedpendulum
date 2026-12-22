@@ -29,6 +29,9 @@ struct CharacterizationLogRecord {
     bool recipe_complete = false;
     bool recipe_aborted = false;
     double elapsed_drive_s = 0.0;
+    std::uint8_t controller_phase = 0;
+    double target_arm_position_rad = 0.0;
+    double target_arm_velocity_rad_s = 0.0;
 };
 
 /// Lock-free SPSC queue with explicit overflow accounting and no overwrite.

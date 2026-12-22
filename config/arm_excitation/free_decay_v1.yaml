@@ -1,6 +1,6 @@
 schema_version: 1
 profile_id: arm-excited-free-decay-v1
-status: simulation_only
+status: dry_run_validated
 control_period_s: 0.005
 trajectory:
   excursion_rad: 0.261799388
@@ -24,5 +24,5 @@ acquisition:
 deployment:
   blue_motor_authorized: false
   reason: >-
-    Nominal nonlinear simulation passed, but uncertainty sweeps, dry-run daemon
-    integration, and progressively bounded Blue qualification remain incomplete.
+    Nominal and uncertainty simulations plus motor-disabled Blue daemon/logging
+    integration passed; progressively bounded powered qualification remains.

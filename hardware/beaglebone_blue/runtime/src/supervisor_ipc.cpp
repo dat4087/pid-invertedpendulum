@@ -241,6 +241,12 @@ std::string SupervisorIpcServer::status_response()
              << " recipe_complete=" << (telemetry.recipe_complete ? 1 : 0)
              << " recipe_aborted=" << (telemetry.recipe_aborted ? 1 : 0)
              << " elapsed_drive_s=" << telemetry.elapsed_drive_s;
+    response << " controller_phase="
+             << static_cast<unsigned>(telemetry.controller_phase)
+             << " target_arm_position_rad="
+             << telemetry.target_arm_position_rad
+             << " target_arm_velocity_rad_s="
+             << telemetry.target_arm_velocity_rad_s;
     return response.str();
 }
 

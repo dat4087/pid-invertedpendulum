@@ -102,6 +102,12 @@ struct SupervisorTelemetry {
     double elapsed_drive_s = 0.0;
     /// True after at least two valid disarmed encoder samples prime velocity.
     bool estimator_primed = false;
+    /// Experiment-specific phase number; zero for controllers without phases.
+    std::uint8_t controller_phase = 0;
+    /// Current arm position reference for trajectory/hold diagnostics.
+    double target_arm_position_rad = 0.0;
+    /// Current arm velocity reference for trajectory/hold diagnostics.
+    double target_arm_velocity_rad_s = 0.0;
 };
 
 /// Nonblocking single-writer/single-reader triple-buffer telemetry exchange.

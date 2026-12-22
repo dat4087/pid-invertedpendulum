@@ -1,3 +1,5 @@
+#include <pidpendulum/arm_position_excitation.hpp>
+#include <pidpendulum/characterization_log.hpp>
 #include <pidpendulum/posix_runtime.hpp>
 #include <pidpendulum/process_runtime.hpp>
 #include <pidpendulum/runtime.hpp>
@@ -50,6 +52,8 @@ void install_signal_handlers()
 /// Startup-only command-line values for a bounded diagnostic run.
 struct Options {
     RuntimeProcessConfig runtime {};
+    bool arm_excitation = false;
+    std::string log_path {};
 };
 
 /// Parse bounded options before locking memory or granting runtime authority.
@@ -70,6 +74,17 @@ Options parse_options(const int argc, char* argv[])
             options.runtime.socket_path = argv[++index];
         } else if (argument == "--require-realtime") {
             options.runtime.require_realtime = true;
+        } else if (argument == "--controller" && index + 1 < argc) {
+            const std::string controller = argv[++index];
+            if (controller == "arm-excitation") {
+                options.arm_excitation = true;
+            } else if (controller == "pulse") {
+                options.arm_excitation = false;
+            } else {
+                throw std::runtime_error("unknown dry-run controller");
+            }
+        } else if (argument == "--log" && index + 1 < argc) {
+            options.log_path = argv[++index];
         } else if (argument == "--deadline-tolerance-ms" && index + 1 < argc) {
             const auto milliseconds = std::stoll(argv[++index]);
             if (milliseconds < 0 || milliseconds > 60'000) {
@@ -80,6 +95,8 @@ Options parse_options(const int argc, char* argv[])
             throw std::runtime_error(
                 "usage: pidpendulum_runtime_dry_run [--config PATH] "
                 "[--ticks N] [--lock PATH] [--socket PATH] "
+                "[--controller pulse|arm-excitation] "
+                "[--log PATH] "
                 "[--require-realtime] "
                 "[--deadline-tolerance-ms N]");
         }
@@ -207,7 +224,8 @@ void publish_telemetry(SupervisorTelemetryExchange& exchange,
                        const ScheduledRuntimeResult& result,
                        const ModeManager& mode, const SupervisorLease& lease,
                        const bool configured,
-                       const RealtimeSetupStatus& realtime) noexcept
+                       const RealtimeSetupStatus& realtime,
+                       const ArmPositionExcitationController* excitation) noexcept
 {
     SupervisorTelemetry telemetry {};
     telemetry.runtime_state = mode.state();
@@ -220,6 +238,21 @@ void publish_telemetry(SupervisorTelemetryExchange& exchange,
         result.runtime.primary_apply_succeeded;
     telemetry.realtime_scheduling = realtime.scheduling_enabled;
     telemetry.memory_locked = realtime.memory_locked;
+    telemetry.raw_sample = result.runtime.raw_sample;
+    telemetry.estimated_state = result.runtime.estimated_state;
+    if (excitation != nullptr) {
+        telemetry.estimator_primed =
+            excitation->elapsed_s() > 0.0 || excitation->aborted();
+        telemetry.recipe_complete =
+            excitation->phase() == ArmExcitationPhase::holding;
+        telemetry.recipe_aborted = excitation->aborted();
+        telemetry.elapsed_drive_s = excitation->elapsed_s();
+        telemetry.controller_phase =
+            static_cast<std::uint8_t>(excitation->phase());
+        telemetry.target_arm_position_rad = excitation->target_position_rad();
+        telemetry.target_arm_velocity_rad_s =
+            excitation->target_velocity_rad_s();
+    }
     exchange.publish(telemetry);
 }
 
@@ -241,13 +274,21 @@ int run(const Options& options)
     // therefore receive scheduler/lease integration coverage before M1 exists.
     BoundedPulseController controller(
         BoundedPulseConfig {0.05, 0.1, 5.0, BridgeMode::standby});
+    ArmPositionExcitationController excitation_controller(
+        ArmPositionExcitationConfig {});
+    Controller& selected_controller =
+        options.arm_excitation ? static_cast<Controller&>(excitation_controller)
+                               : static_cast<Controller&>(controller);
     StateSafetySupervisor safety(
         SafetyPolicy {Validity::arm_position | Validity::pendulum_position |
                           Validity::arm_velocity | Validity::pendulum_velocity,
                       options.runtime.fault_bridge_mode});
-    DutyOutputLimiter limiter(OutputLimits {0.05, 10.0});
+    DutyOutputLimiter limiter(
+        options.arm_excitation ? OutputLimits {0.15, 1.0}
+                               : OutputLimits {0.05, 10.0});
     ModeManager mode;
-    RuntimeEngine engine(backend, estimator, controller, safety, limiter, mode);
+    RuntimeEngine engine(backend, estimator, selected_controller, safety, limiter,
+                         mode);
     SupervisorLease lease(options.runtime.lease_duration_ns);
     AbsolutePeriodicScheduler scheduler(options.runtime.control_period_ns);
     ScheduledRuntime runtime(engine, clock, lease,
@@ -258,8 +299,39 @@ int run(const Options& options)
     SystemdNotifier notifier;
     SupervisorIpcServer ipc(commands, telemetry, clock, notifier,
                             shutdown_requested, options.runtime.socket_path);
+    CharacterizationLogQueue log_queue;
+    std::atomic<bool> log_stop_requested {false};
+    std::atomic<bool> log_ready {false};
+    std::atomic<bool> log_success {true};
+    std::thread log_thread;
+    if (!options.log_path.empty()) {
+        log_success.store(false);
+        log_thread = std::thread([&] {
+            log_success.store(write_characterization_log(
+                options.log_path,
+                options.arm_excitation ? "arm-excitation-dry-run-v1"
+                                       : "pulse-dry-run-v1",
+                log_queue, log_stop_requested, log_ready));
+        });
+        for (std::uint32_t attempt = 0;
+             attempt < 1'000 && !log_ready.load(); ++attempt) {
+            usleep(1'000);
+        }
+        if (!log_ready.load()) {
+            log_stop_requested.store(true);
+            log_thread.join();
+            return EXIT_FAILURE;
+        }
+    }
+    const auto stop_log = [&] {
+        if (log_thread.joinable()) {
+            log_stop_requested.store(true);
+            log_thread.join();
+        }
+    };
 
     if (!mode.complete_boot(true) || !engine.reset_while_disarmed()) {
+        stop_log();
         return EXIT_FAILURE;
     }
     bool configured = false;
@@ -287,6 +359,7 @@ int run(const Options& options)
                   << " memory_errno=" << realtime.memory_error << '\n';
         shutdown_requested.store(true);
         ipc_thread.join();
+        stop_log();
         return EXIT_FAILURE;
     }
     SupervisorTelemetry initial {};
@@ -303,6 +376,7 @@ int run(const Options& options)
     if (!ipc.ready()) {
         shutdown_requested.store(true);
         ipc_thread.join();
+        stop_log();
         return EXIT_FAILURE;
     }
     notifier.notify("READY=1\nSTATUS=disarmed");
@@ -310,6 +384,7 @@ int run(const Options& options)
     if (!scheduler.start(clock)) {
         shutdown_requested.store(true);
         ipc_thread.join();
+        stop_log();
         return EXIT_FAILURE;
     }
 
@@ -339,7 +414,43 @@ int run(const Options& options)
         const ScheduledRuntimeResult result =
             runtime.execute(release, health, control_period_s);
         last_timing = result.timing;
-        publish_telemetry(telemetry, result, mode, lease, configured, realtime);
+        publish_telemetry(
+            telemetry, result, mode, lease, configured, realtime,
+            options.arm_excitation ? &excitation_controller : nullptr);
+        if (log_thread.joinable()) {
+            CharacterizationLogRecord record {};
+            record.tick = completed_ticks + 1U;
+            record.release_time_ns = release.release_time_ns;
+            record.runtime_state = mode.state();
+            record.faults = result.runtime.latched_faults;
+            record.raw_sample = result.runtime.raw_sample;
+            record.estimated_state = result.runtime.estimated_state;
+            record.requested_action = result.runtime.requested_action;
+            record.applied_action = result.runtime.applied_action;
+            record.configured = configured;
+            record.estimator_primed =
+                excitation_controller.elapsed_s() > 0.0;
+            record.recipe_complete =
+                options.arm_excitation &&
+                excitation_controller.phase() == ArmExcitationPhase::holding;
+            record.recipe_aborted =
+                options.arm_excitation && excitation_controller.aborted();
+            record.elapsed_drive_s =
+                options.arm_excitation ? excitation_controller.elapsed_s() : 0.0;
+            record.controller_phase =
+                options.arm_excitation
+                    ? static_cast<std::uint8_t>(excitation_controller.phase())
+                    : 0U;
+            record.target_arm_position_rad =
+                options.arm_excitation
+                    ? excitation_controller.target_position_rad()
+                    : 0.0;
+            record.target_arm_velocity_rad_s =
+                options.arm_excitation
+                    ? excitation_controller.target_velocity_rad_s()
+                    : 0.0;
+            log_queue.publish(record);
+        }
         if (!result.runtime.primary_apply_succeeded) {
             success = false;
             break;
@@ -356,6 +467,10 @@ int run(const Options& options)
     notifier.notify("STOPPING=1\nSTATUS=safe shutdown");
     ipc_thread.join();
     success = ipc_success && success;
+    if (log_thread.joinable()) {
+        stop_log();
+        success = log_success.load() && log_queue.dropped() == 0U && success;
+    }
 
     // Output occurs only after authority is revoked and the backend is safe.
     std::cout << "DRY_RUN_STOPPED ticks=" << completed_ticks

@@ -65,11 +65,16 @@ bool write_record(FILE* stream, const CharacterizationLogRecord& record) noexcep
                "\"arm_count\":%lld,\"pendulum_adc\":%u,"
                "\"battery_v\":%.17g,\"state_validity\":%u,"
                "\"arm_position_rad\":%.17g,\"arm_velocity_rad_s\":%.17g,"
+               "\"pendulum_position_rad\":%.17g,"
+               "\"pendulum_velocity_rad_s\":%.17g,"
                "\"requested_bridge\":%u,\"requested_duty\":%.17g,"
                "\"applied_bridge\":%u,\"applied_duty\":%.17g,"
                "\"configured\":%u,\"estimator_primed\":%u,"
                "\"recipe_complete\":%u,\"recipe_aborted\":%u,"
                "\"elapsed_drive_s\":%.17g,"
+               "\"controller_phase\":%u,"
+               "\"target_arm_position_rad\":%.17g,"
+               "\"target_arm_velocity_rad_s\":%.17g,"
                "\"raw_sample_wire\":\"%s\","
                "\"estimated_state_wire\":\"%s\","
                "\"requested_action_wire\":\"%s\","
@@ -87,6 +92,8 @@ bool write_record(FILE* stream, const CharacterizationLogRecord& record) noexcep
                static_cast<unsigned>(record.estimated_state.validity),
                record.estimated_state.arm_position_rad,
                record.estimated_state.arm_velocity_rad_s,
+               record.estimated_state.pendulum_position_rad,
+               record.estimated_state.pendulum_velocity_rad_s,
                static_cast<unsigned>(record.requested_action.bridge_mode),
                record.requested_action.duty,
                static_cast<unsigned>(record.applied_action.bridge_mode),
@@ -94,6 +101,9 @@ bool write_record(FILE* stream, const CharacterizationLogRecord& record) noexcep
                record.estimator_primed ? 1U : 0U,
                record.recipe_complete ? 1U : 0U,
                record.recipe_aborted ? 1U : 0U, record.elapsed_drive_s,
+               static_cast<unsigned>(record.controller_phase),
+               record.target_arm_position_rad,
+               record.target_arm_velocity_rad_s,
                raw_wire.data(), state_wire.data(), requested_wire.data(),
                applied_wire.data()) > 0;
 }
