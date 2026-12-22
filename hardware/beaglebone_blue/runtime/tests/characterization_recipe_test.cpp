@@ -157,6 +157,25 @@ void test_reverse_pulse_is_exactly_bounded(const char* path)
     assert(!admits_attended_connected_recipe(recipe));
 }
 
+// Every sweep point remains an individually named, exact, nonrepeating pulse.
+// A recipe cannot increase its authority merely by retaining an allowed ID.
+void test_sweep_pulses_are_exactly_bounded(char* paths[])
+{
+    const double expected_duties[] = {0.20, -0.20, 0.25, -0.25};
+    for (int index = 0; index < 4; ++index) {
+        MotorCharacterizationRecipe recipe;
+        assert(load_motor_characterization_recipe(paths[index], recipe));
+        assert(recipe.duty == expected_duties[index]);
+        assert(recipe.duration_ms == 250);
+        assert(recipe.maximum_duty == std::abs(expected_duties[index]));
+        assert(recipe.maximum_abs_arm_speed_rad_s == 5.0);
+        assert(admits_attended_connected_recipe(recipe));
+
+        recipe.duration_ms = 251;
+        assert(!admits_attended_connected_recipe(recipe));
+    }
+}
+
 // A duplicate authority field must fail rather than relying on first- or
 // last-value YAML behavior that could differ between host and target readers.
 void test_duplicate_field_is_rejected(const char* valid_path)
@@ -176,13 +195,14 @@ void test_duplicate_field_is_rejected(const char* valid_path)
 /// Exercise the strict native parser against the maintained deployment input.
 int main(int argc, char* argv[])
 {
-    assert(argc == 6);
+    assert(argc == 10);
     test_committed_recipe_loads(argv[1]);
     test_connected_candidate_requires_complete_verified_evidence(argv[2]);
     test_scope_recipe_is_denied_for_connected_operation(argv[1]);
     test_second_attended_pulse_is_exactly_bounded(argv[3]);
     test_motion_pulse_is_exactly_bounded(argv[4]);
     test_reverse_pulse_is_exactly_bounded(argv[5]);
+    test_sweep_pulses_are_exactly_bounded(&argv[6]);
     test_duplicate_field_is_rejected(argv[1]);
     return 0;
 }

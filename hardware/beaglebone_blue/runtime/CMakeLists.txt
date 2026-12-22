@@ -139,6 +139,10 @@ if(BUILD_TESTING)
       "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_connected_step2.yaml"
       "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_connected_step3.yaml"
       "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_connected_reverse.yaml"
+      "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_sweep_positive20.yaml"
+      "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_sweep_negative20.yaml"
+      "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_sweep_positive25.yaml"
+      "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_sweep_negative25.yaml"
   )
 
   add_executable(

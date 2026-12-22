@@ -1,0 +1,13 @@
+# One-shot controller-positive motor-response sample after polarity mapping.
+schema_version: 1
+recipe_id: m1-sweep-positive20-v1
+motor_channel: 1
+duty: 0.20
+duration_ms: 250
+maximum_duty: 0.20
+maximum_duty_slew_per_s: 40.0
+maximum_abs_arm_speed_rad_s: 5.0
+minimum_battery_voltage_v: 6.5
+maximum_battery_voltage_v: 8.5
+terminal_bridge_mode: standby
+cooldown_ms: 10000

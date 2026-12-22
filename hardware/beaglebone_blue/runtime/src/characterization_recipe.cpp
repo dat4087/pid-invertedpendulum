@@ -136,13 +136,13 @@ bool load_motor_characterization_recipe(
                            valid_identifier(parsed.recipe_id) &&
                            parsed.motor_channel == 1 &&
                            parsed.duty != 0.0 &&
-                           std::abs(parsed.duty) <= 0.15 &&
+                           std::abs(parsed.duty) <= 0.25 &&
                            parsed.duration_ms > 0 && parsed.duration_ms <= 250 &&
                            parsed.maximum_duty > 0.0 &&
-                           parsed.maximum_duty <= 0.15 &&
+                           parsed.maximum_duty <= 0.25 &&
                            std::abs(parsed.duty) <= parsed.maximum_duty &&
                            parsed.maximum_duty_slew_per_s > 0.0 &&
-                           parsed.maximum_duty_slew_per_s <= 30.0 &&
+                           parsed.maximum_duty_slew_per_s <= 50.0 &&
                            parsed.maximum_abs_arm_speed_rad_s > 0.0 &&
                            parsed.minimum_battery_voltage_v >= 6.5 &&
                            parsed.maximum_battery_voltage_v <= 8.5 &&
@@ -236,12 +236,27 @@ bool admits_attended_connected_recipe(
         recipe.maximum_duty == 0.15 &&
         recipe.maximum_duty_slew_per_s == 30.0 &&
         recipe.maximum_abs_arm_speed_rad_s == 2.0;
-    return (first_pulse || second_pulse || motion_pulse || reverse_pulse) &&
+    const bool sweep_pulse =
+        ((recipe.recipe_id == "m1-sweep-positive20-v1" &&
+          recipe.duty == 0.20) ||
+         (recipe.recipe_id == "m1-sweep-negative20-v1" &&
+          recipe.duty == -0.20) ||
+         (recipe.recipe_id == "m1-sweep-positive25-v1" &&
+          recipe.duty == 0.25) ||
+         (recipe.recipe_id == "m1-sweep-negative25-v1" &&
+          recipe.duty == -0.25)) &&
+        recipe.duration_ms == 250 &&
+        recipe.maximum_duty == std::abs(recipe.duty) &&
+        recipe.maximum_duty_slew_per_s == 200.0 * std::abs(recipe.duty) &&
+        recipe.maximum_abs_arm_speed_rad_s == 5.0;
+    return (first_pulse || second_pulse || motion_pulse || reverse_pulse ||
+            sweep_pulse) &&
            recipe.motor_channel == 1 &&
            std::isfinite(recipe.duty) &&
-           (((motion_pulse || reverse_pulse) &&
+           ((sweep_pulse && recipe.maximum_abs_arm_speed_rad_s == 5.0) ||
+            ((motion_pulse || reverse_pulse) &&
              recipe.maximum_abs_arm_speed_rad_s == 2.0) ||
-            (!(motion_pulse || reverse_pulse) &&
+            (!(motion_pulse || reverse_pulse || sweep_pulse) &&
              recipe.maximum_abs_arm_speed_rad_s == 1.0)) &&
            recipe.minimum_battery_voltage_v == 6.5 &&
            recipe.maximum_battery_voltage_v == 8.5 &&

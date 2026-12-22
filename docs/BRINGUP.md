@@ -500,7 +500,7 @@ fast fuse no greater than 1 A, installed current instrument with at least a 1 A
 range, and a physically tested independent watchdog that removes motor power or
 forces driver STBY within 250 ms.
 
-An explicitly attended bring-up exception is also implemented for four exact,
+An explicitly attended bring-up exception is implemented for exact, named
 allowlisted recipes. It requires
 `--i-confirm-attended-connected-test-without-independent-watchdog`; arbitrary
 recipe values are rejected. The measured progression was 2% for 50 ms with no
@@ -513,6 +513,13 @@ After adding `motor_polarity: -1` to the runtime profile, a controller-facing
 +15%/250 ms verification moved the encoder from -17 to +17 counts at an initial
 8.25 V battery reading. Controller-positive duty therefore produces positive
 calibrated arm motion at the Blue hardware boundary.
+The subsequent one-shot response sweep adds matched +/-20% and +/-25% recipes,
+each limited to 250 ms with a 5 rad/s abort threshold and 10 s cooldown. The
+first sweep had the pendulum attached and therefore measures coupled mechanism
+response, not isolated motor friction or inertia. Native logs can be reduced to a reviewable table with
+`python -m pidpendulum.motor_characterization_report`; Blue does not measure
+motor current, so the report deliberately leaves external current observations
+separate.
 
 The repository contains review-only deployment artifacts in `deploy/systemd/`
 and a no-I/O profile in `config/runtime/blue_dry_run.yaml`. Before installation,

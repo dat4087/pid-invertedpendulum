@@ -199,13 +199,54 @@ uncertain. The preview explicitly reports `hardware_authorized=false`.
 | --- | --- | --- | --- |
 | MOT-001 | Winding resistance | Use a low-energy four-wire or validated voltage/current method in both polarities and at recorded temperature | Resistance and temperature coefficient/uncertainty |
 | MOT-002 | Winding inductance | Measure with an LCR meter at documented frequency or fit bounded current-step data | Inductance range and electrical time constant |
-| MOT-003 | Motor/encoder polarity | Apply very short low-duty pulses in each direction | Complete: raw +15% produced -35 counts (~-11.7 degrees); raw -15% then produced +18 counts (~+6.0 degrees). `s_m = -1`; directional asymmetry requires later characterization |
+| MOT-003 | Motor/encoder polarity | Apply very short low-duty pulses in each direction | Complete: raw +15% produced -35 counts (~-11.7 degrees); raw -15% then produced +18 counts (~+6.0 degrees). `s_m = -1`; attached-pendulum loading prevents interpreting magnitude asymmetry as a motor property |
 | MOT-004 | No-load speed/current | Sweep conservative duty/bus voltage in both directions with cooldowns | Speed/current/voltage curves and asymmetry |
 | MOT-005 | Back-EMF and torque constants | Fit complete voltage, current, and speed trajectories; cross-check SI consistency | Ke, Kt, covariance, and validation residuals |
 | MOT-006 | Driver loss and supply sag | Compare bus, motor-terminal voltage, and current across approved duties | Bridge drop/resistance and source resistance |
 | MOT-007 | Coast versus brake | Start from bounded speeds and command each bridge mode | Deceleration, current, stopping angle/time, and regeneration behavior |
 | MOT-008 | Acceleration/reversal envelope | Progressively test only after matching low-authority simulation and review | Peak/RMS current, speed, acceleration, temperature, and model residuals |
 | MOT-009 | Thermal response | Repeat an approved representative duty cycle with winding/driver temperature observations | Conservative duration/cooldown envelope; no extrapolation from peak rating alone |
+
+The first mapped-polarity response sweep used separate 250 ms one-shot recipes
+with the pendulum attached and returned to STANDBY after every point. It is a
+coupled mechanism-response check, not a motor-only identification sweep.
+Counts include coast-down through the final status sample; peak speed and
+minimum battery are taken only from the 50 powered samples. Motor current was
+not electronically logged and remains an open external-instrument measurement.
+
+| Controller duty | Final count change | Final angle | Peak speed | Minimum battery |
+| ---: | ---: | ---: | ---: | ---: |
+| +20% | +70 | +23.3 degrees | 1.624 rad/s | 8.091 V |
+| -20% | -61 | -20.3 degrees | 1.205 rad/s | 7.941 V |
+| +25% | +112 | +37.3 degrees | 1.862 rad/s | 8.013 V |
+| -25% | -129 | -43.0 degrees | 1.848 rad/s | 7.984 V |
+
+The sign mapping is correct. The unequal displacement and speed combine motor,
+arm, pendulum angle/velocity, and pendulum-to-arm reaction torque; the four
+pulses did not begin from a controlled common pendulum state. They therefore
+cannot establish directional motor friction or driver asymmetry. Motor-only
+fitting requires the pendulum detached or mechanically constrained, measured
+current, repeated trials, and controlled initial conditions. Attached-pendulum
+trials instead belong under coupled mechanical model validation.
+
+The sweep was then repeated with the pendulum physically removed, the arm and
+encoder retained, and the battery disconnected while each next one-shot daemon
+was prepared. Each pulse began only after battery reconnection, an in-range
+voltage check, and a separate operator START confirmation.
+
+| Controller duty | Final count change | Final angle | Peak speed | Minimum battery |
+| ---: | ---: | ---: | ---: | ---: |
+| +20% | +151 | +50.3 degrees | 2.755 rad/s | 8.009 V |
+| -20% | -151 | -50.3 degrees | 2.550 rad/s | 7.844 V |
+| +25% | +255 | +85.0 degrees | 3.877 rad/s | 7.907 V |
+| -25% | -260 | -86.7 degrees | 3.381 rad/s | 7.825 V |
+
+Detached-pendulum displacement is nearly symmetric: exactly equal at 20% and
+within 2.0% at 25%. Peak speed is 8.0% higher in the positive direction at 20%
+and 14.7% higher at 25%. Battery minima are also lower in the negative trials,
+but sequential sampling, ADC variation, and battery state are confounded.
+Repeated interleaved trials with measured current are required before assigning
+the speed difference to motor, gearbox, driver, or supply.
 
 ## 7. Coupled mechanical characterization
 

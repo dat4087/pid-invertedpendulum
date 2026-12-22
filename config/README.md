@@ -18,3 +18,14 @@ inductance cases are sensitivity assumptions, not characterized parameters.
 balance handoff across duty limits and arm-centering gains.
 `swingup/sensor_sensitivity.yaml` repeats selected cases across provisional
 potentiometer-gap and slip-ring assumptions pending physical characterization.
+
+The `motor_characterization/` profiles are individually bounded Blue pulses;
+connected execution additionally requires an exact native allowlist match.
+Summarize completed native logs without conflating externally measured current:
+
+```sh
+python -m pidpendulum.motor_characterization_report \
+  --log '+20%=results/positive20.jsonl' \
+  --log=-20%=results/negative20.jsonl \
+  --output results/motor-response.md
+```
