@@ -125,6 +125,16 @@ cmd = "python -m pidpendulum.simulator.hybrid_robustness"
 env = { PYTHONPATH = "python:build/host/python" }
 description = "Sweep simulation-only hybrid swing-up and balance uncertainty"
 
+[tasks.hybrid-tuning]
+cmd = "python -m pidpendulum.simulator.hybrid_tuning"
+env = { PYTHONPATH = "python:build/host/python" }
+description = "Rank characterized hybrid swing-up candidates by motion quality"
+
+[tasks.hybrid-diagnostics]
+cmd = "python -m pidpendulum.simulator.hybrid_diagnostics"
+env = { PYTHONPATH = "python:build/host/python" }
+description = "Compare stalled and capturing hybrid energy-transfer trajectories"
+
 [tasks.free-decay-robustness]
 cmd = "python -m pidpendulum.simulator.free_decay_robustness"
 env = { PYTHONPATH = "python:build/host/python" }

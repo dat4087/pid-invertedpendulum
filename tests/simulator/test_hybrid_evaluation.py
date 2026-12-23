@@ -2,6 +2,7 @@
 
 import math
 
+import numpy as np
 from pidpendulum.contracts import ControllerMode
 from pidpendulum.simulator.balance_evaluation import load_upright_observer_config
 from pidpendulum.simulator.hybrid_evaluation import (
@@ -11,11 +12,13 @@ from pidpendulum.simulator.hybrid_evaluation import (
     run_hybrid_evaluation,
     run_hybrid_robustness_evaluation,
 )
+from pidpendulum.simulator.hybrid_tuning import load_hybrid_tuning_axes
 
 
 def test_versioned_nominal_hybrid_swings_up_captures_and_balances():
     """Require downward rest to reach stable BALANCE within current safety gates."""
     config = load_hybrid_config("config/hybrid/hybrid_nominal.yaml")
+    assert config.plant_profile_path == "config/plant/restrained_decay_v1.yaml"
     observer = load_upright_observer_config("config/balance/upright_observer.yaml")
     summary, result, modes = run_hybrid_evaluation(config, observer)
     assert summary.accepted
@@ -29,6 +32,21 @@ def test_versioned_nominal_hybrid_swings_up_captures_and_balances():
     assert ControllerMode.CAPTURE in modes
     assert modes[-1] is ControllerMode.BALANCE
     assert len(modes) == len(result.records)
+    before_capture = [
+        record
+        for record in result.records
+        if record.release_time_ns * 1e-9 < summary.first_capture_time_s
+    ]
+    pendulum_span = np.ptp(
+        [record.true_state.pendulum_position_rad for record in before_capture]
+    )
+    arm_span = np.ptp([record.true_state.arm_position_rad for record in before_capture])
+    # Prevent an eventual-but-pathological capture from again passing nominal:
+    # the characterized tuning reaches upright without a complete pendulum turn
+    # or a large accumulation of arm revolutions.
+    assert summary.first_capture_time_s < 4.0
+    assert pendulum_span < 2.0 * math.pi
+    assert arm_span < 0.35 * 2.0 * math.pi
 
 
 def test_hybrid_config_rejects_capture_hysteresis_reversal():
@@ -43,6 +61,14 @@ def test_hybrid_config_rejects_capture_hysteresis_reversal():
         assert "exit bounds" in str(error)
     else:
         raise AssertionError("reversed capture hysteresis was accepted")
+
+
+def test_versioned_hybrid_tuning_axes_preserve_selected_local_search():
+    """Keep the documented motion-quality search reproducible and bounded."""
+    axes = load_hybrid_tuning_axes("config/hybrid_tuning/hybrid_tuning.yaml")
+    assert axes.swing_energy_gain == (0.25, 0.4, 0.5, 0.6, 0.75)
+    assert axes.startup_duty == (0.06,)
+    assert axes.swing_arm_velocity_gain == (0.005, 0.01, 0.02)
 
 
 def test_hybrid_robustness_sweep_preserves_identity_and_nominal_acceptance():

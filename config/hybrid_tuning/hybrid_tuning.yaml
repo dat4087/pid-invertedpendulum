@@ -1,0 +1,10 @@
+# Deterministic search around the characterized plant's demonstrated capture
+# boundary. Earlier 25--35% trials did not acquire sufficient energy in 15 s.
+schema_version: 1
+swing_energy_gain: [0.25, 0.4, 0.5, 0.6, 0.75]
+far_target_energy_scale: [2.2, 2.5, 2.8, 3.0]
+swing_maximum_duty: [0.4]
+swing_maximum_duty_rate_per_s: [10.0]
+startup_duty: [0.06]
+swing_arm_position_gain: [0.0]
+swing_arm_velocity_gain: [0.005, 0.01, 0.02]

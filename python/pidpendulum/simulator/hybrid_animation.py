@@ -15,9 +15,9 @@ import numpy as np
 from pidpendulum.contracts import ControllerMode
 
 from .balance_animation import animation_output_format
+from .balance_design import load_balance_plant_profile
 from .balance_evaluation import load_upright_observer_config
 from .hybrid_evaluation import load_hybrid_config, run_hybrid_evaluation
-from .mechanics import MechanicalParameters
 from .mechanism_visualization import create_mechanism_view
 from .swing_up_animation import frame_indices
 
@@ -66,7 +66,7 @@ def render_hybrid_animation(
 
     # Rendering consumes the corrected plant geometry. Pendulum length remains
     # distinct from its COM distance and independently estimated pivot inertia.
-    parameters = MechanicalParameters()
+    parameters, _profile_id = load_balance_plant_profile(config.plant_profile_path)
     arm_radius_m = parameters.arm_radius_m
     pendulum_length_m = parameters.pendulum_length_m
     figure = plt.figure(figsize=(13.5, 8))

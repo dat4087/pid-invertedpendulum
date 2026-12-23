@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Simulation-only hybrid motion-quality tuning grid",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "swing_energy_gain", "far_target_energy_scale",
+    "swing_maximum_duty", "swing_maximum_duty_rate_per_s", "startup_duty",
+    "swing_arm_position_gain", "swing_arm_velocity_gain"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "swing_energy_gain": {"$ref": "#/$defs/positiveAxis"},
+    "far_target_energy_scale": {"$ref": "#/$defs/positiveAxis"},
+    "swing_maximum_duty": {"$ref": "#/$defs/dutyAxis"},
+    "swing_maximum_duty_rate_per_s": {"$ref": "#/$defs/positiveAxis"},
+    "startup_duty": {"$ref": "#/$defs/dutyAxis"},
+    "swing_arm_position_gain": {"$ref": "#/$defs/nonnegativeAxis"},
+    "swing_arm_velocity_gain": {"$ref": "#/$defs/nonnegativeAxis"}
+  },
+  "$defs": {
+    "positiveAxis": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": {"type": "number", "exclusiveMinimum": 0}
+    },
+    "nonnegativeAxis": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": {"type": "number", "minimum": 0}
+    },
+    "dutyAxis": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": {"type": "number", "minimum": 0, "maximum": 1}
+    }
+  }
+}

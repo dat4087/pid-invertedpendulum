@@ -8,9 +8,12 @@ solution then produce the 200 Hz feedback gain.
 """
 
 import dataclasses
+import json
 import math
+import pathlib
 
 import numpy as np
+import yaml
 from scipy.linalg import solve_discrete_are
 from scipy.signal import cont2discrete
 
@@ -39,6 +42,8 @@ class BalanceDesign:
     closed_loop_discrete_eigenvalues: tuple
     controllability_rank: int
     observability_rank: int
+    plant_profile_id: str = "unspecified"
+    linearization_friction_policy: str = "as-provided"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -55,6 +60,27 @@ class UprightObserverDesign:
 def _tuple_matrix(matrix):
     """Convert a NumPy matrix to immutable JSON-friendly nested tuples."""
     return tuple(tuple(float(value) for value in row) for row in np.asarray(matrix))
+
+
+def load_balance_plant_profile(path):
+    """Load a strict plant profile and return parameters plus its identity.
+
+    Keeping this loader beside gain design makes the model provenance explicit
+    instead of silently constructing the historical default parameter set.
+    """
+    payload = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8"))
+    if not isinstance(payload, dict) or not isinstance(payload.get("parameters"), dict):
+        raise TypeError("plant profile must contain a parameters mapping")
+    profile_id = payload.get("profile_id")
+    if payload.get("schema_version") != 1 or not isinstance(profile_id, str):
+        raise ValueError("version-one plant profile identity is required")
+    known = {field.name for field in dataclasses.fields(MechanicalParameters)}
+    unknown = set(payload["parameters"]) - known
+    if unknown:
+        raise ValueError(f"unknown mechanical parameters: {sorted(unknown)}")
+    parameters = MechanicalParameters(**payload["parameters"])
+    parameters.validate()
+    return parameters, profile_id
 
 
 def nonlinear_voltage_dynamics(state, voltage_v, plant_parameters, motor_parameters):
@@ -118,8 +144,17 @@ def design_discrete_lqr(
     sample_period_s=0.005,
     state_cost_diagonal=(4.0, 131.32, 0.04, 0.16),
     voltage_cost=1.0 / (3.7**2),
+    plant_profile_id="unspecified",
+    omit_coulomb_friction_from_linearization=True,
 ):
-    """Design and verify exact-ZOH discrete LQR feedback in volts."""
+    """Design and verify exact-ZOH discrete LQR feedback in volts.
+
+    Coulomb friction is intentionally omitted from the local Jacobian by
+    default. Linearizing its smooth numerical approximation at zero velocity
+    would create an artificial viscous term ``tau_c / omega_epsilon`` and make
+    the resulting gain depend on a numerical regularization parameter. The
+    characterized friction remains active in nonlinear evaluation.
+    """
     if sample_period_s <= 0.0:
         raise ValueError("sample period must be positive")
     costs = np.asarray(state_cost_diagonal, dtype=float)
@@ -129,8 +164,15 @@ def design_discrete_lqr(
         raise ValueError("voltage cost must be positive")
     plant_parameters = plant_parameters or MechanicalParameters()
     motor_parameters = motor_parameters or MotorParameters()
+    linearization_plant = plant_parameters
+    friction_policy = "as-provided"
+    if omit_coulomb_friction_from_linearization:
+        linearization_plant = dataclasses.replace(
+            plant_parameters, pendulum_coulomb_friction_n_m=0.0
+        )
+        friction_policy = "omit-coulomb-retain-viscous"
     continuous_a, continuous_b, residual = linearize_upright(
-        plant_parameters, motor_parameters
+        linearization_plant, motor_parameters
     )
     discrete_a, discrete_b, _c, _d, _dt = cont2discrete(
         (continuous_a, continuous_b, np.eye(4), np.zeros((4, 1))),
@@ -184,7 +226,24 @@ def design_discrete_lqr(
         ),
         controllability_rank=controllability_rank,
         observability_rank=observability_rank,
+        plant_profile_id=plant_profile_id,
+        linearization_friction_policy=friction_policy,
     )
+
+
+def write_balance_design_artifact(path, balance_design, observer_design):
+    """Atomically write a reviewable, immutable-input design report as JSON."""
+    destination = pathlib.Path(path)
+    payload = {
+        "schema_version": 1,
+        "design_id": "upright-lqr-observer-characterized-v1",
+        "balance_design": dataclasses.asdict(balance_design),
+        "observer_design": dataclasses.asdict(observer_design),
+    }
+    temporary = destination.with_suffix(destination.suffix + ".tmp")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+    temporary.replace(destination)
 
 
 def design_upright_observer(

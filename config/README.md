@@ -10,6 +10,23 @@ GL-001 geometry and pendulum properties with clearly identified estimates.
 the restrained free-decay inertia and explicit 0.00044 N m pendulum Coulomb
 friction; the legacy profile explicitly keeps that term at zero.
 
+`design_reports/upright_lqr_observer_characterized_v1.json` is the generated
+200 Hz upright LQR/observer design for that profile. Its provenance records
+that Coulomb friction remains in nonlinear evaluation but is omitted from the
+local Jacobian so gain design is independent of friction-smoothing velocity.
+The nominal hybrid and standalone swing-up configurations also select this
+profile, keeping swing-up, capture, balance, and rendered mechanism geometry on
+one characterized parameter source.
+The hybrid configuration selects the simulation-first nonlinear model state
+estimator. Its covariance assumptions are not yet hardware-calibrated and it is
+not a substitute for the native estimator implementation required on Blue.
+`hybrid_tuning/hybrid_tuning.yaml` defines the deterministic local search used to
+replace the multi-revolution nominal swing-up with a motion-quality-ranked
+capture. Generated tuning reports remain under ignored `build/` output.
+The `hybrid-diagnostics` Pixi task compares stalled and capturing authority
+cases while separating energy shaping, sensor validity, motor work, and
+saturation; its generated traces and plot also remain under `build/`.
+
 `analysis/sinusoidal_pwm.yaml` defines the deterministic stepped-sine PWM
 sweep, including its frequencies, amplitude, integration/control rates,
 discarded settling interval, and fitted observation window. Analysis profiles

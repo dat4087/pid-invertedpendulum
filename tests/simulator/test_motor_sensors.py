@@ -4,13 +4,52 @@ import math
 
 import pytest
 from pidpendulum.contracts import Action, BridgeMode, Validity
-from pidpendulum.simulator.mechanics import PlantState
+from pidpendulum.simulator.mechanics import PlantState, ReducedFurutaPlant
 from pidpendulum.simulator.motor import MotorParameters, QuasiStaticMotor
 from pidpendulum.simulator.sensors import (
+    NonlinearModelStateEstimator,
     QuantizedStateEstimator,
     SensorModel,
     SensorParameters,
 )
+
+
+def test_nonlinear_estimator_predicts_through_adc_gap_with_bounded_uncertainty():
+    """Use model and history across a gap longer than the kinematic timeout."""
+    sensors = SensorModel()
+    plant = ReducedFurutaPlant(
+        initial_state=PlantState(
+            pendulum_position_rad=-0.65,
+            pendulum_velocity_rad_s=1.2,
+        )
+    )
+    estimator = NonlinearModelStateEstimator(
+        sensor_parameters=sensors.parameters,
+        plant_parameters=plant.parameters,
+    )
+    raw_invalid = 0
+    predicted_errors = []
+    for index in range(160):
+        sample = sensors.sample(plant.state, index + 1, index * 5_000_000, 7.4)
+        estimate = estimator.update(sample, 0.005)
+        if not sample.validity & Validity.PENDULUM_ADC:
+            raw_invalid += 1
+            assert estimate.validity & Validity.PENDULUM_POSITION
+            predicted_errors.append(
+                math.atan2(
+                    math.sin(
+                        estimate.pendulum_position_rad
+                        - plant.state.pendulum_position_rad
+                    ),
+                    math.cos(
+                        estimate.pendulum_position_rad
+                        - plant.state.pendulum_position_rad
+                    ),
+                )
+            )
+        plant.step_rk4(0.005, lambda _arm_rate: 0.0)
+    assert raw_invalid > 10
+    assert max(abs(error) for error in predicted_errors) < 0.05
 
 
 def test_bridge_modes_are_behaviorally_distinct():

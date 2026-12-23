@@ -1,6 +1,9 @@
 """Linearization, LQR design, and local balance-controller regression tests."""
 
+import dataclasses
+import json
 import math
+import pathlib
 
 import control
 import numpy as np
@@ -10,6 +13,7 @@ from pidpendulum.simulator.balance_design import (
     design_discrete_lqr,
     design_upright_observer,
     linearize_upright,
+    load_balance_plant_profile,
     nonlinear_voltage_dynamics,
 )
 from pidpendulum.simulator.controllers import (
@@ -74,6 +78,43 @@ def test_discrete_lqr_is_controllable_observable_stable_and_matches_control():
     assert (
         max(abs(complex(*value)) for value in design.closed_loop_discrete_eigenvalues)
         < 1.0
+    )
+
+
+def test_characterized_design_omits_regularized_coulomb_slope_only_from_jacobian():
+    """Keep measured friction in truth without tuning gains to smoothing speed."""
+    plant, profile_id = load_balance_plant_profile(
+        "config/plant/restrained_decay_v1.yaml"
+    )
+    design = design_discrete_lqr(plant, plant_profile_id=profile_id)
+    zero_coulomb = dataclasses.replace(plant, pendulum_coulomb_friction_n_m=0.0)
+    reference_a, _reference_b, _residual = linearize_upright(zero_coulomb)
+    assert design.plant_profile_id == "restrained-decay-v1"
+    assert design.linearization_friction_policy == "omit-coulomb-retain-viscous"
+    assert np.asarray(design.continuous_a) == pytest.approx(reference_a)
+
+
+def test_versioned_characterized_design_report_matches_regeneration():
+    """Prevent reviewed deployable matrices from drifting behind model inputs."""
+    plant, profile_id = load_balance_plant_profile(
+        "config/plant/restrained_decay_v1.yaml"
+    )
+    design = design_discrete_lqr(plant, plant_profile_id=profile_id)
+    observer = design_upright_observer(
+        design,
+        (1e-8, 1e-8, 2e-5, 2e-5),
+        (1.24e-5, 2.4e-6),
+    )
+    report = json.loads(
+        pathlib.Path(
+            "config/design_reports/upright_lqr_observer_characterized_v1.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert report["balance_design"] == json.loads(
+        json.dumps(dataclasses.asdict(design))
+    )
+    assert report["observer_design"] == json.loads(
+        json.dumps(dataclasses.asdict(observer))
     )
 
 

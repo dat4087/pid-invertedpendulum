@@ -1,6 +1,7 @@
 # Simulation-only local capture evaluation; this file cannot authorize hardware.
 schema_version: 1
 analysis_id: upright-lqr-nominal-v1
+plant_profile_path: config/plant/restrained_decay_v1.yaml
 initial_offsets_deg: [1.0, 2.0, 5.0, 10.0, 15.0]
 duration_s: 5.0
 control_period_s: 0.005

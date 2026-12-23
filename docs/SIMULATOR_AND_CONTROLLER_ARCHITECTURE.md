@@ -2247,14 +2247,26 @@ Ad = [[1, 0.000862,  0.004913,  0],
 Bd = [[0.000354], [0.000451], [0.140646], [0.179302]]
 ```
 
-The open-loop unstable pole is approximately `+12.066 1/s` and controllability
-and position-output observability both have rank four. With
-`Q=diag(4, 131.32, 0.04, 0.16)` and `R=1/3.7^2`, independent SciPy and
-python-control solutions agree on
-`K=[-6.03935, 56.78385, -3.24913, 4.47083] V/state-unit`.
+Those matrices and gains were the initial-model baseline. The active design now
+loads `config/plant/restrained_decay_v1.yaml`; its generated, machine-readable
+matrices, gains, eigenvalues, ranks, and observer correction are frozen in
+`config/design_reports/upright_lqr_observer_characterized_v1.json`. For this
+profile the open-loop unstable pole is approximately `+12.484 1/s`, and
+controllability and position-output observability both have rank four. With
+`Q=diag(4, 131.32, 0.04, 0.16)` and `R=1/3.7^2`, the characterized gain is
+`K=[-6.18089, 57.44116, -3.49896, 4.45773] V/state-unit`.
+
+The nonlinear validation plant retains the measured `0.00044 N m` pendulum
+Coulomb-friction torque. Gain design deliberately sets that term to zero only
+while calculating the upright Jacobian. Differentiating the regularized
+`tanh(omega / omega_epsilon)` law at zero would otherwise introduce artificial
+viscous damping proportional to `tau_c / omega_epsilon`, making the gain depend
+on the numerical smoothing velocity rather than measured plant behavior. The
+generated artifact records this as `omit-coulomb-retain-viscous`.
 
 The versioned nominal evaluation is
-`config/balance/upright_lqr_nominal.yaml`. It uses the full nonlinear plant,
+`config/balance/upright_lqr_nominal.yaml`. It explicitly selects the
+characterized plant profile and uses the full nonlinear plant,
 quantized sensors, filtered rates, 40% duty, and 20 duty/s slew. Positive
 initial offsets of 1, 2, 5, 10, and 15 degrees all remain inside the local
 controller and settle in the nominal model. The 15-degree case peaks at about
@@ -2471,19 +2483,45 @@ coordinates rather than copied from another project.
 #### 17.2.1 Provisional hybrid simulation
 
 `config/hybrid/hybrid_nominal.yaml` defines the first complete simulation-only
-downward-rest trajectory. It preserves the earlier `EnergySwingUpController`
+downward-rest trajectory. It explicitly selects the characterized restrained-
+decay plant for nonlinear swing-up/capture truth, upright gain design, and
+animation geometry. Coulomb friction remains active in nonlinear motion but is
+omitted from the upright Jacobian as described above. It preserves the earlier `EnergySwingUpController`
 and no-capture sweep as a baseline; the new behavior lives in the separate
 `CaptureAwareSwingUpController` and `SwingUpBalanceController` so results do not
 silently change meaning.
 
 The capture-aware law uses signed energy error. Farther than 30 degrees from
-upright it targets $1.5E^*$, an empirical compensation for coupled arm motion
+upright it targets $3.0E^*$, an empirical compensation for coupled arm motion
 and modeled losses that was selected because the physical-energy target stalled
 below upright in this model. Inside 30 degrees it returns to $E^*$, allowing the
 same law to remove excess energy before capture. This multiplier is provisional
 simulation tuning, not a measured plant parameter or a general control result.
-The nominal limits are 40% duty, 10 duty/s slew, and a 0.08 startup duty; arm
-centering gains are currently zero.
+The nominal limits are 40% duty and 10 duty/s slew. A deterministic
+motion-quality sweep selected energy gain 0.4, startup duty 0.06, zero arm-
+position gain, and arm-velocity gain 0.005. The sweep ranks accepted captures by
+pendulum/arm angular span, peak speeds, saturation fraction, and capture time;
+it is reproducible through `config/hybrid_tuning/hybrid_tuning.yaml` and the
+`pixi run hybrid-tuning` task. These weights are engineering ranking criteria,
+not identified physical parameters.
+
+`pixi run hybrid-diagnostics` provides the corresponding energy-transfer
+experiment. It writes full reconstructed controller traces, summary JSON, and a
+comparison plot under `build/hybrid-diagnostics`. The hybrid path now selects a
+nonlinear extended-Kalman-style estimator. It predicts the complete Furuta state
+from the previously applied motor action, corrects arm position continuously,
+corrects pendulum position whenever ADC data is valid, and qualifies prediction
+through the gap using covariance rather than a fixed timer. Its process noise,
+measurement noise, and 0.35 rad pendulum standard-deviation bound are engineering
+assumptions pending physical characterization.
+
+With this estimator, neither 35% nor 40% loses pendulum validity in the modeled
+gap. The 35% case reaches nearly twice upright energy but remains in continuous
+rotation for more than 20 turns without satisfying the low-rate capture window.
+The retuned 40% case captures after a 0.879-revolution span, peaks at 26.27
+rad/s, and never reaches its duty limit. Thus the remaining difference is a
+controller trajectory/capture phenomenon rather than simulated sensor timeout
+or demonstrated motor-authority threshold.
 
 The supervisor owns transitions rather than either child controller:
 
@@ -2504,28 +2542,31 @@ although the initial positions-only estimator sample is permitted to warm up in
 SWING_UP. A balance abort enters latched FAULT rather than attempting another
 automatic capture.
 
-From nominal downward rest, the current model first enters CAPTURE at about
-2.085 s and BALANCE at about 2.095 s, remains in BALANCE through 15 s, and ends
-with approximately $6.8\times10^{-5}$ rad upright error. Peak modeled current is
-about 0.873 A and peak arm speed about 7.86 rad/s. Both Python and native C++
+From nominal downward rest, the characterized model first enters CAPTURE at
+about 3.170 s and BALANCE at about 3.180 s, remains in BALANCE through 15 s,
+and ends with approximately $3.85\times10^{-3}$ rad upright error. Peak modeled
+current is about 0.779 A. Before capture, the pendulum spans 0.879 revolution
+and the arm spans 0.310 revolution; the
+previous tuning spanned about 11 and 2.19 revolutions respectively. Both Python and native C++
 observer/LQR children meet the versioned nominal acceptance test.
 
 The first fixed-controller hybrid robustness sweep is versioned in
 `config/hybrid_robustness/hybrid_robustness.yaml`. It perturbs plant, drive,
 sensor, delay, and release assumptions without redesigning the nominal
-controller. The native balance implementation accepts 11 of 17 cases:
+controller. With the retuned characterized nonlinear model, the native balance
+implementation accepts 10 of 17 cases:
 
 | Case group | Accepted | Result |
 |---|---:|---|
-| Nominal, arm inertia ±20% | 3/3 | BALANCE |
-| Pendulum inertia ±20% | 1/2 | -20% never captures |
-| Pendulum mass ±15% | 0/2 | Neither case captures |
-| Damping 0.5×/2× | 2/2 | BALANCE; 2× captures at 7.43 s |
-| Weak drive, 6.5 V bus | 0/1 | Capture followed by FAULT |
-| Noise, wide dead zone, dropout | 3/3 | BALANCE |
-| Observation delay 5/10 ms | 1/2 | 10 ms faults and reaches 1.005 A |
+| Nominal, arm inertia ±20% | 2/3 | High arm inertia never captures |
+| Pendulum inertia ±20% | 0/2 | Neither case captures |
+| Pendulum mass ±15% | 1/2 | Low passes; high never captures |
+| Friction 0.5×/2× | 2/2 | Both enter and remain in BALANCE |
+| Weak drive, 6.5 V bus | 0/1 | Never captures |
+| Noise, wide dead zone, dropout | 2/3 | Four-count noise prevents capture |
+| Observation delay 5/10 ms | 1/2 | 5 ms fails; 10 ms passes this deterministic case |
 | Release-state disturbance | 1/1 | BALANCE |
-| Combined adverse assumptions | 0/1 | Capture followed by FAULT |
+| Combined adverse assumptions | 1/1 | BALANCE at 6.77 s in this deterministic case |
 
 This is sensitivity analysis, not a probability-of-success statement. The
 release-rate case is only an impulse-like initial condition. Time-localized

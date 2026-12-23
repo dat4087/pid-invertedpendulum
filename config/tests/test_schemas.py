@@ -14,6 +14,7 @@ CONFIG_KINDS = (
     "reversal",
     "swingup",
     "hybrid",
+    "hybrid_tuning",
     "hybrid_robustness",
     "plant",
     "calibration",

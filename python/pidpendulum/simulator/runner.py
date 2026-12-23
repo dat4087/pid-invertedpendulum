@@ -103,6 +103,12 @@ def run_simulation(backend, controller=None, estimator=None, config=None):
         # safety intervention does not require a log-schema redesign.
         backend.apply(requested)
         applied = backend.action
+        # Model-based estimators predict the next sample using the action that
+        # was actually latched, never the controller's pre-limiter request.
+        # Simple sensor-only estimators deliberately need no actuator hook.
+        observe_action = getattr(selected_estimator, "observe_applied_action", None)
+        if observe_action is not None:
+            observe_action(applied)
         records.append(
             TickRecord(
                 tick=tick,

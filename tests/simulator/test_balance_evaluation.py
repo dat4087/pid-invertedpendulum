@@ -91,7 +91,9 @@ def test_actuator_metrics_distinguish_nominal_from_noisy_command_activity():
     )
     nominal = results[0].balance
     noisy = results[1].balance
-    assert noisy.steady_state_rms_current_a > 4.0 * nominal.steady_state_rms_current_a
+    # Characterized Coulomb friction raises nominal holding current slightly;
+    # sensor noise must still produce a clearly distinct actuator signature.
+    assert noisy.steady_state_rms_current_a > 3.5 * nominal.steady_state_rms_current_a
     assert noisy.steady_state_rms_duty_delta > 4.0 * nominal.steady_state_rms_duty_delta
     assert noisy.steady_state_duty_reversals_per_s > 20.0
     assert meets_balance_acceptance(noisy, config)

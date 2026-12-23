@@ -2,7 +2,7 @@
 # controller or authorize powered movement on the physical mechanism.
 schema_version: 1
 analysis_id: energy-swing-up-sim-v1
-plant_profile: initial_estimate
+plant_profile: restrained_decay_v1
 duty_limits: [0.1, 0.15, 0.2, 0.25, 0.35]
 arm_position_gains: [0.2, 0.4, 0.8]
 energy_gain: 1.0

@@ -16,7 +16,11 @@ import numpy as np
 import yaml
 
 from .backend import SimBackend
-from .balance_design import design_discrete_lqr, design_upright_observer
+from .balance_design import (
+    design_discrete_lqr,
+    design_upright_observer,
+    load_balance_plant_profile,
+)
 from .controllers import LqrBalanceController, ObserverLqrBalanceController
 from .mechanics import PlantState, ReducedFurutaPlant
 from .motor import MotorParameters, QuasiStaticMotor
@@ -30,6 +34,7 @@ class BalanceEvaluationConfig:
 
     schema_version: int = 1
     analysis_id: str = "upright-lqr-nominal-v1"
+    plant_profile_path: str = "config/plant/restrained_decay_v1.yaml"
     initial_offsets_deg: tuple = (1.0, 2.0, 5.0, 10.0, 15.0)
     duration_s: float = 5.0
     control_period_s: float = 0.005
@@ -47,7 +52,11 @@ class BalanceEvaluationConfig:
 
     def validate(self):
         """Reject empty, duplicate, nonlocal, or physically invalid settings."""
-        if self.schema_version != 1 or not self.analysis_id:
+        if (
+            self.schema_version != 1
+            or not self.analysis_id
+            or not self.plant_profile_path
+        ):
             raise ValueError("supported schema version and analysis identity required")
         if not self.initial_offsets_deg or len(set(self.initial_offsets_deg)) != len(
             self.initial_offsets_deg
@@ -354,7 +363,12 @@ def simulate_balance_case(
         raise ValueError("controller implementation must be 'python' or 'native'")
     if controller_implementation == "native" and not use_observer:
         raise ValueError("native balance currently requires the position observer")
-    nominal_plant = ReducedFurutaPlant().parameters
+    # Design and nonlinear truth share characterized geometry/inertia. The
+    # design helper removes Coulomb friction only while taking its Jacobian;
+    # the nonlinear plant below retains the measured sliding-friction torque.
+    nominal_plant, plant_profile_id = load_balance_plant_profile(
+        selected.plant_profile_path
+    )
     plant_parameters = dataclasses.replace(
         nominal_plant,
         arm_inertia_kg_m2=(nominal_plant.arm_inertia_kg_m2 * case.arm_inertia_scale),
@@ -367,6 +381,9 @@ def simulate_balance_case(
         ),
         pendulum_viscous_friction_n_m_s=(
             nominal_plant.pendulum_viscous_friction_n_m_s * case.pendulum_friction_scale
+        ),
+        pendulum_coulomb_friction_n_m=(
+            nominal_plant.pendulum_coulomb_friction_n_m * case.pendulum_friction_scale
         ),
     )
     nominal_motor = MotorParameters()
@@ -395,7 +412,11 @@ def simulate_balance_case(
             slip_ring_dropout_start_sample=case.dropout_start_sample,
         )
     )
-    design = design_discrete_lqr(sample_period_s=selected.control_period_s)
+    design = design_discrete_lqr(
+        plant_parameters=nominal_plant,
+        sample_period_s=selected.control_period_s,
+        plant_profile_id=plant_profile_id,
+    )
     controller_settings = {
         "gain_voltage": design.gain_voltage,
         "bus_voltage_v": case.bus_voltage_v,

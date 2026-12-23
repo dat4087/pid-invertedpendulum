@@ -118,12 +118,21 @@ All tests in this section run with motor power physically disconnected.
 | PEN-006 | Dynamic lag | Compare ADC response with an independent angle reference during manual oscillation over expected rates | Latency, bandwidth, phase lag, and any speed-dependent invalidity |
 | PEN-007 | Wrap/unwrap estimator | Replay repeated forward/reverse rotations and dead-zone crossings | No false revolution changes; continuous angle and velocity recover after each valid crossing |
 | PEN-008 | Motor interference | Repeat stationary and slow-rotation noise tests during separately approved low-energy motor commands | Quantified conducted/mechanical interference and filter requirement |
+| PEN-009 | Dynamic gap traversal | Manually cross both gap edges in both directions at several measured angular rates while logging raw ADC and estimator validity at 200 Hz | Gap residence-time distribution, recovery error/latency, and process/measurement uncertainty bounds for model-based prediction |
 
 The simulator now uses the measured cyclic span, gap position, negative raw
 count slope, and arbitrary full-range gap values. Count noise, periodic
 dropout, bounded rate propagation, and wrap recovery remain configurable for
 sensitivity testing. Dynamic noise, hysteresis, latency, and motor interference
 still require the physical tests above.
+
+An earlier constant-velocity simulation comparison faulted at the modeled gap
+after exhausting its provisional 50 ms propagation interval. The simulation-
+first nonlinear estimator now predicts from applied motor action and corrects
+from the arm encoder through the gap; both 35% and 40% diagnostic cases retain
+pendulum validity. This does not validate its covariance assumptions. Before a
+powered swing-up test, manual gap traversals must measure recovery error versus
+speed and set the model estimator's uncertainty limits.
 
 The calibration profile must store the raw-to-wrapped-angle mapping, polarity,
 valid sectors, dead-zone hysteresis, noise model, maximum trustworthy angular

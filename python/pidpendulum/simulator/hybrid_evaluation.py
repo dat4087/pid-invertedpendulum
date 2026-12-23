@@ -17,7 +17,11 @@ import yaml
 from pidpendulum.contracts import ControllerMode
 
 from .backend import SimBackend
-from .balance_design import design_discrete_lqr, design_upright_observer
+from .balance_design import (
+    design_discrete_lqr,
+    design_upright_observer,
+    load_balance_plant_profile,
+)
 from .controllers import (
     CaptureAwareSwingUpController,
     ObserverLqrBalanceController,
@@ -26,7 +30,12 @@ from .controllers import (
 from .mechanics import PlantState, ReducedFurutaPlant
 from .motor import MotorParameters, QuasiStaticMotor
 from .runner import SimulationConfig, run_simulation
-from .sensors import SensorModel, SensorParameters
+from .sensors import (
+    NonlinearModelStateEstimator,
+    QuantizedStateEstimator,
+    SensorModel,
+    SensorParameters,
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -35,6 +44,8 @@ class HybridEvaluationConfig:
 
     schema_version: int = 1
     analysis_id: str = "hybrid-swing-up-balance-nominal-v1"
+    plant_profile_path: str = "config/plant/restrained_decay_v1.yaml"
+    state_estimator: str = "nonlinear-model"
     duration_s: float = 15.0
     control_period_s: float = 0.005
     integration_step_s: float = 0.00025
@@ -64,8 +75,16 @@ class HybridEvaluationConfig:
 
     def validate(self):
         """Reject unsupported, nonphysical, or inconsistent hybrid settings."""
-        if self.schema_version != 1 or not self.analysis_id:
+        if (
+            self.schema_version != 1
+            or not self.analysis_id
+            or not self.plant_profile_path
+        ):
             raise ValueError("supported hybrid schema and analysis identity required")
+        if self.state_estimator not in ("kinematic", "nonlinear-model"):
+            raise ValueError(
+                "hybrid state estimator must be kinematic or nonlinear-model"
+            )
         positive = (
             self.duration_s,
             self.control_period_s,
@@ -256,10 +275,19 @@ class _DelayedHybridController:
 
 
 def _build_controller(
-    config, observer_config, controller_implementation, bus_voltage_v=7.4
+    config,
+    observer_config,
+    controller_implementation,
+    plant_parameters,
+    plant_profile_id,
+    bus_voltage_v=7.4,
 ):
     """Construct hybrid children from one reviewed plant/control design."""
-    design = design_discrete_lqr(sample_period_s=config.control_period_s)
+    design = design_discrete_lqr(
+        plant_parameters=plant_parameters,
+        sample_period_s=config.control_period_s,
+        plant_profile_id=plant_profile_id,
+    )
     observer = design_upright_observer(
         design,
         observer_config.process_covariance_diagonal,
@@ -284,6 +312,10 @@ def _build_controller(
     else:
         raise ValueError("hybrid balance implementation must be 'python' or 'native'")
     swing = CaptureAwareSwingUpController(
+        pendulum_mass_kg=plant_parameters.pendulum_mass_kg,
+        pendulum_com_m=plant_parameters.pendulum_com_m,
+        pendulum_inertia_kg_m2=plant_parameters.pendulum_pivot_inertia_kg_m2,
+        gravity_m_s2=plant_parameters.gravity_m_s2,
         energy_gain=config.swing_energy_gain,
         arm_position_gain=config.swing_arm_position_gain,
         arm_velocity_gain=config.swing_arm_velocity_gain,
@@ -321,7 +353,9 @@ def run_hybrid_evaluation(
     observer_config.validate()
     case = robustness_case or HybridRobustnessCase(case_id="nominal")
     case.validate()
-    nominal_plant = ReducedFurutaPlant().parameters
+    nominal_plant, plant_profile_id = load_balance_plant_profile(
+        config.plant_profile_path
+    )
     plant_parameters = dataclasses.replace(
         nominal_plant,
         arm_inertia_kg_m2=nominal_plant.arm_inertia_kg_m2 * case.arm_inertia_scale,
@@ -334,6 +368,9 @@ def run_hybrid_evaluation(
         ),
         pendulum_viscous_friction_n_m_s=(
             nominal_plant.pendulum_viscous_friction_n_m_s * case.pendulum_friction_scale
+        ),
+        pendulum_coulomb_friction_n_m=(
+            nominal_plant.pendulum_coulomb_friction_n_m * case.pendulum_friction_scale
         ),
     )
     nominal_motor = MotorParameters()
@@ -357,9 +394,22 @@ def run_hybrid_evaluation(
         slip_ring_dropout_start_sample=case.dropout_start_sample,
     )
     base_controller = _build_controller(
-        config, observer_config, controller_implementation, case.bus_voltage_v
+        config,
+        observer_config,
+        controller_implementation,
+        nominal_plant,
+        plant_profile_id,
+        case.bus_voltage_v,
     )
     controller = _DelayedHybridController(base_controller, case.observation_delay_ticks)
+    if config.state_estimator == "nonlinear-model":
+        estimator = NonlinearModelStateEstimator(
+            sensor_parameters=sensor_parameters,
+            plant_parameters=plant_parameters,
+            motor_parameters=motor_parameters,
+        )
+    else:
+        estimator = QuantizedStateEstimator(sensor_parameters)
     result = run_simulation(
         SimBackend(
             plant=ReducedFurutaPlant(
@@ -375,6 +425,7 @@ def run_hybrid_evaluation(
             integration_step_s=config.integration_step_s,
         ),
         controller=controller,
+        estimator=estimator,
         config=SimulationConfig(
             duration_s=config.duration_s,
             control_period_s=config.control_period_s,

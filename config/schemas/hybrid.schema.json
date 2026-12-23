@@ -4,7 +4,7 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "schema_version", "analysis_id", "duration_s", "control_period_s",
+    "schema_version", "analysis_id", "plant_profile_path", "state_estimator", "duration_s", "control_period_s",
     "integration_step_s", "swing_energy_gain", "far_target_energy_scale",
     "near_target_energy_scale", "energy_transition_angle_rad",
     "swing_maximum_duty", "swing_maximum_duty_rate_per_s", "startup_duty",
@@ -20,6 +20,8 @@
   "properties": {
     "schema_version": {"const": 1},
     "analysis_id": {"type": "string", "minLength": 1},
+    "plant_profile_path": {"type": "string", "minLength": 1},
+    "state_estimator": {"enum": ["kinematic", "nonlinear-model"]},
     "duration_s": {"type": "number", "exclusiveMinimum": 0},
     "control_period_s": {"type": "number", "exclusiveMinimum": 0},
     "integration_step_s": {"type": "number", "exclusiveMinimum": 0},

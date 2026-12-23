@@ -12,7 +12,12 @@ configurable first-order low-pass filter driven by monotonic sample timestamps.
 import dataclasses
 import math
 
+import numpy as np
+
 from pidpendulum.contracts import EstimatedState, RawSample, Validity
+
+from .mechanics import MechanicalParameters, ReducedFurutaPlant
+from .motor import MotorParameters, QuasiStaticMotor
 
 
 @dataclasses.dataclass(frozen=True)
@@ -264,4 +269,203 @@ class QuantizedStateEstimator:
             pendulum_position_rad=pendulum,
             arm_velocity_rad_s=arm_rate,
             pendulum_velocity_rad_s=pendulum_rate,
+        )
+
+
+class NonlinearModelStateEstimator:
+    """Extended-Kalman-style predictor for the complete Furuta state.
+
+    The estimator predicts with the same nonlinear mechanics and quasi-static
+    motor model used by simulation, using the previously *applied* action. Arm
+    encoder position corrects every valid release; pendulum ADC position
+    corrects only outside the electrical gap. During the gap, model prediction
+    continues and pendulum validity is governed by covariance rather than a
+    fixed elapsed-time timeout.
+
+    This is a simulation-first estimator architecture, not yet a deployable
+    hardware implementation. Its process and measurement covariances are
+    explicit engineering assumptions pending PEN-009 gap-traversal data.
+    """
+
+    def __init__(
+        self,
+        sensor_parameters=None,
+        plant_parameters=None,
+        motor_parameters=None,
+        process_covariance_diagonal=(1e-7, 2e-6, 2e-3, 2e-2),
+        measurement_covariance_diagonal=(3.4e-5, 2.2e-6),
+        maximum_pendulum_position_std_rad=0.35,
+    ):
+        self.parameters = sensor_parameters or SensorParameters()
+        self.plant_parameters = plant_parameters or MechanicalParameters()
+        self.motor_parameters = motor_parameters or MotorParameters()
+        self.parameters.validate()
+        self.plant_parameters.validate()
+        self.motor_parameters.validate()
+        self._process_covariance = np.diag(process_covariance_diagonal)
+        self._measurement_covariance = np.asarray(
+            measurement_covariance_diagonal, dtype=float
+        )
+        if self._process_covariance.shape != (4, 4) or np.any(
+            np.diag(self._process_covariance) <= 0.0
+        ):
+            raise ValueError("four positive process covariance values are required")
+        if self._measurement_covariance.shape != (2,) or np.any(
+            self._measurement_covariance <= 0.0
+        ):
+            raise ValueError("two positive measurement covariance values are required")
+        if (
+            not math.isfinite(maximum_pendulum_position_std_rad)
+            or maximum_pendulum_position_std_rad <= 0.0
+        ):
+            raise ValueError("pendulum uncertainty limit must be positive")
+        self.maximum_pendulum_position_std_rad = maximum_pendulum_position_std_rad
+        self._plant = ReducedFurutaPlant(self.plant_parameters)
+        self._motor = QuasiStaticMotor(self.motor_parameters)
+        self.reset()
+
+    def reset(self):
+        """Clear state, covariance, timestamp, and prior applied action."""
+        from pidpendulum.contracts import Action
+
+        self._state = None
+        self._covariance = None
+        self._previous_timestamp_ns = None
+        self._applied_action = Action()
+
+    @property
+    def covariance(self):
+        """Return a diagnostic copy of the current state covariance."""
+        if self._covariance is None:
+            return None
+        return self._covariance.copy()
+
+    def observe_applied_action(self, action):
+        """Latch the exact action held until the next sensor release."""
+        action.to_wire()
+        self._applied_action = action
+
+    @staticmethod
+    def _wrapped_error(value, reference):
+        """Return the shortest angular innovation around ``reference``."""
+        return math.atan2(math.sin(value - reference), math.cos(value - reference))
+
+    def _decode_positions(self, sample):
+        """Decode arm position and the principal pendulum measurement branch."""
+        p = self.parameters
+        arm = (
+            p.encoder_sign
+            * sample.arm_encoder_count
+            * 2.0
+            * math.pi
+            / p.encoder_counts_per_revolution
+        )
+        fraction = sample.pendulum_adc_count / ((1 << p.adc_bits) - 1)
+        pendulum = p.pendulum_sign * (
+            p.pendulum_track_start_rad + fraction * p.pendulum_electrical_span_rad
+        )
+        return arm, pendulum
+
+    def _derivative(self, state):
+        """Evaluate nonlinear dynamics under the previously applied action."""
+        motor = self._motor.evaluate(self._applied_action, float(state[2]))
+        return self._plant.derivative(state, motor.arm_torque_n_m)
+
+    def _transition(self, state, elapsed_s):
+        """Advance one estimator interval with deterministic RK4 integration."""
+        k1 = self._derivative(state)
+        k2 = self._derivative(state + 0.5 * elapsed_s * k1)
+        k3 = self._derivative(state + 0.5 * elapsed_s * k2)
+        k4 = self._derivative(state + elapsed_s * k3)
+        return state + elapsed_s * (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0
+
+    def _transition_jacobian(self, state, elapsed_s):
+        """Numerically linearize the discrete nonlinear transition at state."""
+        perturbations = np.array([1e-6, 1e-6, 1e-5, 1e-5])
+        columns = []
+        for index, perturbation in enumerate(perturbations):
+            delta = np.zeros(4)
+            delta[index] = perturbation
+            columns.append(
+                (
+                    self._transition(state + delta, elapsed_s)
+                    - self._transition(state - delta, elapsed_s)
+                )
+                / (2.0 * perturbation)
+            )
+        return np.column_stack(columns)
+
+    def _correct_scalar(self, index, measurement, variance, angular=False):
+        """Apply one scalar Joseph-form covariance and state correction."""
+        row = np.zeros(4)
+        row[index] = 1.0
+        innovation = measurement - self._state[index]
+        if angular:
+            innovation = self._wrapped_error(measurement, self._state[index])
+        innovation_variance = float(row @ self._covariance @ row + variance)
+        gain = self._covariance @ row / innovation_variance
+        self._state = self._state + gain * innovation
+        identity = np.eye(4)
+        residual = identity - np.outer(gain, row)
+        self._covariance = (
+            residual @ self._covariance @ residual.T + np.outer(gain, gain) * variance
+        )
+
+    def update(self, sample, dt_s):
+        """Predict from prior action, correct available positions, and qualify."""
+        if not math.isfinite(dt_s) or dt_s <= 0.0:
+            raise ValueError("estimator interval must be finite and positive")
+        if self._previous_timestamp_ns is None:
+            elapsed_s = dt_s
+        else:
+            elapsed_s = (sample.timestamp_ns - self._previous_timestamp_ns) * 1e-9
+            if not math.isfinite(elapsed_s) or elapsed_s <= 0.0:
+                raise ValueError("sample timestamps must increase monotonically")
+        self._previous_timestamp_ns = sample.timestamp_ns
+        arm, pendulum_branch = self._decode_positions(sample)
+        arm_valid = bool(sample.validity & Validity.ARM_ENCODER)
+        pendulum_measured = bool(sample.validity & Validity.PENDULUM_ADC)
+
+        if self._state is None:
+            if not (arm_valid and pendulum_measured):
+                return EstimatedState(
+                    validity=Validity.NONE,
+                    faults=sample.faults,
+                    sequence=sample.sequence,
+                    timestamp_ns=sample.timestamp_ns,
+                )
+            self._state = np.array([arm, pendulum_branch, 0.0, 0.0])
+            self._covariance = np.diag([3.4e-5, 2.2e-6, 0.25, 1.0])
+        else:
+            transition = self._transition_jacobian(self._state, elapsed_s)
+            self._state = self._transition(self._state, elapsed_s)
+            self._covariance = (
+                transition @ self._covariance @ transition.T + self._process_covariance
+            )
+            if arm_valid:
+                self._correct_scalar(
+                    0, arm, self._measurement_covariance[0], angular=False
+                )
+            if pendulum_measured:
+                turns = round((self._state[1] - pendulum_branch) / (2.0 * math.pi))
+                pendulum = pendulum_branch + turns * 2.0 * math.pi
+                self._correct_scalar(
+                    1, pendulum, self._measurement_covariance[1], angular=True
+                )
+
+        validity = Validity.NONE
+        if arm_valid:
+            validity |= Validity.ARM_POSITION | Validity.ARM_VELOCITY
+        pendulum_std = math.sqrt(max(0.0, float(self._covariance[1, 1])))
+        if pendulum_std <= self.maximum_pendulum_position_std_rad:
+            validity |= Validity.PENDULUM_POSITION | Validity.PENDULUM_VELOCITY
+        return EstimatedState(
+            validity=validity,
+            faults=sample.faults,
+            sequence=sample.sequence,
+            timestamp_ns=sample.timestamp_ns,
+            arm_position_rad=float(self._state[0]),
+            pendulum_position_rad=float(self._state[1]),
+            arm_velocity_rad_s=float(self._state[2]),
+            pendulum_velocity_rad_s=float(self._state[3]),
         )
