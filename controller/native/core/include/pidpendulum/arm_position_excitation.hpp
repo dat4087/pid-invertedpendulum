@@ -111,14 +111,22 @@ public:
         }
         const double velocity_error =
             target_velocity_rad_s_ - state.arm_velocity_rad_s;
-        double requested =
-            config_.position_gain_duty_per_rad * position_error +
+        const double position_request =
+            config_.position_gain_duty_per_rad * position_error;
+        const double velocity_request =
             config_.velocity_gain_duty_per_rad_s * velocity_error;
+        double requested = position_request + velocity_request;
         update_breakaway_state(state.arm_position_rad, state.arm_velocity_rad_s,
-                               position_error, requested, dt_s);
+                               position_error, dt_s);
         if (breakaway_active_) {
-            requested += requested > 0.0 ? config_.positive_breakaway_duty
-                                         : -config_.negative_breakaway_duty;
+            // Before measured travel proves breakaway, model-predicted
+            // velocity is not evidence that the physical arm is moving. Do
+            // not let that prediction cancel static-friction authority. Full
+            // PD damping resumes immediately after the travel threshold.
+            requested = position_request +
+                        (breakaway_direction_ > 0
+                             ? config_.positive_breakaway_duty
+                             : -config_.negative_breakaway_duty);
         }
         requested = std::clamp(requested, -config_.maximum_duty,
                                config_.maximum_duty);
@@ -209,13 +217,11 @@ private:
     void update_breakaway_state(const double arm_position_rad,
                                 const double arm_velocity_rad_s,
                                 const double position_error,
-                                const double feedback_request,
                                 const double dt_s) noexcept
     {
         const bool motion_requested =
             std::abs(position_error) >
-                config_.breakaway_activation_error_rad &&
-            feedback_request != 0.0;
+            config_.breakaway_activation_error_rad;
         if (!motion_requested) {
             breakaway_active_ = false;
             breakaway_direction_ = 0;
@@ -224,7 +230,11 @@ private:
             return;
         }
 
-        const int requested_direction = feedback_request > 0.0 ? 1 : -1;
+        // Static friction must be overcome toward the unresolved position
+        // error. Model-predicted velocity can temporarily make the combined
+        // PD request point backward while the encoder is still stationary;
+        // using that sign would chatter the boost below physical breakaway.
+        const int requested_direction = position_error > 0.0 ? 1 : -1;
         const double directional_boost =
             requested_direction > 0 ? config_.positive_breakaway_duty
                                     : config_.negative_breakaway_duty;

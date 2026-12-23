@@ -386,7 +386,7 @@ int run(const Options& options)
         BoundedPulseConfig {0.05, 0.1, 5.0, BridgeMode::standby});
     ArmPositionExcitationController excitation_controller(
 #if defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
-        first_supervised_motor_excursion());
+        third_supervised_motor_excursion());
 #else
         ArmPositionExcitationConfig {});
 #endif
@@ -408,7 +408,7 @@ int run(const Options& options)
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
     DutyOutputLimiter limiter(OutputLimits {0.0, 0.0});
 #elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
-    DutyOutputLimiter limiter(OutputLimits {0.05, 0.5});
+    DutyOutputLimiter limiter(OutputLimits {0.15, 1.0});
 #else
     DutyOutputLimiter limiter(options.arm_excitation
                                   ? OutputLimits {0.15, 1.0}
@@ -440,7 +440,7 @@ int run(const Options& options)
 #if defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
                 "supervised-motor-standby-v1",
 #elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
-                "supervised-motor-excursion-2deg-v1",
+                "supervised-motor-excursion-2deg-15p-v3",
 #elif defined(PIDPENDULUM_SENSOR_RUNTIME)
                 "supervised-sensor-estimator-v1",
 #else

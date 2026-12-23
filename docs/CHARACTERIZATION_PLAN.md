@@ -478,6 +478,25 @@ host verifier defect: model-based replay must feed applied action from release
 release interval rather than jittery ADC acquisition timestamps. Corrected
 native/Python estimator disagreement is at most 1.25e-8 for this record.
 
+A battery-confirmed repetition of that 5% profile again held the encoder at
+-3215 counts, with 7.578--7.970 V observed at the battery channel. Two more
+aggressive profiles then showed why an authority cap alone was insufficient.
+The 12.5%-cap/0.5 duty/s run reached only 8.205% applied duty, and the initial
+15%-cap/1.0 duty/s run reached only 8.730%; neither moved the encoder. Combined
+PD output had been selecting breakaway direction, so model-predicted velocity
+could reverse or cancel the boost despite a stationary encoder.
+
+Breakaway direction now follows unresolved position error independently of
+velocity damping. A first run with that correction reached 11.414% but still
+did not move because predicted velocity continued subtracting from active
+static-friction effort. Active breakaway mode now uses position-proportional
+effort plus the directional boost and resumes full PD damping after two encoder
+counts of travel. The resulting run reached 13.101%, moved one encoder count
+(0.333 degrees), and returned exactly to its starting count. Its 452 armed
+samples completed without abort or fault; battery telemetry covered
+7.428--8.076 V and native/Python replay differed by at most 1.06e-8. This is a
+control-path breakthrough but not yet a useful multi-count position excursion.
+
 The first detached-arm powered qualification is separately allowlisted as
 `m1-arm-position-qualification-positive-v1`. It commands a fixed native 5
 degree minimum-jerk excursion over 1.5 seconds, returns over 1.5 seconds, and

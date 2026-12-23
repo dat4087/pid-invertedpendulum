@@ -31,6 +31,8 @@ def load_supervised_sensor_log(path):
             "supervised-sensor-estimator-v1",
             "supervised-motor-standby-v1",
             "supervised-motor-excursion-2deg-v1",
+            "supervised-motor-excursion-2deg-12p5-v2",
+            "supervised-motor-excursion-2deg-15p-v3",
         }
     ):
         raise ValueError("incompatible supervised sensor metadata")
@@ -47,7 +49,7 @@ def load_supervised_sensor_log(path):
 
 
 def verify_supervised_sensor_log(
-    telemetry, absolute_tolerance=1e-4, allow_bounded_excursion=False
+    telemetry, absolute_tolerance=1e-4, maximum_excursion_duty=0.0
 ):
     """Verify STANDBY invariants and replay every contiguous armed segment."""
     mechanical, _profile_id = load_balance_plant_profile(
@@ -76,11 +78,11 @@ def verify_supervised_sensor_log(
             and record["applied_duty"] == 0
         )
         bounded_drive = (
-            allow_bounded_excursion
+            maximum_excursion_duty > 0.0
             and record["requested_bridge"] in (0, 3)
             and record["applied_bridge"] in (0, 3)
-            and abs(record["requested_duty"]) <= 0.05 + 1e-12
-            and abs(record["applied_duty"]) <= 0.05 + 1e-12
+            and abs(record["requested_duty"]) <= maximum_excursion_duty + 1e-12
+            and abs(record["applied_duty"]) <= maximum_excursion_duty + 1e-12
         )
         if not safe_standby and not bounded_drive:
             motor_intent_violation_count += 1
@@ -160,12 +162,13 @@ def verify_supervised_sensor_log(
         raise ValueError(
             f"supervised estimator error {maximum_state_error:.3g} exceeds tolerance"
         )
-    if allow_bounded_excursion:
+    if maximum_excursion_duty > 0.0:
         if drive_sample_count == 0:
             raise ValueError("motor excursion log contains no DRIVE samples")
         if recipe_aborted or not recipe_complete:
             raise ValueError("motor excursion did not complete without abort")
-        if maximum_applied_duty_rate_per_s > 0.5 + 1e-6:
+        maximum_allowed_slew = 1.0 if maximum_excursion_duty == 0.15 else 0.5
+        if maximum_applied_duty_rate_per_s > maximum_allowed_slew + 1e-6:
             raise ValueError("motor excursion exceeded applied duty slew limit")
     return {
         "schema_version": 1,
@@ -193,9 +196,11 @@ def main(argv=None):
     _metadata, telemetry = load_supervised_sensor_log(arguments.log)
     report = verify_supervised_sensor_log(
         telemetry,
-        allow_bounded_excursion=(
-            _metadata["recipe_id"] == "supervised-motor-excursion-2deg-v1"
-        ),
+        maximum_excursion_duty={
+            "supervised-motor-excursion-2deg-v1": 0.05,
+            "supervised-motor-excursion-2deg-12p5-v2": 0.125,
+            "supervised-motor-excursion-2deg-15p-v3": 0.15,
+        }.get(_metadata["recipe_id"], 0.0),
     )
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0

@@ -158,6 +158,28 @@ void test_breakaway_boost_releases_and_rearms()
     assert(reverse.duty <= -0.04);
 }
 
+/// Keep static-friction boost aligned with position despite opposing damping.
+void test_breakaway_direction_ignores_opposing_velocity_prediction()
+{
+    pidpendulum::ArmPositionExcitationConfig config {};
+    config.positive_breakaway_duty = 0.10;
+    config.negative_breakaway_duty = 0.10;
+    config.breakaway_activation_error_rad = 0.005;
+    config.maximum_duty = 0.20;
+    config.maximum_duty_rate_per_s = 100.0;
+    config.maximum_position_error_rad = 1.0;
+    config.maximum_arm_velocity_rad_s = 2.0;
+    pidpendulum::ArmPositionExcitationController controller(config);
+    controller.step(arm_state(0.0, 0.0), 0.005);
+
+    // Positive position error requests forward breakaway, while the large
+    // positive velocity makes the underlying PD request negative. The boost
+    // direction must still be positive and overcome that damping term.
+    const auto action = controller.step(arm_state(-0.02, 1.0), 0.005);
+    assert(controller.breakaway_active());
+    assert(action.duty > 0.10);
+}
+
 /// Freeze the authority and timing values linked into the first Blue run.
 void test_first_supervised_motor_excursion_profile_is_conservative()
 {
@@ -182,6 +204,32 @@ void test_first_supervised_motor_excursion_profile_is_conservative()
     }
 }
 
+/// Freeze the reviewed authority increase independently of the first profile.
+void test_second_supervised_motor_excursion_uses_measured_breakaway_authority()
+{
+    const auto config = pidpendulum::second_supervised_motor_excursion();
+    assert(config.excursion_rad ==
+           pidpendulum::first_supervised_motor_excursion().excursion_rad);
+    assert(config.maximum_duty == 0.125);
+    assert(config.maximum_duty_rate_per_s == 0.5);
+    assert(config.maximum_arm_velocity_rad_s == 1.0);
+    assert(config.positive_breakaway_duty == 0.105);
+    assert(config.negative_breakaway_duty == 0.105);
+    assert(std::abs(config.breakaway_release_motion_rad -
+                    4.0 * std::acos(-1.0) / 1080.0) < 1.0e-12);
+}
+
+/// Ensure v3 can attain, but not exceed, previously exercised motor authority.
+void test_third_supervised_motor_excursion_can_reach_breakaway_authority()
+{
+    const auto config = pidpendulum::third_supervised_motor_excursion();
+    assert(config.maximum_duty == 0.15);
+    assert(config.maximum_duty_rate_per_s == 1.0);
+    assert(config.maximum_arm_velocity_rad_s == 1.0);
+    assert(config.positive_breakaway_duty == 0.125);
+    assert(config.negative_breakaway_duty == 0.125);
+}
+
 } // namespace
 
 /// Run fixed allocation-free excitation controller contract vectors.
@@ -192,6 +240,9 @@ int main()
     test_duty_and_slew_remain_locally_bounded();
     test_invalid_timing_and_tracking_error_latch_abort();
     test_breakaway_boost_releases_and_rearms();
+    test_breakaway_direction_ignores_opposing_velocity_prediction();
     test_first_supervised_motor_excursion_profile_is_conservative();
+    test_second_supervised_motor_excursion_uses_measured_breakaway_authority();
+    test_third_supervised_motor_excursion_can_reach_breakaway_authority();
     return 0;
 }

@@ -27,4 +27,28 @@ inline ArmPositionExcitationConfig first_supervised_motor_excursion() noexcept
     return config;
 }
 
+/// Return the second profile, using previously exercised breakaway authority.
+inline ArmPositionExcitationConfig second_supervised_motor_excursion() noexcept
+{
+    auto config = first_supervised_motor_excursion();
+    config.positive_breakaway_duty = 0.105;
+    config.negative_breakaway_duty = 0.105;
+    // Two 1080-count/revolution encoder increments prove that motion began
+    // before removing the static-friction boost.
+    config.breakaway_release_motion_rad = 0.011635528346628864;
+    config.maximum_duty = 0.125;
+    return config;
+}
+
+/// Return a profile that can reach the empirically demonstrated breakaway duty.
+inline ArmPositionExcitationConfig third_supervised_motor_excursion() noexcept
+{
+    auto config = second_supervised_motor_excursion();
+    config.positive_breakaway_duty = 0.125;
+    config.negative_breakaway_duty = 0.125;
+    config.maximum_duty = 0.15;
+    config.maximum_duty_rate_per_s = 1.0;
+    return config;
+}
+
 } // namespace pidpendulum

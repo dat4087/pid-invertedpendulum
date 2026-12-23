@@ -123,7 +123,7 @@ def test_supervised_excursion_log_accepts_only_bounded_completed_drive():
         "recipe_complete": 1,
     }
     report = verify_supervised_sensor_log(
-        [telemetry, next_telemetry], allow_bounded_excursion=True
+        [telemetry, next_telemetry], maximum_excursion_duty=0.05
     )
     assert report["drive_sample_count"] == 2
     assert report["peak_applied_duty"] == 0.001
