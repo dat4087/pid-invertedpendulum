@@ -635,6 +635,24 @@ fault or dropped record and with the pendulum estimate still valid. Do not
 interpret that bounded speed abort as an estimator-reacquisition failure or as
 a completed -4 degree qualification.
 
+Compound profiles advance to v3 after the -4 degree v2 run demonstrated that
+the original 1 rad/s arm-speed guard could interrupt otherwise bounded motion.
+V3 raises only that diagnostic guard to 5 rad/s; target angles, duty authority,
+duty slew, settling admission, and estimator configuration remain unchanged.
+This is still deliberately below the 10--15 rad/s envelope anticipated for
+swing-up commissioning, while allowing the small-excursion controller to run
+without treating ordinary arm acceleration as an overspeed event.
+
+The attended -4 degree v3 hardware qualification completed without fault or
+abort at a peak measured arm rate of 1.240 rad/s and peak pendulum rate of
+3.489 rad/s. It reached 20% duty, displaced the arm by 18 encoder counts, and
+returned exactly to its initial count. Pendulum ADC covered 3896--4022 without
+a large adjacent jump. Most importantly, the pendulum estimate was invalid for
+exactly six samples (30 ms), reacquired once, and remained valid thereafter.
+Python replay matched the native state within 2.6e-8. This is direct live
+hardware evidence that the 32-count endpoint guard permits bounded
+reacquisition after the prediction window expires.
+
 The first detached-arm powered qualification is separately allowlisted as
 `m1-arm-position-qualification-positive-v1`. It commands a fixed native 5
 degree minimum-jerk excursion over 1.5 seconds, returns over 1.5 seconds, and

@@ -121,14 +121,14 @@ inline bool compound_excitation_profile(
         const char* recipe_id;
     };
     constexpr Entry entries[] = {
-        {"pos2p5", 2.5, "supervised-coupled-sweep-pos2p5-v2"},
-        {"neg2p5", -2.5, "supervised-coupled-sweep-neg2p5-v2"},
-        {"pos3", 3.0, "supervised-coupled-sweep-pos3-v2"},
-        {"neg3", -3.0, "supervised-coupled-sweep-neg3-v2"},
-        {"pos4", 4.0, "supervised-coupled-sweep-pos4-v2"},
-        {"neg4", -4.0, "supervised-coupled-sweep-neg4-v2"},
-        {"pos5", 5.0, "supervised-coupled-sweep-pos5-v2"},
-        {"neg5", -5.0, "supervised-coupled-sweep-neg5-v2"},
+        {"pos2p5", 2.5, "supervised-coupled-sweep-pos2p5-v3"},
+        {"neg2p5", -2.5, "supervised-coupled-sweep-neg2p5-v3"},
+        {"pos3", 3.0, "supervised-coupled-sweep-pos3-v3"},
+        {"neg3", -3.0, "supervised-coupled-sweep-neg3-v3"},
+        {"pos4", 4.0, "supervised-coupled-sweep-pos4-v3"},
+        {"neg4", -4.0, "supervised-coupled-sweep-neg4-v3"},
+        {"pos5", 5.0, "supervised-coupled-sweep-pos5-v3"},
+        {"neg5", -5.0, "supervised-coupled-sweep-neg5-v3"},
     };
     // A linear startup-only lookup keeps the real-time controller path unchanged.
     for (const auto& entry : entries) {
@@ -136,6 +136,10 @@ inline bool compound_excitation_profile(
             config = seventh_supervised_motor_excursion();
             config.excursion_rad =
                 entry.signed_degrees * std::acos(-1.0) / 180.0;
+            // The earlier 1 rad/s characterization guard constrained normal
+            // small-excursion motion. Five rad/s remains a bounded diagnostic
+            // envelope while avoiding false aborts well below swing-up rates.
+            config.maximum_arm_velocity_rad_s = 5.0;
             recipe_id = entry.recipe_id;
             return true;
         }

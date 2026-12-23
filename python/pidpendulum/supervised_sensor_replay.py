@@ -56,6 +56,14 @@ def load_supervised_sensor_log(path):
             "supervised-coupled-sweep-neg4-v2",
             "supervised-coupled-sweep-pos5-v2",
             "supervised-coupled-sweep-neg5-v2",
+            "supervised-coupled-sweep-pos2p5-v3",
+            "supervised-coupled-sweep-neg2p5-v3",
+            "supervised-coupled-sweep-pos3-v3",
+            "supervised-coupled-sweep-neg3-v3",
+            "supervised-coupled-sweep-pos4-v3",
+            "supervised-coupled-sweep-neg4-v3",
+            "supervised-coupled-sweep-pos5-v3",
+            "supervised-coupled-sweep-neg5-v3",
         }
     ):
         raise ValueError("incompatible supervised sensor metadata")
@@ -334,6 +342,14 @@ def main(argv=None):
             "supervised-coupled-sweep-neg4-v2": 0.20,
             "supervised-coupled-sweep-pos5-v2": 0.20,
             "supervised-coupled-sweep-neg5-v2": 0.20,
+            "supervised-coupled-sweep-pos2p5-v3": 0.20,
+            "supervised-coupled-sweep-neg2p5-v3": 0.20,
+            "supervised-coupled-sweep-pos3-v3": 0.20,
+            "supervised-coupled-sweep-neg3-v3": 0.20,
+            "supervised-coupled-sweep-pos4-v3": 0.20,
+            "supervised-coupled-sweep-neg4-v3": 0.20,
+            "supervised-coupled-sweep-pos5-v3": 0.20,
+            "supervised-coupled-sweep-neg5-v3": 0.20,
         }.get(_metadata["recipe_id"], 0.0),
         encoder_anchored_arm=(
             _metadata["recipe_id"]
@@ -358,6 +374,14 @@ def main(argv=None):
                 "supervised-coupled-sweep-neg4-v2",
                 "supervised-coupled-sweep-pos5-v2",
                 "supervised-coupled-sweep-neg5-v2",
+                "supervised-coupled-sweep-pos2p5-v3",
+                "supervised-coupled-sweep-neg2p5-v3",
+                "supervised-coupled-sweep-pos3-v3",
+                "supervised-coupled-sweep-neg3-v3",
+                "supervised-coupled-sweep-pos4-v3",
+                "supervised-coupled-sweep-neg4-v3",
+                "supervised-coupled-sweep-pos5-v3",
+                "supervised-coupled-sweep-neg5-v3",
             }
         ),
         pendulum_reacquisition_guard_counts=(
