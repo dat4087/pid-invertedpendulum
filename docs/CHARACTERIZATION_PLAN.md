@@ -614,6 +614,27 @@ PYTHONPATH=python python3 -m pidpendulum.coupled_excitation_sweep \
   --execute
 ```
 
+Offline diagnosis localized the no-recovery defect to the endpoint guard, not
+the continuity test. Reacquisition excluded the outer 256 ADC counts, while the
+measured stable downward track occupies approximately 3900--4035. Consequently,
+every sample after prediction expiry was discarded before the six-sample
+continuity sequence could form. Reducing the guard to the empirically supported
+32-count electrical endpoint region restored all three failed qualification
+logs within 6--12 samples and left all three successful logs continuously
+valid. Updated Python/native replay agreed within 6.1e-8 across all six logs.
+Compound recipe IDs advance from v1 to v2 for this estimator change; replay
+retains the historical 256-count guard for v1 evidence and uses 32 for v2.
+
+Attended v2 hardware verification then completed the -2.5 and +3 degree
+profiles without a fault, abort, dropped record, invalid pendulum sample, or
+large ADC jump. Both returned exactly to their initial encoder count, and
+Python replay matched the native state to within 9.6e-9. A subsequent -4 degree
+attempt was stopped by the existing arm-speed guard at 1.105 rad/s before the
+trajectory completed; motor output was disabled immediately, with no runtime
+fault or dropped record and with the pendulum estimate still valid. Do not
+interpret that bounded speed abort as an estimator-reacquisition failure or as
+a completed -4 degree qualification.
+
 The first detached-arm powered qualification is separately allowlisted as
 `m1-arm-position-qualification-positive-v1`. It commands a fixed native 5
 degree minimum-jerk excursion over 1.5 seconds, returns over 1.5 seconds, and

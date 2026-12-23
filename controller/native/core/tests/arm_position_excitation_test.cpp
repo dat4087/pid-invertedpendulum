@@ -307,7 +307,7 @@ void test_compound_excitation_profiles_are_strictly_allowlisted()
     assert(std::abs(config.excursion_rad -
                     5.0 * std::acos(-1.0) / 180.0) < 1.0e-12);
     assert(std::string_view(recipe_id) ==
-           "supervised-coupled-sweep-pos5-v1");
+           "supervised-coupled-sweep-pos5-v2");
     assert(pidpendulum::compound_excitation_profile("neg2p5", config,
                                                     recipe_id));
     assert(std::abs(config.excursion_rad +

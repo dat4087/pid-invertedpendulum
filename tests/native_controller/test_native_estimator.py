@@ -209,3 +209,28 @@ def test_native_nonlinear_estimator_matches_python_invalidation_and_reacquisitio
         )
     assert python_estimator.last_pendulum_measurement_accepted
     assert python_estimator.pendulum_prediction_valid
+
+
+def test_native_estimator_reacquires_from_stable_upper_track_counts():
+    """Cover the measured downward region formerly excluded by a broad guard."""
+    mechanical, _profile_id = load_balance_plant_profile(
+        "config/plant/restrained_decay_v1.yaml"
+    )
+    python_estimator = NonlinearModelStateEstimator(plant_parameters=mechanical)
+    native_estimator = NativeNonlinearStateEstimator()
+    adc_sequence = [2000] + [3933] * 26
+    for sequence, adc_count in enumerate(adc_sequence, start=1):
+        sample = RawSample(
+            validity=Validity.ARM_ENCODER | Validity.PENDULUM_ADC,
+            sequence=sequence,
+            timestamp_ns=sequence * 5_000_000,
+            pendulum_adc_count=adc_count,
+        )
+        python_state = python_estimator.update(sample, 0.005)
+        native_state = native_estimator.update(sample, 0.005)
+        assert native_state.validity == python_state.validity
+        assert native_estimator.pendulum_prediction_valid == (
+            python_estimator.pendulum_prediction_valid
+        )
+    assert python_estimator.last_pendulum_measurement_accepted
+    assert python_estimator.pendulum_prediction_valid

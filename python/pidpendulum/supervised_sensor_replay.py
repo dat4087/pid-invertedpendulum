@@ -48,6 +48,14 @@ def load_supervised_sensor_log(path):
             "supervised-coupled-sweep-neg4-v1",
             "supervised-coupled-sweep-pos5-v1",
             "supervised-coupled-sweep-neg5-v1",
+            "supervised-coupled-sweep-pos2p5-v2",
+            "supervised-coupled-sweep-neg2p5-v2",
+            "supervised-coupled-sweep-pos3-v2",
+            "supervised-coupled-sweep-neg3-v2",
+            "supervised-coupled-sweep-pos4-v2",
+            "supervised-coupled-sweep-neg4-v2",
+            "supervised-coupled-sweep-pos5-v2",
+            "supervised-coupled-sweep-neg5-v2",
         }
     ):
         raise ValueError("incompatible supervised sensor metadata")
@@ -68,6 +76,7 @@ def verify_supervised_sensor_log(
     absolute_tolerance=1e-4,
     maximum_excursion_duty=0.0,
     encoder_anchored_arm=False,
+    pendulum_reacquisition_guard_counts=32,
 ):
     """Verify STANDBY invariants and replay every contiguous armed segment."""
     mechanical, _profile_id = load_balance_plant_profile(
@@ -120,7 +129,12 @@ def verify_supervised_sensor_log(
             motor_intent_violation_count += 1
         armed = record["runtime_state"] == 2 and record["raw_sequence"] > 0
         if armed and not previous_armed:
-            estimator = NonlinearModelStateEstimator(plant_parameters=mechanical)
+            estimator = NonlinearModelStateEstimator(
+                plant_parameters=mechanical,
+                pendulum_reacquisition_endpoint_guard_counts=(
+                    pendulum_reacquisition_guard_counts
+                ),
+            )
             anchor_zero_count = None
             anchor_previous_count = None
             anchor_filtered_velocity_rad_s = 0.0
@@ -312,6 +326,14 @@ def main(argv=None):
             "supervised-coupled-sweep-neg4-v1": 0.20,
             "supervised-coupled-sweep-pos5-v1": 0.20,
             "supervised-coupled-sweep-neg5-v1": 0.20,
+            "supervised-coupled-sweep-pos2p5-v2": 0.20,
+            "supervised-coupled-sweep-neg2p5-v2": 0.20,
+            "supervised-coupled-sweep-pos3-v2": 0.20,
+            "supervised-coupled-sweep-neg3-v2": 0.20,
+            "supervised-coupled-sweep-pos4-v2": 0.20,
+            "supervised-coupled-sweep-neg4-v2": 0.20,
+            "supervised-coupled-sweep-pos5-v2": 0.20,
+            "supervised-coupled-sweep-neg5-v2": 0.20,
         }.get(_metadata["recipe_id"], 0.0),
         encoder_anchored_arm=(
             _metadata["recipe_id"]
@@ -328,7 +350,21 @@ def main(argv=None):
                 "supervised-coupled-sweep-neg4-v1",
                 "supervised-coupled-sweep-pos5-v1",
                 "supervised-coupled-sweep-neg5-v1",
+                "supervised-coupled-sweep-pos2p5-v2",
+                "supervised-coupled-sweep-neg2p5-v2",
+                "supervised-coupled-sweep-pos3-v2",
+                "supervised-coupled-sweep-neg3-v2",
+                "supervised-coupled-sweep-pos4-v2",
+                "supervised-coupled-sweep-neg4-v2",
+                "supervised-coupled-sweep-pos5-v2",
+                "supervised-coupled-sweep-neg5-v2",
             }
+        ),
+        pendulum_reacquisition_guard_counts=(
+            256
+            if _metadata["recipe_id"].startswith("supervised-coupled-sweep-")
+            and _metadata["recipe_id"].endswith("-v1")
+            else 32
         ),
     )
     print(json.dumps(report, indent=2, sort_keys=True))

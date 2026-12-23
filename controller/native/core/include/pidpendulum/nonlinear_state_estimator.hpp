@@ -58,7 +58,9 @@ struct NonlinearStateEstimatorConfig {
     std::uint32_t maximum_consecutive_pendulum_rejections = 20;
     std::uint32_t pendulum_reacquisition_samples = 6;
     double maximum_pendulum_reacquisition_step_rad = 0.15;
-    std::uint16_t pendulum_reacquisition_endpoint_guard_counts = 256;
+    // Empirical downward data is stable through approximately count 4035;
+    // reserve only the 32-count electrical endpoint region for gap rejection.
+    std::uint16_t pendulum_reacquisition_endpoint_guard_counts = 32;
 };
 
 /// Predict and correct the canonical arm/pendulum position/rate state.

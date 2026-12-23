@@ -73,6 +73,24 @@ void encoder_anchor_rejects_model_invented_arm_motion()
     assert(moved.arm_velocity_rad_s > 0.0);
 }
 
+/// Permit reacquisition in the empirically stable upper downward ADC region.
+void upper_track_samples_restore_expired_pendulum_prediction()
+{
+    NonlinearStateEstimator estimator;
+    estimator.update(sample(1, 2000), 0.005);
+    for (std::uint64_t sequence = 2; sequence <= 21; ++sequence) {
+        estimator.update(sample(sequence, 3933), 0.005);
+    }
+    assert(!estimator.pendulum_prediction_valid());
+    EstimatedState recovered {};
+    for (std::uint64_t sequence = 22; sequence <= 27; ++sequence) {
+        recovered = estimator.update(sample(sequence, 3933), 0.005);
+    }
+    assert(estimator.pendulum_prediction_valid());
+    assert(estimator.last_pendulum_measurement_accepted());
+    assert(has_validity(recovered.validity, Validity::pendulum_position));
+}
+
 } // namespace
 
 /// Run allocation-free estimator smoke tests on every native target platform.
@@ -81,5 +99,6 @@ int main()
     initialization_and_action_prediction();
     implausible_adc_is_rejected_without_losing_prediction();
     encoder_anchor_rejects_model_invented_arm_motion();
+    upper_track_samples_restore_expired_pendulum_prediction();
     return 0;
 }

@@ -121,14 +121,14 @@ inline bool compound_excitation_profile(
         const char* recipe_id;
     };
     constexpr Entry entries[] = {
-        {"pos2p5", 2.5, "supervised-coupled-sweep-pos2p5-v1"},
-        {"neg2p5", -2.5, "supervised-coupled-sweep-neg2p5-v1"},
-        {"pos3", 3.0, "supervised-coupled-sweep-pos3-v1"},
-        {"neg3", -3.0, "supervised-coupled-sweep-neg3-v1"},
-        {"pos4", 4.0, "supervised-coupled-sweep-pos4-v1"},
-        {"neg4", -4.0, "supervised-coupled-sweep-neg4-v1"},
-        {"pos5", 5.0, "supervised-coupled-sweep-pos5-v1"},
-        {"neg5", -5.0, "supervised-coupled-sweep-neg5-v1"},
+        {"pos2p5", 2.5, "supervised-coupled-sweep-pos2p5-v2"},
+        {"neg2p5", -2.5, "supervised-coupled-sweep-neg2p5-v2"},
+        {"pos3", 3.0, "supervised-coupled-sweep-pos3-v2"},
+        {"neg3", -3.0, "supervised-coupled-sweep-neg3-v2"},
+        {"pos4", 4.0, "supervised-coupled-sweep-pos4-v2"},
+        {"neg4", -4.0, "supervised-coupled-sweep-neg4-v2"},
+        {"pos5", 5.0, "supervised-coupled-sweep-pos5-v2"},
+        {"neg5", -5.0, "supervised-coupled-sweep-neg5-v2"},
     };
     // A linear startup-only lookup keeps the real-time controller path unchanged.
     for (const auto& entry : entries) {
