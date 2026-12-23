@@ -1,3 +1,4 @@
+#include <pidpendulum/encoder_anchored_estimator.hpp>
 #include <pidpendulum/nonlinear_state_estimator.hpp>
 
 #include <cassert>
@@ -50,6 +51,28 @@ void implausible_adc_is_rejected_without_losing_prediction()
     assert(has_validity(predicted.validity, Validity::pendulum_position));
 }
 
+/// Require arm feedback to follow E1 even when applied action predicts motion.
+void encoder_anchor_rejects_model_invented_arm_motion()
+{
+    EncoderAnchoredEstimator estimator;
+    const auto initial = estimator.update(sample(1, 3933, 100), 0.005);
+    assert(initial.arm_position_rad == 0.0);
+    assert(initial.arm_velocity_rad_s == 0.0);
+    Action drive {};
+    drive.bridge_mode = BridgeMode::drive;
+    drive.duty = 0.2;
+    estimator.observe_applied_action(drive);
+    const auto stationary = estimator.update(sample(2, 3933, 100), 0.005);
+    assert(stationary.arm_position_rad == 0.0);
+    assert(stationary.arm_velocity_rad_s == 0.0);
+    assert(has_validity(stationary.validity, Validity::pendulum_position));
+
+    const auto moved = estimator.update(sample(3, 3933, 102), 0.005);
+    assert(std::abs(moved.arm_position_rad - 4.0 * std::acos(-1.0) / 1080.0) <
+           1.0e-12);
+    assert(moved.arm_velocity_rad_s > 0.0);
+}
+
 } // namespace
 
 /// Run allocation-free estimator smoke tests on every native target platform.
@@ -57,5 +80,6 @@ int main()
 {
     initialization_and_action_prediction();
     implausible_adc_is_rejected_without_losing_prediction();
+    encoder_anchor_rejects_model_invented_arm_motion();
     return 0;
 }

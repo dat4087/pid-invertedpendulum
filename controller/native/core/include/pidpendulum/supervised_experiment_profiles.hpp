@@ -51,4 +51,29 @@ inline ArmPositionExcitationConfig third_supervised_motor_excursion() noexcept
     return config;
 }
 
+/// Return a profile that applies the previously exercised 15% breakaway level.
+inline ArmPositionExcitationConfig fourth_supervised_motor_excursion() noexcept
+{
+    auto config = third_supervised_motor_excursion();
+    config.positive_breakaway_duty = 0.15;
+    config.negative_breakaway_duty = 0.15;
+    return config;
+}
+
+/// Return a profile using previously characterized 20% attached authority.
+inline ArmPositionExcitationConfig fifth_supervised_motor_excursion() noexcept
+{
+    auto config = fourth_supervised_motor_excursion();
+    config.positive_breakaway_duty = 0.20;
+    config.negative_breakaway_duty = 0.20;
+    config.maximum_duty = 0.20;
+    return config;
+}
+
+/// Preserve v5 authority while v6 changes only the estimator composition.
+inline ArmPositionExcitationConfig sixth_supervised_motor_excursion() noexcept
+{
+    return fifth_supervised_motor_excursion();
+}
+
 } // namespace pidpendulum

@@ -1,4 +1,5 @@
 #include <pidpendulum/arm_position_excitation.hpp>
+#include <pidpendulum/encoder_anchored_estimator.hpp>
 #include <pidpendulum/characterization_log.hpp>
 #include <pidpendulum/posix_runtime.hpp>
 #include <pidpendulum/process_runtime.hpp>
@@ -373,7 +374,13 @@ int run(const Options& options)
         std::cerr << "supervised hardware backend initialization failed\n";
         return EXIT_FAILURE;
     }
-    NonlinearStateEstimator estimator;
+    NonlinearStateEstimator nonlinear_estimator;
+    EncoderAnchoredEstimator encoder_anchored_estimator;
+#if defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
+    Estimator& estimator = encoder_anchored_estimator;
+#else
+    Estimator& estimator = nonlinear_estimator;
+#endif
     DisabledController disabled_controller;
 #else
     DryRunBackend backend(clock);
@@ -386,7 +393,7 @@ int run(const Options& options)
         BoundedPulseConfig {0.05, 0.1, 5.0, BridgeMode::standby});
     ArmPositionExcitationController excitation_controller(
 #if defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
-        third_supervised_motor_excursion());
+        sixth_supervised_motor_excursion());
 #else
         ArmPositionExcitationConfig {});
 #endif
@@ -408,7 +415,7 @@ int run(const Options& options)
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
     DutyOutputLimiter limiter(OutputLimits {0.0, 0.0});
 #elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
-    DutyOutputLimiter limiter(OutputLimits {0.15, 1.0});
+    DutyOutputLimiter limiter(OutputLimits {0.20, 1.0});
 #else
     DutyOutputLimiter limiter(options.arm_excitation
                                   ? OutputLimits {0.15, 1.0}
@@ -440,7 +447,7 @@ int run(const Options& options)
 #if defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
                 "supervised-motor-standby-v1",
 #elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
-                "supervised-motor-excursion-2deg-15p-v3",
+                "supervised-motor-excursion-2deg-encoder-anchor-v6",
 #elif defined(PIDPENDULUM_SENSOR_RUNTIME)
                 "supervised-sensor-estimator-v1",
 #else

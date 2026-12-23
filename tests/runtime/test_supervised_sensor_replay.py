@@ -1,6 +1,7 @@
 """Tests for supervised sensor-runtime log replay and STANDBY enforcement."""
 
 import json
+import math
 
 from pidpendulum.contracts import Action, BridgeMode, RawSample, Validity
 from pidpendulum.native_controller import NativeNonlinearStateEstimator
@@ -131,3 +132,65 @@ def test_supervised_excursion_log_accepts_only_bounded_completed_drive():
     assert not report["recipe_aborted"]
     assert report["initial_arm_count"] == 0
     assert report["final_arm_count"] == 0
+
+
+def test_encoder_anchored_replay_uses_counts_instead_of_model_prediction():
+    """Reproduce native E1-relative position and filtered count velocity."""
+    native = NativeNonlinearStateEstimator()
+    samples = [
+        RawSample(
+            validity=Validity.ARM_ENCODER
+            | Validity.PENDULUM_ADC
+            | Validity.BATTERY_VOLTAGE,
+            sequence=sequence,
+            timestamp_ns=sequence * 5_000_000,
+            arm_encoder_count=count,
+            pendulum_adc_count=3933,
+            battery_voltage_v=7.4,
+        )
+        for sequence, count in ((1, 100), (2, 102))
+    ]
+    nonlinear_states = [native.update(samples[0], 0.005)]
+    native.observe_applied_action(Action(bridge_mode=BridgeMode.DRIVE, duty=0.2))
+    nonlinear_states.append(native.update(samples[1], 0.005))
+    radians_per_count = 2.0 * math.pi / 1080.0
+    alpha = 1.0 - math.exp(-2.0 * math.pi * 8.0 * 0.005)
+    anchored_arm = (
+        (0.0, 0.0),
+        (2.0 * radians_per_count, alpha * 2.0 * radians_per_count / 0.005),
+    )
+    telemetry = []
+    for index, (sample, state, arm) in enumerate(
+        zip(samples, nonlinear_states, anchored_arm, strict=True), start=1
+    ):
+        telemetry.append(
+            {
+                "type": "telemetry",
+                "tick": index,
+                "runtime_state": 2,
+                "raw_sequence": sample.sequence,
+                "raw_validity": int(sample.validity),
+                "sample_time_ns": sample.timestamp_ns,
+                "arm_count": sample.arm_encoder_count,
+                "pendulum_adc": sample.pendulum_adc_count,
+                "battery_v": sample.battery_voltage_v,
+                "state_validity": int(
+                    state.validity | Validity.ARM_POSITION | Validity.ARM_VELOCITY
+                ),
+                "arm_position_rad": arm[0],
+                "arm_velocity_rad_s": arm[1],
+                "pendulum_position_rad": state.pendulum_position_rad,
+                "pendulum_velocity_rad_s": state.pendulum_velocity_rad_s,
+                "requested_bridge": 3,
+                "requested_duty": 0.2,
+                "applied_bridge": 3,
+                "applied_duty": 0.2,
+                "recipe_complete": int(index == 2),
+                "recipe_aborted": 0,
+            }
+        )
+    report = verify_supervised_sensor_log(
+        telemetry, maximum_excursion_duty=0.2, encoder_anchored_arm=True
+    )
+    assert report["peak_arm_displacement_counts"] == 2
+    assert report["maximum_state_error"] < 2e-9

@@ -230,6 +230,34 @@ void test_third_supervised_motor_excursion_can_reach_breakaway_authority()
     assert(config.negative_breakaway_duty == 0.125);
 }
 
+/// Freeze v4 at the previously exercised 15% physical breakaway authority.
+void test_fourth_supervised_motor_excursion_uses_full_bounded_boost()
+{
+    const auto config = pidpendulum::fourth_supervised_motor_excursion();
+    assert(config.maximum_duty == 0.15);
+    assert(config.maximum_duty_rate_per_s == 1.0);
+    assert(config.maximum_arm_velocity_rad_s == 1.0);
+    assert(config.positive_breakaway_duty == 0.15);
+    assert(config.negative_breakaway_duty == 0.15);
+    assert(config.breakaway_release_motion_rad ==
+           pidpendulum::third_supervised_motor_excursion()
+               .breakaway_release_motion_rad);
+}
+
+/// Freeze v5 at authority already characterized with the pendulum attached.
+void test_fifth_supervised_motor_excursion_uses_characterized_20_percent()
+{
+    const auto config = pidpendulum::fifth_supervised_motor_excursion();
+    assert(config.maximum_duty == 0.20);
+    assert(config.maximum_duty_rate_per_s == 1.0);
+    assert(config.maximum_arm_velocity_rad_s == 1.0);
+    assert(config.positive_breakaway_duty == 0.20);
+    assert(config.negative_breakaway_duty == 0.20);
+    assert(config.breakaway_release_motion_rad ==
+           pidpendulum::fourth_supervised_motor_excursion()
+               .breakaway_release_motion_rad);
+}
+
 } // namespace
 
 /// Run fixed allocation-free excitation controller contract vectors.
@@ -244,5 +272,7 @@ int main()
     test_first_supervised_motor_excursion_profile_is_conservative();
     test_second_supervised_motor_excursion_uses_measured_breakaway_authority();
     test_third_supervised_motor_excursion_can_reach_breakaway_authority();
+    test_fourth_supervised_motor_excursion_uses_full_bounded_boost();
+    test_fifth_supervised_motor_excursion_uses_characterized_20_percent();
     return 0;
 }

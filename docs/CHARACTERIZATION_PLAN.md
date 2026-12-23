@@ -497,6 +497,37 @@ samples completed without abort or fault; battery telemetry covered
 7.428--8.076 V and native/Python replay differed by at most 1.06e-8. This is a
 control-path breakthrough but not yet a useful multi-count position excursion.
 
+The subsequent v4 profile raised active breakaway effort to the existing 15%
+cap without changing its 1.0 duty/s slew, two-count release, or 1 rad/s abort.
+It held at least 14.9% for 0.845 s but again moved only one encoder count before
+returning exactly to -3215. The run completed without fault or abort, battery
+telemetry covered 7.278--7.757 V, and replay error remained below 9.49e-9. The
+current attached mechanism therefore has position-dependent or intermittent
+static breakaway above 15%; further useful testing should use the already
+exercised 20% attached-pendulum authority rather than lengthening a 15% hold.
+
+The v5 profile used that 20% breakaway authority with the same 1.0 duty/s slew,
+two-count release, and 1 rad/s abort. It reached exactly two encoder counts
+(0.667 degrees) and returned to its starting count without fault or abort;
+battery telemetry covered 7.336--7.646 V. However, the nonlinear estimator
+reported up to 0.922 rad/s while raw E1 required approximately 0.4 s to advance
+those two counts. Its model-predicted arm motion can therefore release or
+re-arm static-friction support independently of encoder-confirmed motion. More
+duty is not the next step: supervised low-speed position control needs an
+encoder-anchored arm position/velocity path while the nonlinear estimator
+continues to provide pendulum state.
+
+V6 composes those paths explicitly: nonlinear prediction/correction remains
+responsible for pendulum state, while E1 count differences provide relative arm
+position and an 8 Hz filtered finite-difference velocity. With the same 20%
+authority as v5, the attached mechanism reached 9 counts (3.0 degrees) for its
+2-degree target at 0.593 rad/s measured-filtered peak speed. It completed with
+no fault or abort and battery telemetry of 7.951--8.482 V. Native/Python replay
+agreed within 1.12e-8. The final arm position remained 3 counts (1.0 degree)
+from its reference because the runtime stopped only 0.25 s after entering HOLD
+while stick-slip corrections were still active. The next evaluation should
+extend HOLD observation before changing authority or feedback gains.
+
 The first detached-arm powered qualification is separately allowlisted as
 `m1-arm-position-qualification-positive-v1`. It commands a fixed native 5
 degree minimum-jerk excursion over 1.5 seconds, returns over 1.5 seconds, and

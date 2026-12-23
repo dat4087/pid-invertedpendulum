@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import pathlib
 
 import numpy as np
@@ -33,6 +34,9 @@ def load_supervised_sensor_log(path):
             "supervised-motor-excursion-2deg-v1",
             "supervised-motor-excursion-2deg-12p5-v2",
             "supervised-motor-excursion-2deg-15p-v3",
+            "supervised-motor-excursion-2deg-full-15p-v4",
+            "supervised-motor-excursion-2deg-20p-v5",
+            "supervised-motor-excursion-2deg-encoder-anchor-v6",
         }
     ):
         raise ValueError("incompatible supervised sensor metadata")
@@ -49,7 +53,10 @@ def load_supervised_sensor_log(path):
 
 
 def verify_supervised_sensor_log(
-    telemetry, absolute_tolerance=1e-4, maximum_excursion_duty=0.0
+    telemetry,
+    absolute_tolerance=1e-4,
+    maximum_excursion_duty=0.0,
+    encoder_anchored_arm=False,
 ):
     """Verify STANDBY invariants and replay every contiguous armed segment."""
     mechanical, _profile_id = load_balance_plant_profile(
@@ -70,6 +77,9 @@ def verify_supervised_sensor_log(
     initial_arm_count = None
     final_arm_count = None
     peak_arm_displacement_counts = 0
+    anchor_zero_count = None
+    anchor_previous_count = None
+    anchor_filtered_velocity_rad_s = 0.0
     for record in telemetry:
         safe_standby = (
             record["requested_bridge"] == 0
@@ -89,6 +99,9 @@ def verify_supervised_sensor_log(
         armed = record["runtime_state"] == 2 and record["raw_sequence"] > 0
         if armed and not previous_armed:
             estimator = NonlinearModelStateEstimator(plant_parameters=mechanical)
+            anchor_zero_count = None
+            anchor_previous_count = None
+            anchor_filtered_velocity_rad_s = 0.0
             segment_count += 1
         if armed:
             if initial_arm_count is None:
@@ -108,13 +121,39 @@ def verify_supervised_sensor_log(
                 battery_voltage_v=record["battery_v"],
             )
             state = estimator.update(sample, 0.005)
-            if int(state.validity) != record["state_validity"]:
+            replay_arm_position_rad = state.arm_position_rad
+            replay_arm_velocity_rad_s = state.arm_velocity_rad_s
+            replay_validity = int(state.validity)
+            if encoder_anchored_arm:
+                if anchor_zero_count is None:
+                    anchor_zero_count = sample.arm_encoder_count
+                    anchor_previous_count = sample.arm_encoder_count
+                    replay_arm_position_rad = 0.0
+                    replay_arm_velocity_rad_s = 0.0
+                else:
+                    radians_per_count = 2.0 * math.pi / 1080.0
+                    raw_velocity_rad_s = (
+                        (sample.arm_encoder_count - anchor_previous_count)
+                        * radians_per_count
+                        / 0.005
+                    )
+                    alpha = 1.0 - math.exp(-2.0 * math.pi * 8.0 * 0.005)
+                    anchor_filtered_velocity_rad_s += alpha * (
+                        raw_velocity_rad_s - anchor_filtered_velocity_rad_s
+                    )
+                    anchor_previous_count = sample.arm_encoder_count
+                    replay_arm_position_rad = (
+                        sample.arm_encoder_count - anchor_zero_count
+                    ) * radians_per_count
+                    replay_arm_velocity_rad_s = anchor_filtered_velocity_rad_s
+                replay_validity |= int(Validity.ARM_POSITION | Validity.ARM_VELOCITY)
+            if replay_validity != record["state_validity"]:
                 raise ValueError(f"state validity mismatch at tick {record['tick']}")
             error = np.max(
                 np.abs(
                     [
-                        state.arm_position_rad - record["arm_position_rad"],
-                        state.arm_velocity_rad_s - record["arm_velocity_rad_s"],
+                        replay_arm_position_rad - record["arm_position_rad"],
+                        replay_arm_velocity_rad_s - record["arm_velocity_rad_s"],
                         state.pendulum_position_rad - record["pendulum_position_rad"],
                         state.pendulum_velocity_rad_s
                         - record["pendulum_velocity_rad_s"],
@@ -167,7 +206,7 @@ def verify_supervised_sensor_log(
             raise ValueError("motor excursion log contains no DRIVE samples")
         if recipe_aborted or not recipe_complete:
             raise ValueError("motor excursion did not complete without abort")
-        maximum_allowed_slew = 1.0 if maximum_excursion_duty == 0.15 else 0.5
+        maximum_allowed_slew = 1.0 if maximum_excursion_duty in {0.15, 0.20} else 0.5
         if maximum_applied_duty_rate_per_s > maximum_allowed_slew + 1e-6:
             raise ValueError("motor excursion exceeded applied duty slew limit")
     return {
@@ -200,7 +239,14 @@ def main(argv=None):
             "supervised-motor-excursion-2deg-v1": 0.05,
             "supervised-motor-excursion-2deg-12p5-v2": 0.125,
             "supervised-motor-excursion-2deg-15p-v3": 0.15,
+            "supervised-motor-excursion-2deg-full-15p-v4": 0.15,
+            "supervised-motor-excursion-2deg-20p-v5": 0.20,
+            "supervised-motor-excursion-2deg-encoder-anchor-v6": 0.20,
         }.get(_metadata["recipe_id"], 0.0),
+        encoder_anchored_arm=(
+            _metadata["recipe_id"]
+            == "supervised-motor-excursion-2deg-encoder-anchor-v6"
+        ),
     )
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0
