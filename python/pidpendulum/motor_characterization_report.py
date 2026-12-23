@@ -60,7 +60,9 @@ def summarize_log(label, path):
         start_count=int(drive[0]["arm_count"]),
         drive_end_count=int(drive[-1]["arm_count"]),
         final_count=int(telemetry[-1]["arm_count"]),
-        peak_speed_rad_s=max(abs(float(record["arm_velocity_rad_s"])) for record in drive),
+        peak_speed_rad_s=max(
+            abs(float(record["arm_velocity_rad_s"])) for record in drive
+        ),
         minimum_battery_v=min(float(record["battery_v"]) for record in drive),
     )
 

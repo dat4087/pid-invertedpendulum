@@ -64,8 +64,17 @@ public:
         return result;
     }
 
+    /// Record only actions the backend reports it actually established.
+    void observe_applied_action(const Action& action) noexcept override
+    {
+        ++observed_action_count;
+        last_observed_action = action;
+    }
+
     EstimatedState state {};
+    Action last_observed_action {};
     std::size_t update_count = 0;
+    std::size_t observed_action_count = 0;
     bool reset_called = false;
 };
 
@@ -137,6 +146,9 @@ void test_armed_step_runs_pipeline_and_records_intervention()
     assert(result.primary_apply_succeeded);
     assert(!result.safe_fallback_attempted);
     assert(result.latched_faults == Fault::none);
+    assert(fixture.estimator.observed_action_count == 1);
+    assert(fixture.estimator.last_observed_action.bridge_mode == BridgeMode::drive);
+    assert(fixture.estimator.last_observed_action.duty == 0.25);
 }
 
 // A scheduler or lease failure must revoke authority before application while
@@ -186,6 +198,10 @@ void test_backend_failure_attempts_safe_fallback()
     assert(result.safe_fallback_attempted);
     assert(result.safe_fallback_succeeded);
     assert(has_fault(result.latched_faults, Fault::backend_error));
+    // The rejected DRIVE attempt must never become the estimator's assumed
+    // input; only the successfully established STANDBY fallback is causal.
+    assert(fixture.estimator.observed_action_count == 1);
+    assert(fixture.estimator.last_observed_action.bridge_mode == BridgeMode::standby);
 }
 
 // DISARMED and shutdown releases must bypass acquisition and control entirely,

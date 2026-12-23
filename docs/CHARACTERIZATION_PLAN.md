@@ -134,6 +134,37 @@ pendulum validity. This does not validate its covariance assumptions. Before a
 powered swing-up test, manual gap traversals must measure recovery error versus
 speed and set the model estimator's uncertainty limits.
 
+The first motor-disconnected `PEN-009` capture recorded 6,000 contiguous raw
+samples over 30 seconds at a requested 200 Hz while the pendulum was manually
+rotated in both directions at varied speeds. The acquisition executable never
+constructs the motor API and reported 0 V battery input. ADC values covered the
+complete 0--4095 range. The trace contains endpoint rail holds plus arbitrary
+intermediate values during crossings: 35 adjacent changes exceeded 1,000
+counts, grouped into 23 discontinuity bursts. Directly observed burst spans had
+a 5.00 ms median and 225 ms maximum. These spans are lower bounds on corruption,
+not complete gap residence times, because both 0 and 4095 are also legitimate
+track endpoints. An independent angle reference or controlled known-speed
+traversal is still required to label every gap sample.
+
+Sampling interval median was 4.998 ms, with 8.232 ms p99 and 12.111 ms maximum;
+release lateness was 0.409 ms median, 3.710 ms p99, and 7.506 ms maximum. These
+timing results describe the non-real-time diagnostic process and must not be
+substituted for `TIM-002`. Reproduce the offline report with:
+
+```sh
+pixi run pen009-analysis \
+  --input <capture.jsonl> \
+  --output <new-report-directory>
+```
+
+The estimator must therefore reject ADC corrections by innovation consistency;
+successful device readout alone cannot assert pendulum measurement validity.
+Simulation regressions now include reversals from both gap edges at multiple
+depths and speeds, including unmodeled velocity reversal. They preserve the
+estimator's initialized revolution branch and recover bounded angle/velocity or
+invalidate. Physical validation still requires an independent angle reference;
+raw potentiometer data cannot reveal an absolute revolution offset.
+
 The calibration profile must store the raw-to-wrapped-angle mapping, polarity,
 valid sectors, dead-zone hysteresis, noise model, maximum trustworthy angular
 rate, and reset behavior. During an invalid sector the estimator may propagate

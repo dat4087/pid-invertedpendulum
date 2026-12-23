@@ -1,0 +1,490 @@
+#pragma once
+
+// Allocation-free nonlinear state estimator for encoder/ADC fusion.
+//
+// The estimator mirrors the simulation reference: RK4 prediction uses the
+// characterized reduced Furuta mechanics and the exact previously applied
+// bridge action; a numerical transition Jacobian propagates covariance; scalar
+// Joseph-form updates correct arm and pendulum position. Pendulum measurements
+// pass an innovation gate because a successful ADC read does not prove that the
+// continuously rotating potentiometer wiper is on its resistive track.
+
+#include <pidpendulum/interfaces.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+
+namespace pidpendulum {
+
+/// Fixed physical, calibration, covariance, and validity assumptions.
+struct NonlinearStateEstimatorConfig {
+    std::int32_t encoder_counts_per_revolution = 1080;
+    std::int32_t encoder_sign = 1;
+    std::int32_t adc_bits = 12;
+    double pendulum_track_start_rad = 0.470054508725;
+    double pendulum_electrical_span_rad = 6.062592797573;
+    std::int32_t pendulum_sign = -1;
+
+    double arm_inertia_kg_m2 = 0.001072867;
+    double pendulum_mass_kg = 0.154;
+    double arm_radius_m = 0.156;
+    double pendulum_com_m = 0.065;
+    double pendulum_pivot_inertia_kg_m2 = 0.00104715;
+    double arm_viscous_friction_n_m_s = 0.002;
+    double pendulum_viscous_friction_n_m_s = 0.0;
+    double pendulum_coulomb_friction_n_m = 0.00044;
+    double pendulum_coulomb_smoothing_rad_s = 0.01;
+    double gravity_m_s2 = 9.80665;
+
+    double resistance_ohm = 3.95;
+    double torque_constant_n_m_a = 0.0107;
+    double back_emf_v_s_rad = 0.0107;
+    double reduction_ratio = 20.0;
+    double bus_voltage_v = 7.4;
+    double driver_resistance_ohm = 0.30;
+    double brake_resistance_ohm = 0.30;
+
+    std::array<double, 4> process_covariance_diagonal {
+        1e-7, 2e-6, 2e-3, 2e-2};
+    std::array<double, 2> measurement_covariance_diagonal {3.4e-5,
+                                                           2.2e-6};
+    double maximum_pendulum_position_std_rad = 0.35;
+    double pendulum_innovation_gate_std = 6.0;
+    double minimum_pendulum_innovation_gate_rad = 0.03;
+};
+
+/// Predict and correct the canonical arm/pendulum position/rate state.
+class NonlinearStateEstimator final : public Estimator {
+public:
+    /// Construct with reviewed defaults or one explicitly supplied parameter set.
+    explicit NonlinearStateEstimator(
+        const NonlinearStateEstimatorConfig& config = {}) noexcept
+        : config_(config), config_valid_(valid_config(config))
+    {
+        reset();
+    }
+
+    /// Clear state, covariance, applied action, and diagnostic counters.
+    void reset() noexcept override
+    {
+        state_.fill(0.0);
+        covariance_.fill(0.0);
+        applied_action_ = Action {};
+        initialized_ = false;
+        last_pendulum_measurement_accepted_ = false;
+        rejected_pendulum_measurement_count_ = 0;
+    }
+
+    /// Latch the exact post-limiter action used over the next interval.
+    void observe_applied_action(const Action& action) noexcept override
+    {
+        if (finite_action(action)) {
+            applied_action_ = action;
+        } else {
+            applied_action_ = Action {};
+        }
+    }
+
+    /// Predict from prior action, correct plausible positions, and qualify.
+    EstimatedState update(const RawSample& sample,
+                          const double dt_s) noexcept override
+    {
+        EstimatedState output {};
+        output.faults = sample.faults;
+        output.sequence = sample.sequence;
+        output.timestamp_ns = sample.timestamp_ns;
+        last_pendulum_measurement_accepted_ = false;
+        if (!config_valid_ || !std::isfinite(dt_s) || dt_s <= 0.0 ||
+            sample.schema_version != contract_schema_version) {
+            output.faults = output.faults | Fault::sensor_invalid;
+            return output;
+        }
+        const bool arm_valid =
+            has_validity(sample.validity, Validity::arm_encoder);
+        const bool pendulum_read =
+            has_validity(sample.validity, Validity::pendulum_adc);
+        const double arm = decode_arm(sample.arm_encoder_count);
+        const double pendulum_branch = decode_pendulum(sample.pendulum_adc_count);
+
+        if (!initialized_) {
+            if (!arm_valid || !pendulum_read) {
+                return output;
+            }
+            state_ = {arm, pendulum_branch, 0.0, 0.0};
+            covariance_.fill(0.0);
+            covariance_[index(0, 0)] = 3.4e-5;
+            covariance_[index(1, 1)] = 2.2e-6;
+            covariance_[index(2, 2)] = 0.25;
+            covariance_[index(3, 3)] = 1.0;
+            initialized_ = true;
+            last_pendulum_measurement_accepted_ = true;
+        } else {
+            const Matrix4 transition = transition_jacobian(state_, dt_s);
+            state_ = transition_state(state_, dt_s);
+            covariance_ = propagated_covariance(transition, covariance_);
+            for (std::size_t axis = 0; axis < 4; ++axis) {
+                covariance_[index(axis, axis)] +=
+                    config_.process_covariance_diagonal[axis];
+            }
+            if (arm_valid) {
+                correct_scalar(0, arm,
+                               config_.measurement_covariance_diagonal[0],
+                               false);
+            }
+            if (pendulum_read) {
+                constexpr double two_pi = 2.0 * pi;
+                const double turns =
+                    std::round((state_[1] - pendulum_branch) / two_pi);
+                const double pendulum = pendulum_branch + turns * two_pi;
+                const double innovation = wrapped_error(pendulum, state_[1]);
+                const double innovation_std = std::sqrt(std::max(
+                    0.0, covariance_[index(1, 1)] +
+                             config_.measurement_covariance_diagonal[1]));
+                const double gate = std::max(
+                    config_.minimum_pendulum_innovation_gate_rad,
+                    config_.pendulum_innovation_gate_std * innovation_std);
+                if (std::abs(innovation) <= gate) {
+                    correct_scalar(
+                        1, pendulum,
+                        config_.measurement_covariance_diagonal[1], true);
+                    last_pendulum_measurement_accepted_ = true;
+                } else {
+                    ++rejected_pendulum_measurement_count_;
+                }
+            }
+        }
+
+        if (arm_valid) {
+            output.validity = output.validity | Validity::arm_position |
+                              Validity::arm_velocity;
+        }
+        const double pendulum_std = std::sqrt(
+            std::max(0.0, covariance_[index(1, 1)]));
+        if (pendulum_std <= config_.maximum_pendulum_position_std_rad) {
+            output.validity = output.validity | Validity::pendulum_position |
+                              Validity::pendulum_velocity;
+        }
+        output.arm_position_rad = state_[0];
+        output.pendulum_position_rad = state_[1];
+        output.arm_velocity_rad_s = state_[2];
+        output.pendulum_velocity_rad_s = state_[3];
+        return output;
+    }
+
+    /// Report whether one complete encoder/ADC sample established the state.
+    bool initialized() const noexcept { return initialized_; }
+
+    /// Report whether the latest ADC observation passed innovation gating.
+    bool last_pendulum_measurement_accepted() const noexcept
+    {
+        return last_pendulum_measurement_accepted_;
+    }
+    /// Count pendulum observations rejected since construction or reset.
+    std::uint64_t rejected_pendulum_measurement_count() const noexcept
+    {
+        return rejected_pendulum_measurement_count_;
+    }
+    /// Expose canonical state for deterministic diagnostics and parity tests.
+    const std::array<double, 4>& state() const noexcept { return state_; }
+
+    /// Expose row-major covariance for diagnostics and parity tests.
+    const std::array<double, 16>& covariance() const noexcept
+    {
+        return covariance_;
+    }
+
+private:
+    using Vector4 = std::array<double, 4>;
+    using Matrix4 = std::array<double, 16>;
+
+    static constexpr double pi =
+        3.141592653589793238462643383279502884;
+
+    /// Convert a matrix row and column to fixed row-major storage.
+    static constexpr std::size_t index(const std::size_t row,
+                                       const std::size_t column) noexcept
+    {
+        return row * 4 + column;
+    }
+
+    /// Accept only schema-compatible actions with a physical normalized duty.
+    static bool finite_action(const Action& action) noexcept
+    {
+        return action.schema_version == contract_schema_version &&
+               std::isfinite(action.duty) && action.duty >= -1.0 &&
+               action.duty <= 1.0;
+    }
+
+    /// Test a scalar used where the model requires a strict positive value.
+    static bool positive(const double value) noexcept
+    {
+        return std::isfinite(value) && value > 0.0;
+    }
+
+    /// Test a finite scalar used for damping or friction magnitudes.
+    static bool nonnegative(const double value) noexcept
+    {
+        return std::isfinite(value) && value >= 0.0;
+    }
+
+    /// Reject invalid calibration, plant, motor, and covariance assumptions.
+    static bool valid_config(const NonlinearStateEstimatorConfig& c) noexcept
+    {
+        if (c.encoder_counts_per_revolution <= 0 || c.adc_bits <= 0 ||
+            (c.encoder_sign != -1 && c.encoder_sign != 1) ||
+            (c.pendulum_sign != -1 && c.pendulum_sign != 1) ||
+            !positive(c.pendulum_electrical_span_rad) ||
+            c.pendulum_electrical_span_rad >= 2.0 * pi) {
+            return false;
+        }
+        const std::array<double, 22> positive_values {
+            c.arm_inertia_kg_m2,
+            c.pendulum_mass_kg,
+            c.arm_radius_m,
+            c.pendulum_com_m,
+            c.pendulum_pivot_inertia_kg_m2,
+            c.pendulum_coulomb_smoothing_rad_s,
+            c.gravity_m_s2,
+            c.resistance_ohm,
+            c.torque_constant_n_m_a,
+            c.back_emf_v_s_rad,
+            c.reduction_ratio,
+            c.bus_voltage_v,
+            c.driver_resistance_ohm,
+            c.brake_resistance_ohm,
+            c.process_covariance_diagonal[0],
+            c.process_covariance_diagonal[1],
+            c.process_covariance_diagonal[2],
+            c.process_covariance_diagonal[3],
+            c.measurement_covariance_diagonal[0],
+            c.measurement_covariance_diagonal[1],
+            c.maximum_pendulum_position_std_rad,
+            c.pendulum_innovation_gate_std};
+        for (const double value : positive_values) {
+            if (!positive(value)) {
+                return false;
+            }
+        }
+        return positive(c.minimum_pendulum_innovation_gate_rad) &&
+               nonnegative(c.arm_viscous_friction_n_m_s) &&
+               nonnegative(c.pendulum_viscous_friction_n_m_s) &&
+               nonnegative(c.pendulum_coulomb_friction_n_m);
+    }
+
+    /// Convert signed encoder counts to the continuous arm coordinate.
+    double decode_arm(const std::int64_t count) const noexcept
+    {
+        return static_cast<double>(config_.encoder_sign) *
+               static_cast<double>(count) * 2.0 * pi /
+               static_cast<double>(config_.encoder_counts_per_revolution);
+    }
+
+    /// Convert one ADC code to the principal pendulum electrical-track branch.
+    double decode_pendulum(const std::uint16_t count) const noexcept
+    {
+        const auto maximum =
+            static_cast<double>((std::uint64_t {1} << config_.adc_bits) - 1U);
+        const double fraction = static_cast<double>(count) / maximum;
+        return static_cast<double>(config_.pendulum_sign) *
+               (config_.pendulum_track_start_rad +
+                fraction * config_.pendulum_electrical_span_rad);
+    }
+
+    /// Return the shortest angular difference from reference to value.
+    static double wrapped_error(const double value,
+                                const double reference) noexcept
+    {
+        return std::atan2(std::sin(value - reference),
+                          std::cos(value - reference));
+    }
+
+    /// Evaluate quasi-static output torque from the last established action.
+    double motor_torque(const double arm_velocity) const noexcept
+    {
+        const double back_emf = config_.back_emf_v_s_rad *
+                                config_.reduction_ratio * arm_velocity;
+        double current = 0.0;
+        if (applied_action_.bridge_mode == BridgeMode::drive) {
+            current = (applied_action_.duty * config_.bus_voltage_v - back_emf) /
+                      (config_.resistance_ohm +
+                       config_.driver_resistance_ohm);
+        } else if (applied_action_.bridge_mode == BridgeMode::brake) {
+            current = -back_emf /
+                      (config_.resistance_ohm + config_.brake_resistance_ohm);
+        }
+        return config_.reduction_ratio * config_.torque_constant_n_m_a *
+               current;
+    }
+
+    /// Evaluate the characterized nonlinear four-state Furuta derivative.
+    Vector4 derivative(const Vector4& state) const noexcept
+    {
+        const double alpha = state[1];
+        const double theta_dot = state[2];
+        const double alpha_dot = state[3];
+        const double sine = std::sin(alpha);
+        const double cosine = std::cos(alpha);
+        const double sine_double = std::sin(2.0 * alpha);
+        const double a = config_.arm_inertia_kg_m2 +
+                         config_.pendulum_mass_kg *
+                             config_.arm_radius_m * config_.arm_radius_m;
+        const double b = config_.pendulum_pivot_inertia_kg_m2;
+        const double c = config_.pendulum_mass_kg * config_.arm_radius_m *
+                         config_.pendulum_com_m;
+        const double d = config_.pendulum_mass_kg * config_.gravity_m_s2 *
+                         config_.pendulum_com_m;
+        const double m00 = a + b * sine * sine;
+        const double m01 = c * cosine;
+        const double base_rhs =
+            -b * sine_double * theta_dot * alpha_dot +
+            c * sine * alpha_dot * alpha_dot -
+            config_.arm_viscous_friction_n_m_s * theta_dot +
+            motor_torque(theta_dot);
+        const double pendulum_rhs =
+            0.5 * b * sine_double * theta_dot * theta_dot - d * sine -
+            config_.pendulum_viscous_friction_n_m_s * alpha_dot -
+            config_.pendulum_coulomb_friction_n_m *
+                std::tanh(alpha_dot /
+                          config_.pendulum_coulomb_smoothing_rad_s);
+        const double determinant = m00 * b - m01 * m01;
+        if (!positive(determinant)) {
+            return {0.0, 0.0, 0.0, 0.0};
+        }
+        const double theta_ddot =
+            (b * base_rhs - m01 * pendulum_rhs) / determinant;
+        const double alpha_ddot =
+            (m00 * pendulum_rhs - m01 * base_rhs) / determinant;
+        return {theta_dot, alpha_dot, theta_ddot, alpha_ddot};
+    }
+
+    /// Form one RK4 intermediate state without allocating temporary storage.
+    static Vector4 add_scaled(const Vector4& state, const Vector4& delta,
+                              const double scale) noexcept
+    {
+        Vector4 result {};
+        for (std::size_t axis = 0; axis < 4; ++axis) {
+            result[axis] = state[axis] + scale * delta[axis];
+        }
+        return result;
+    }
+
+    /// Advance the nonlinear state by one interval using fourth-order RK.
+    Vector4 transition_state(const Vector4& state,
+                             const double dt_s) const noexcept
+    {
+        const Vector4 k1 = derivative(state);
+        const Vector4 k2 = derivative(add_scaled(state, k1, 0.5 * dt_s));
+        const Vector4 k3 = derivative(add_scaled(state, k2, 0.5 * dt_s));
+        const Vector4 k4 = derivative(add_scaled(state, k3, dt_s));
+        Vector4 result {};
+        for (std::size_t axis = 0; axis < 4; ++axis) {
+            result[axis] = state[axis] +
+                           dt_s * (k1[axis] + 2.0 * k2[axis] +
+                                   2.0 * k3[axis] + k4[axis]) /
+                               6.0;
+        }
+        return result;
+    }
+
+    /// Numerically linearize the discrete transition using central differences.
+    Matrix4 transition_jacobian(const Vector4& state,
+                                const double dt_s) const noexcept
+    {
+        const Vector4 perturbations {1e-6, 1e-6, 1e-5, 1e-5};
+        Matrix4 result {};
+        for (std::size_t column = 0; column < 4; ++column) {
+            Vector4 positive_state = state;
+            Vector4 negative_state = state;
+            positive_state[column] += perturbations[column];
+            negative_state[column] -= perturbations[column];
+            const Vector4 positive_value =
+                transition_state(positive_state, dt_s);
+            const Vector4 negative_value =
+                transition_state(negative_state, dt_s);
+            for (std::size_t row = 0; row < 4; ++row) {
+                result[index(row, column)] =
+                    (positive_value[row] - negative_value[row]) /
+                    (2.0 * perturbations[column]);
+            }
+        }
+        return result;
+    }
+
+    /// Compute transition times covariance times transition transpose.
+    static Matrix4 propagated_covariance(const Matrix4& transition,
+                                         const Matrix4& covariance) noexcept
+    {
+        Matrix4 intermediate {};
+        Matrix4 result {};
+        for (std::size_t row = 0; row < 4; ++row) {
+            for (std::size_t column = 0; column < 4; ++column) {
+                for (std::size_t inner = 0; inner < 4; ++inner) {
+                    intermediate[index(row, column)] +=
+                        transition[index(row, inner)] *
+                        covariance[index(inner, column)];
+                }
+            }
+        }
+        for (std::size_t row = 0; row < 4; ++row) {
+            for (std::size_t column = 0; column < 4; ++column) {
+                for (std::size_t inner = 0; inner < 4; ++inner) {
+                    result[index(row, column)] +=
+                        intermediate[index(row, inner)] *
+                        transition[index(column, inner)];
+                }
+            }
+        }
+        return result;
+    }
+
+    /// Apply one scalar Joseph-form correction to state and covariance.
+    void correct_scalar(const std::size_t axis, const double measurement,
+                        const double variance, const bool angular) noexcept
+    {
+        double innovation = measurement - state_[axis];
+        if (angular) {
+            innovation = wrapped_error(measurement, state_[axis]);
+        }
+        const double innovation_variance =
+            covariance_[index(axis, axis)] + variance;
+        if (!positive(innovation_variance)) {
+            return;
+        }
+        Vector4 gain {};
+        for (std::size_t row = 0; row < 4; ++row) {
+            gain[row] =
+                covariance_[index(row, axis)] / innovation_variance;
+            state_[row] += gain[row] * innovation;
+        }
+        Matrix4 residual {};
+        for (std::size_t row = 0; row < 4; ++row) {
+            for (std::size_t column = 0; column < 4; ++column) {
+                residual[index(row, column)] =
+                    (row == column ? 1.0 : 0.0) -
+                    gain[row] * (column == axis ? 1.0 : 0.0);
+            }
+        }
+        covariance_ = propagated_covariance(residual, covariance_);
+        for (std::size_t row = 0; row < 4; ++row) {
+            for (std::size_t column = 0; column < 4; ++column) {
+                covariance_[index(row, column)] +=
+                    gain[row] * gain[column] * variance;
+            }
+        }
+    }
+
+    NonlinearStateEstimatorConfig config_ {};
+    bool config_valid_ = false;
+    Vector4 state_ {};
+    Matrix4 covariance_ {};
+    Action applied_action_ {};
+    bool initialized_ = false;
+    bool last_pendulum_measurement_accepted_ = false;
+    std::uint64_t rejected_pendulum_measurement_count_ = 0;
+};
+
+} // namespace pidpendulum

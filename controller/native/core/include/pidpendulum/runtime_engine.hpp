@@ -107,6 +107,9 @@ public:
         result.attempted_action = limiter_.apply_limits(result.permitted_action, dt_s);
         result.applied_action = result.attempted_action;
         result.primary_apply_succeeded = backend_.apply(result.attempted_action);
+        if (result.primary_apply_succeeded) {
+            estimator_.observe_applied_action(result.applied_action);
+        }
 
         if (!result.primary_apply_succeeded) {
             // A failed apply means the physical state is unknown. Revoke
@@ -118,6 +121,9 @@ public:
             result.safe_fallback_attempted = true;
             result.applied_action = safe_action();
             result.safe_fallback_succeeded = backend_.apply(result.applied_action);
+            if (result.safe_fallback_succeeded) {
+                estimator_.observe_applied_action(result.applied_action);
+            }
         }
         result.latched_faults = combined_faults();
         return result;
@@ -163,6 +169,9 @@ private:
         result.attempted_action = safe_action();
         result.applied_action = result.attempted_action;
         result.primary_apply_succeeded = backend_.apply(result.attempted_action);
+        if (result.primary_apply_succeeded) {
+            estimator_.observe_applied_action(result.applied_action);
+        }
         if (!result.primary_apply_succeeded) {
             mode_manager_.enter_fault(Fault::backend_error);
         }

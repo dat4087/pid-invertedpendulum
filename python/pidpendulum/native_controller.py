@@ -8,7 +8,7 @@ controllers directly and never embeds Python in its real-time process.
 
 import math
 
-from pidpendulum.contracts import Action, BridgeMode
+from pidpendulum.contracts import Action, BridgeMode, EstimatedState, Fault, Validity
 
 _DEFAULT_EXIT_UPRIGHT_ERROR_RAD = math.radians(25.0)
 _DEFAULT_ARM_EXCURSION_RAD = math.radians(15.0)
@@ -41,6 +41,72 @@ def _step_native(controller, state, dt_s):
 def _flatten_matrix(matrix):
     """Flatten one reviewed nested matrix without importing numeric libraries."""
     return tuple(value for row in matrix for value in row)
+
+
+class NativeNonlinearStateEstimator:
+    """Python adapter for the allocation-free deployable nonlinear estimator."""
+
+    def __init__(self):
+        """Construct the native estimator with characterized default parameters."""
+        self._estimator = _native.NonlinearStateEstimator()
+
+    def reset(self):
+        """Clear native state, covariance, prior action, and rejection counts."""
+        self._estimator.reset()
+
+    def observe_applied_action(self, action):
+        """Provide the exact simulator-latched action for causal prediction."""
+        self._estimator.observe_applied_action(
+            action.schema_version,
+            int(action.bridge_mode),
+            action.duty,
+            action.diagnostic_led_on,
+        )
+
+    def update(self, sample, dt_s):
+        """Convert one raw contract sample and return the native SI estimate."""
+        values = self._estimator.update(
+            sample.schema_version,
+            int(sample.validity),
+            int(sample.faults),
+            sample.sequence,
+            sample.timestamp_ns,
+            sample.arm_encoder_count,
+            sample.pendulum_adc_count,
+            sample.battery_voltage_v,
+            dt_s,
+        )
+        return EstimatedState(
+            schema_version=values[0],
+            validity=Validity(values[1]),
+            faults=Fault(values[2]),
+            sequence=values[3],
+            timestamp_ns=values[4],
+            arm_position_rad=values[5],
+            pendulum_position_rad=values[6],
+            arm_velocity_rad_s=values[7],
+            pendulum_velocity_rad_s=values[8],
+        )
+
+    @property
+    def last_pendulum_measurement_accepted(self):
+        """Return whether the latest raw ADC value passed innovation gating."""
+        return self._estimator.last_pendulum_measurement_accepted
+
+    @property
+    def rejected_pendulum_measurement_count(self):
+        """Return rejected raw pendulum corrections since reset."""
+        return self._estimator.rejected_pendulum_measurement_count
+
+    @property
+    def state(self):
+        """Return the native canonical state for parity diagnostics."""
+        return tuple(self._estimator.state)
+
+    @property
+    def covariance(self):
+        """Return the native row-major covariance for parity diagnostics."""
+        return tuple(self._estimator.covariance)
 
 
 class NativeDisabledController:

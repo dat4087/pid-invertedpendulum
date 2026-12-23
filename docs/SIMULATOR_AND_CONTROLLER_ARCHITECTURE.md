@@ -2515,6 +2515,27 @@ through the gap using covariance rather than a fixed timer. Its process noise,
 measurement noise, and 0.35 rad pendulum standard-deviation bound are engineering
 assumptions pending physical characterization.
 
+Gap reversal regressions cover a passive model-driven turnaround plus externally
+forced reversals from both electrical-gap edges, 2/5/10 samples into the gap,
+and entry rates of 3.0 and 3.5 rad/s. Hardware-like floating counts are presented
+as successful ADC reads so the innovation gate, rather than simulator truth,
+must reject them. Every case either recovers within the bounded post-reentry
+window or clears validity, returns below 0.05 rad final angle error, recovers the
+velocity sign, and preserves its initialized revolution branch. The final
+qualification is deliberately branch-relative: a single-turn potentiometer
+cannot determine absolute revolution number at estimator startup.
+
+The estimator also exists as an allocation-free, fixed-size C++ runtime
+component in `controller/native/core`. It implements the same nonlinear RK4
+prediction, numerical transition Jacobian, covariance propagation, scalar
+Joseph-form corrections, branch selection, innovation gate, and uncertainty
+qualification as the Python reference. Host parity tests compare every state
+and covariance element through a forced reversal in the electrical gap and
+through changing positive/negative DRIVE actions. The runtime reports an action
+to the estimator only after the backend successfully applies it; if a primary
+apply fails, only a successfully applied STANDBY fallback is reported. This
+prevents a rejected motor command from contaminating the next prediction.
+
 With this estimator, neither 35% nor 40% loses pendulum validity in the modeled
 gap. The 35% case reaches nearly twice upright energy but remains in continuous
 rotation for more than 20 turns without satisfying the low-rate capture window.

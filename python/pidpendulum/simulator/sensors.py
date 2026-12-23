@@ -282,9 +282,10 @@ class NonlinearModelStateEstimator:
     continues and pendulum validity is governed by covariance rather than a
     fixed elapsed-time timeout.
 
-    This is a simulation-first estimator architecture, not yet a deployable
-    hardware implementation. Its process and measurement covariances are
-    explicit engineering assumptions pending PEN-009 gap-traversal data.
+    The matching fixed-size C++ implementation is deployable in the native
+    runtime and parity-tested against this readable Python reference. Process
+    and measurement covariances remain explicit engineering assumptions that
+    require refinement from physical characterization data.
     """
 
     def __init__(
@@ -295,6 +296,8 @@ class NonlinearModelStateEstimator:
         process_covariance_diagonal=(1e-7, 2e-6, 2e-3, 2e-2),
         measurement_covariance_diagonal=(3.4e-5, 2.2e-6),
         maximum_pendulum_position_std_rad=0.35,
+        pendulum_innovation_gate_std=6.0,
+        minimum_pendulum_innovation_gate_rad=0.03,
     ):
         self.parameters = sensor_parameters or SensorParameters()
         self.plant_parameters = plant_parameters or MechanicalParameters()
@@ -320,6 +323,14 @@ class NonlinearModelStateEstimator:
         ):
             raise ValueError("pendulum uncertainty limit must be positive")
         self.maximum_pendulum_position_std_rad = maximum_pendulum_position_std_rad
+        gates = (
+            pendulum_innovation_gate_std,
+            minimum_pendulum_innovation_gate_rad,
+        )
+        if any(not math.isfinite(value) or value <= 0.0 for value in gates):
+            raise ValueError("pendulum innovation gates must be positive")
+        self.pendulum_innovation_gate_std = pendulum_innovation_gate_std
+        self.minimum_pendulum_innovation_gate_rad = minimum_pendulum_innovation_gate_rad
         self._plant = ReducedFurutaPlant(self.plant_parameters)
         self._motor = QuasiStaticMotor(self.motor_parameters)
         self.reset()
@@ -332,6 +343,8 @@ class NonlinearModelStateEstimator:
         self._covariance = None
         self._previous_timestamp_ns = None
         self._applied_action = Action()
+        self.last_pendulum_measurement_accepted = False
+        self.rejected_pendulum_measurement_count = 0
 
     @property
     def covariance(self):
@@ -425,6 +438,7 @@ class NonlinearModelStateEstimator:
         arm, pendulum_branch = self._decode_positions(sample)
         arm_valid = bool(sample.validity & Validity.ARM_ENCODER)
         pendulum_measured = bool(sample.validity & Validity.PENDULUM_ADC)
+        self.last_pendulum_measurement_accepted = False
 
         if self._state is None:
             if not (arm_valid and pendulum_measured):
@@ -436,6 +450,7 @@ class NonlinearModelStateEstimator:
                 )
             self._state = np.array([arm, pendulum_branch, 0.0, 0.0])
             self._covariance = np.diag([3.4e-5, 2.2e-6, 0.25, 1.0])
+            self.last_pendulum_measurement_accepted = True
         else:
             transition = self._transition_jacobian(self._state, elapsed_s)
             self._state = self._transition(self._state, elapsed_s)
@@ -449,9 +464,24 @@ class NonlinearModelStateEstimator:
             if pendulum_measured:
                 turns = round((self._state[1] - pendulum_branch) / (2.0 * math.pi))
                 pendulum = pendulum_branch + turns * 2.0 * math.pi
-                self._correct_scalar(
-                    1, pendulum, self._measurement_covariance[1], angular=True
+                innovation = self._wrapped_error(pendulum, self._state[1])
+                innovation_std = math.sqrt(
+                    max(
+                        0.0,
+                        float(self._covariance[1, 1] + self._measurement_covariance[1]),
+                    )
                 )
+                gate = max(
+                    self.minimum_pendulum_innovation_gate_rad,
+                    self.pendulum_innovation_gate_std * innovation_std,
+                )
+                if abs(innovation) <= gate:
+                    self._correct_scalar(
+                        1, pendulum, self._measurement_covariance[1], angular=True
+                    )
+                    self.last_pendulum_measurement_accepted = True
+                else:
+                    self.rejected_pendulum_measurement_count += 1
 
         validity = Validity.NONE
         if arm_valid:

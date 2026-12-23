@@ -66,6 +66,14 @@ public:
     // support the estimate. The method must be bounded and allocation-free.
     virtual EstimatedState update(const RawSample& sample,
                                   double dt_s) noexcept = 0;
+
+    // Observe the exact post-limiter action held until the next sample. Simple
+    // sensor-only estimators need no actuator history and inherit this no-op;
+    // model-based estimators override it for causal prediction.
+    virtual void observe_applied_action(const Action& action) noexcept
+    {
+        (void)action;
+    }
 };
 
 /// Produce actuator intent without owning hardware or final safety authority.

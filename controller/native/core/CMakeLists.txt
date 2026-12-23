@@ -52,6 +52,19 @@ if(BUILD_TESTING)
   add_test(NAME controller_balance_test COMMAND controller_balance_test)
 
   add_executable(
+    controller_nonlinear_state_estimator_test
+    tests/nonlinear_state_estimator_test.cpp
+  )
+  target_link_libraries(
+    controller_nonlinear_state_estimator_test
+    PRIVATE pidpendulum_controller_core
+  )
+  add_test(
+    NAME controller_nonlinear_state_estimator_test
+    COMMAND controller_nonlinear_state_estimator_test
+  )
+
+  add_executable(
     controller_arm_position_excitation_test
     tests/arm_position_excitation_test.cpp
   )

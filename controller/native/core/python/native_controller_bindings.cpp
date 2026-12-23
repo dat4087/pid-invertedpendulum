@@ -1,5 +1,6 @@
 #include <pidpendulum/arm_position_excitation.hpp>
 #include <pidpendulum/balance_controller.hpp>
+#include <pidpendulum/nonlinear_state_estimator.hpp>
 
 // Host-only pybind11 boundary for calling deployable native controllers from
 // deterministic Python simulation. Python objects and allocation remain on
@@ -7,6 +8,7 @@
 // real-time daemon.
 
 #include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
 
 #include <cstdint>
 #include <stdexcept>
@@ -48,6 +50,53 @@ py::tuple action_tuple(const Action& action)
     return py::make_tuple(action.schema_version,
                           static_cast<std::uint8_t>(action.bridge_mode),
                           action.duty, action.diagnostic_led_on);
+}
+
+/// Convert one native state to the explicit Python contract field order.
+py::tuple state_tuple(const EstimatedState& state)
+{
+    return py::make_tuple(
+        state.schema_version, static_cast<std::uint32_t>(state.validity),
+        static_cast<std::uint32_t>(state.faults), state.sequence,
+        state.timestamp_ns, state.arm_position_rad,
+        state.pendulum_position_rad, state.arm_velocity_rad_s,
+        state.pendulum_velocity_rad_s);
+}
+
+/// Invoke the native estimator from primitive raw-sample values.
+py::tuple update_nonlinear_estimator(
+    NonlinearStateEstimator& estimator, const std::uint16_t schema_version,
+    const std::uint32_t validity, const std::uint32_t faults,
+    const std::uint64_t sequence, const std::int64_t timestamp_ns,
+    const std::int64_t arm_encoder_count,
+    const std::uint16_t pendulum_adc_count,
+    const double battery_voltage_v, const double dt_s)
+{
+    RawSample sample {};
+    sample.schema_version = schema_version;
+    sample.validity = static_cast<Validity>(validity);
+    sample.faults = static_cast<Fault>(faults);
+    sample.sequence = sequence;
+    sample.timestamp_ns = timestamp_ns;
+    sample.arm_encoder_count = arm_encoder_count;
+    sample.pendulum_adc_count = pendulum_adc_count;
+    sample.battery_voltage_v = battery_voltage_v;
+    return state_tuple(estimator.update(sample, dt_s));
+}
+
+/// Latch one primitive action in the native estimator prediction history.
+void observe_estimator_action(NonlinearStateEstimator& estimator,
+                              const std::uint16_t schema_version,
+                              const std::uint8_t bridge_mode,
+                              const double duty,
+                              const bool diagnostic_led_on)
+{
+    Action action {};
+    action.schema_version = schema_version;
+    action.bridge_mode = static_cast<BridgeMode>(bridge_mode);
+    action.duty = duty;
+    action.diagnostic_led_on = diagnostic_led_on;
+    estimator.observe_applied_action(action);
 }
 
 /// Copy one Python numeric sequence into fixed native storage at construction.
@@ -175,6 +224,21 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
 {
     module.doc() =
         "Host simulation bindings for deployable native controller classes";
+
+    py::class_<NonlinearStateEstimator>(module, "NonlinearStateEstimator")
+        .def(py::init<>())
+        .def("reset", &NonlinearStateEstimator::reset)
+        .def("update", &update_nonlinear_estimator)
+        .def("observe_applied_action", &observe_estimator_action)
+        .def_property_readonly(
+            "last_pendulum_measurement_accepted",
+            &NonlinearStateEstimator::last_pendulum_measurement_accepted)
+        .def_property_readonly(
+            "rejected_pendulum_measurement_count",
+            &NonlinearStateEstimator::rejected_pendulum_measurement_count)
+        .def_property_readonly("state", &NonlinearStateEstimator::state)
+        .def_property_readonly("covariance",
+                               &NonlinearStateEstimator::covariance);
 
     py::class_<DisabledController>(module, "DisabledController")
         .def(py::init<>())

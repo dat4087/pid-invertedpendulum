@@ -1,5 +1,6 @@
 """Motor electrical relationships, bridge modes, and sensor quantization tests."""
 
+import dataclasses
 import math
 
 import pytest
@@ -31,8 +32,15 @@ def test_nonlinear_estimator_predicts_through_adc_gap_with_bounded_uncertainty()
     predicted_errors = []
     for index in range(160):
         sample = sensors.sample(plant.state, index + 1, index * 5_000_000, 7.4)
+        raw_was_valid = bool(sample.validity & Validity.PENDULUM_ADC)
+        # Hardware reports electrical read success, not track-gap validity. Feed
+        # floating full-range gap counts as apparently valid to exercise the
+        # estimator's innovation gate rather than the simulator's truth flag.
+        sample = dataclasses.replace(
+            sample, validity=sample.validity | Validity.PENDULUM_ADC
+        )
         estimate = estimator.update(sample, 0.005)
-        if not sample.validity & Validity.PENDULUM_ADC:
+        if not raw_was_valid:
             raw_invalid += 1
             assert estimate.validity & Validity.PENDULUM_POSITION
             predicted_errors.append(
@@ -49,7 +57,139 @@ def test_nonlinear_estimator_predicts_through_adc_gap_with_bounded_uncertainty()
             )
         plant.step_rk4(0.005, lambda _arm_rate: 0.0)
     assert raw_invalid > 10
+    assert estimator.rejected_pendulum_measurement_count > 0
     assert max(abs(error) for error in predicted_errors) < 0.05
+
+
+def test_nonlinear_estimator_tracks_model_driven_reversal_inside_adc_gap():
+    """Predict a passive turnaround and reacquire the same edge without a turn error."""
+    sensors = SensorModel()
+    plant = ReducedFurutaPlant(
+        initial_state=PlantState(
+            pendulum_position_rad=-0.15,
+            pendulum_velocity_rad_s=-3.0,
+        )
+    )
+    estimator = NonlinearModelStateEstimator(
+        sensor_parameters=sensors.parameters,
+        plant_parameters=plant.parameters,
+    )
+    gap_samples = 0
+    reversed_in_gap = False
+    previous_true_rate = plant.state.pendulum_velocity_rad_s
+    errors = []
+    unwrapped_errors = []
+    estimates = []
+    for index in range(160):
+        sample = sensors.sample(plant.state, index + 1, index * 5_000_000, 7.4)
+        raw_was_valid = bool(sample.validity & Validity.PENDULUM_ADC)
+        sample = dataclasses.replace(
+            sample, validity=sample.validity | Validity.PENDULUM_ADC
+        )
+        estimate = estimator.update(sample, 0.005)
+        if not raw_was_valid:
+            gap_samples += 1
+            reversed_in_gap |= (
+                previous_true_rate < 0.0 and plant.state.pendulum_velocity_rad_s >= 0.0
+            )
+        previous_true_rate = plant.state.pendulum_velocity_rad_s
+        errors.append(
+            math.atan2(
+                math.sin(
+                    estimate.pendulum_position_rad - plant.state.pendulum_position_rad
+                ),
+                math.cos(
+                    estimate.pendulum_position_rad - plant.state.pendulum_position_rad
+                ),
+            )
+        )
+        unwrapped_errors.append(
+            estimate.pendulum_position_rad - plant.state.pendulum_position_rad
+        )
+        estimates.append((plant.state, estimate, raw_was_valid))
+        plant.step_rk4(0.005, lambda _arm_rate: 0.0)
+    assert gap_samples > 10
+    assert reversed_in_gap
+    assert max(abs(error) for error in errors) < 0.05
+    initial_turn_offset = round(unwrapped_errors[0] / (2.0 * math.pi))
+    assert (
+        max(
+            abs(error - initial_turn_offset * 2.0 * math.pi)
+            for error in unwrapped_errors
+        )
+        < 0.05
+    )
+    recovered = [item for item in estimates if item[2]][-20:]
+    assert recovered[-1][1].pendulum_velocity_rad_s > 0.0
+
+
+@pytest.mark.parametrize(
+    "initial_angle,initial_rate,reversal_depth_samples",
+    (
+        *((-0.15, -speed, depth) for speed in (3.0, 3.5) for depth in (2, 5, 10)),
+        *((-0.57, speed, depth) for speed in (3.0, 3.5) for depth in (2, 5, 10)),
+    ),
+)
+def test_nonlinear_estimator_recovers_or_invalidates_unmodeled_gap_reversal(
+    initial_angle, initial_rate, reversal_depth_samples
+):
+    """Never retain a valid wrong-revolution estimate after an external reversal."""
+    sensors = SensorModel()
+    plant = ReducedFurutaPlant(
+        initial_state=PlantState(
+            pendulum_position_rad=initial_angle,
+            pendulum_velocity_rad_s=initial_rate,
+        )
+    )
+    estimator = NonlinearModelStateEstimator(
+        sensor_parameters=sensors.parameters,
+        plant_parameters=plant.parameters,
+    )
+    gap_samples = 0
+    impulse_applied = False
+    reentry_index = None
+    outcomes = []
+    for index in range(160):
+        sample = sensors.sample(plant.state, index + 1, index * 5_000_000, 7.4)
+        raw_was_valid = bool(sample.validity & Validity.PENDULUM_ADC)
+        sample = dataclasses.replace(
+            sample, validity=sample.validity | Validity.PENDULUM_ADC
+        )
+        estimate = estimator.update(sample, 0.005)
+        if not raw_was_valid:
+            gap_samples += 1
+            if gap_samples == reversal_depth_samples:
+                # Represent an unmeasured external impulse after estimator update;
+                # neither applied motor action nor the process model sees it.
+                plant.state = dataclasses.replace(
+                    plant.state,
+                    pendulum_velocity_rad_s=-plant.state.pendulum_velocity_rad_s,
+                )
+                impulse_applied = True
+        elif impulse_applied and reentry_index is None:
+            reentry_index = index
+        error = math.atan2(
+            math.sin(
+                estimate.pendulum_position_rad - plant.state.pendulum_position_rad
+            ),
+            math.cos(
+                estimate.pendulum_position_rad - plant.state.pendulum_position_rad
+            ),
+        )
+        raw_error = estimate.pendulum_position_rad - plant.state.pendulum_position_rad
+        outcomes.append((index, error, raw_error, estimate.validity))
+        plant.step_rk4(0.005, lambda _arm_rate: 0.0)
+    assert impulse_applied and reentry_index is not None
+    after_reentry = [item for item in outcomes if item[0] >= reentry_index]
+    initial_turn_offset = round(outcomes[0][2] / (2.0 * math.pi))
+    safely_resolved = [
+        item
+        for item in after_reentry[:40]
+        if abs(item[1]) < 0.1 or not item[3] & Validity.PENDULUM_POSITION
+    ]
+    assert safely_resolved
+    assert abs(after_reentry[-1][1]) < 0.05
+    assert abs(after_reentry[-1][2] - initial_turn_offset * 2.0 * math.pi) < 0.05
 
 
 def test_bridge_modes_are_behaviorally_distinct():

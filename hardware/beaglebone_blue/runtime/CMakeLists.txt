@@ -65,6 +65,11 @@ if(BUILD_BEAGLEBONE_APPS)
   )
 
   add_executable(
+    pidpendulum_pendulum_gap_capture
+    src/pendulum_gap_capture_main.cpp
+  )
+
+  add_executable(
     pidpendulum_runtime_characterize
     src/characterization_main.cpp
   )
@@ -78,6 +83,12 @@ if(BUILD_BEAGLEBONE_APPS)
   )
   target_link_libraries(
     pidpendulum_characterization_sensor_test
+    PRIVATE
+      pidpendulum_blue_motor_backend
+      "${ROBOTCONTROL_LIBRARY}"
+  )
+  target_link_libraries(
+    pidpendulum_pendulum_gap_capture
     PRIVATE
       pidpendulum_blue_motor_backend
       "${ROBOTCONTROL_LIBRARY}"

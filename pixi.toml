@@ -135,6 +135,11 @@ cmd = "python -m pidpendulum.simulator.hybrid_diagnostics"
 env = { PYTHONPATH = "python:build/host/python" }
 description = "Compare stalled and capturing hybrid energy-transfer trajectories"
 
+[tasks.pen009-analysis]
+cmd = "python -m pidpendulum.pen009_analysis"
+env = { PYTHONPATH = "python" }
+description = "Analyze read-only 200 Hz pendulum ADC gap captures"
+
 [tasks.free-decay-robustness]
 cmd = "python -m pidpendulum.simulator.free_decay_robustness"
 env = { PYTHONPATH = "python:build/host/python" }

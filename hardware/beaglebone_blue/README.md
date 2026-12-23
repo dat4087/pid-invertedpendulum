@@ -10,6 +10,8 @@ earlier LED vertical slice remains under `apps/control_loop_hello`.
   ownership;
 - strict version-1 runtime-profile parsing, locked-memory/stack preparation,
   and fail-closed `SCHED_FIFO` setup;
+- an allocation-free nonlinear C++ state estimator, parity-tested against the
+  Python reference through ADC gaps, reversals, and changing motor actions;
 - the bounded `PDP/1` supervisor server and dependency-free systemd readiness,
   stopping, and service-watchdog notifications; and
 - `pidpendulum_runtime_dry_run`, a bounded 200 Hz no-I/O daemon skeleton that
@@ -94,6 +96,19 @@ motor backend:
 sudo ./build/hardware/beaglebone_blue/runtime/\
 pidpendulum_characterization_sensor_test
 ```
+
+For a bounded motor-free 200 Hz pendulum-gap capture, build with
+`BUILD_BEAGLEBONE_APPS=ON` and run:
+
+```sh
+build/hardware/beaglebone_blue/runtime/pidpendulum_pendulum_gap_capture \
+  --seconds 30 > pen009-capture.jsonl
+```
+
+The executable buffers samples before serialization and never constructs the
+motor backend. Analyze the copied trace on the Mac with `pixi run
+pen009-analysis`. Raw ADC success does not imply that the wiper is on the valid
+track; the floating gap produces rail-held and arbitrary intermediate values.
 
 The first sensor-capable daemon is
 `pidpendulum_runtime_characterize`. It accepts strict, versioned recipes,
