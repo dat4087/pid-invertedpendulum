@@ -61,6 +61,40 @@ def test_nonlinear_estimator_predicts_through_adc_gap_with_bounded_uncertainty()
     assert max(abs(error) for error in predicted_errors) < 0.05
 
 
+def test_nonlinear_estimator_invalidates_and_reacquires_after_rejection_burst():
+    """Bound stale prediction and require a consistent non-rail recovery sequence."""
+    sensors = SensorModel()
+    estimator = NonlinearModelStateEstimator()
+    timestamp_ns = 0
+    initial = sensors.sample(PlantState(), 1, timestamp_ns, 7.4)
+    estimate = estimator.update(initial, 0.005)
+    assert estimate.validity & Validity.PENDULUM_POSITION
+
+    for sequence in range(2, 22):
+        timestamp_ns += 5_000_000
+        corrupted = dataclasses.replace(
+            sensors.sample(PlantState(), sequence, timestamp_ns, 7.4),
+            pendulum_adc_count=2000,
+            validity=Validity.ARM_ENCODER | Validity.PENDULUM_ADC,
+        )
+        estimate = estimator.update(corrupted, 0.005)
+    assert not estimator.pendulum_prediction_valid
+    assert not estimate.validity & Validity.PENDULUM_POSITION
+
+    for offset, adc_count in enumerate(range(2000, 2006), start=22):
+        timestamp_ns += 5_000_000
+        recovery = dataclasses.replace(
+            sensors.sample(PlantState(), offset, timestamp_ns, 7.4),
+            pendulum_adc_count=adc_count,
+            validity=Validity.ARM_ENCODER | Validity.PENDULUM_ADC,
+        )
+        estimate = estimator.update(recovery, 0.005)
+    assert estimator.pendulum_prediction_valid
+    assert estimator.last_pendulum_measurement_accepted
+    assert estimator.consecutive_pendulum_rejection_count == 0
+    assert estimate.validity & Validity.PENDULUM_POSITION
+
+
 def test_nonlinear_estimator_tracks_model_driven_reversal_inside_adc_gap():
     """Predict a passive turnaround and reacquire the same edge without a turn error."""
     sensors = SensorModel()

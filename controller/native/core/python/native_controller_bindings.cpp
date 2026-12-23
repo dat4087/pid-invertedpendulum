@@ -236,6 +236,12 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
         .def_property_readonly(
             "rejected_pendulum_measurement_count",
             &NonlinearStateEstimator::rejected_pendulum_measurement_count)
+        .def_property_readonly(
+            "consecutive_pendulum_rejection_count",
+            &NonlinearStateEstimator::consecutive_pendulum_rejection_count)
+        .def_property_readonly(
+            "pendulum_prediction_valid",
+            &NonlinearStateEstimator::pendulum_prediction_valid)
         .def_property_readonly("state", &NonlinearStateEstimator::state)
         .def_property_readonly("covariance",
                                &NonlinearStateEstimator::covariance);

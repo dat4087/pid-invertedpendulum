@@ -4,7 +4,7 @@ import dataclasses
 
 import numpy as np
 import pytest
-from pidpendulum.contracts import Action, BridgeMode, Validity
+from pidpendulum.contracts import Action, BridgeMode, RawSample, Validity
 from pidpendulum.native_controller import NativeNonlinearStateEstimator
 from pidpendulum.simulator.balance_design import load_balance_plant_profile
 from pidpendulum.simulator.mechanics import PlantState, ReducedFurutaPlant
@@ -69,6 +69,12 @@ def test_native_nonlinear_estimator_matches_python_through_forced_gap_reversal()
         assert native_estimator.rejected_pendulum_measurement_count == (
             python_estimator.rejected_pendulum_measurement_count
         )
+        assert native_estimator.consecutive_pendulum_rejection_count == (
+            python_estimator.consecutive_pendulum_rejection_count
+        )
+        assert native_estimator.pendulum_prediction_valid == (
+            python_estimator.pendulum_prediction_valid
+        )
         assert np.asarray(native_estimator.covariance).reshape(4, 4) == pytest.approx(
             python_estimator.covariance, abs=2e-9
         )
@@ -131,3 +137,75 @@ def test_native_nonlinear_estimator_matches_python_with_applied_drive_action():
                 motor.evaluate(applied, arm_rate).arm_torque_n_m
             ),
         )
+
+
+def test_native_nonlinear_estimator_matches_python_with_measured_jittered_intervals():
+    """Require callers to provide the timestamp-derived interval to native code."""
+    mechanical, _profile_id = load_balance_plant_profile(
+        "config/plant/restrained_decay_v1.yaml"
+    )
+    python_estimator = NonlinearModelStateEstimator(plant_parameters=mechanical)
+    native_estimator = NativeNonlinearStateEstimator()
+    sensors = SensorModel()
+    timestamps_ns = (5_000_000, 9_700_000, 15_300_000, 20_100_000, 30_100_000)
+    previous_ns = None
+    for sequence, timestamp_ns in enumerate(timestamps_ns, start=1):
+        dt_s = 0.005 if previous_ns is None else (timestamp_ns - previous_ns) * 1e-9
+        sample = dataclasses.replace(
+            sensors.sample(PlantState(), sequence, timestamp_ns, 7.4),
+            validity=Validity.ARM_ENCODER
+            | Validity.PENDULUM_ADC
+            | Validity.BATTERY_VOLTAGE,
+        )
+        python_state = python_estimator.update(sample, dt_s)
+        native_estimator.update(sample, dt_s)
+        assert native_estimator.state == pytest.approx(
+            (
+                python_state.arm_position_rad,
+                python_state.pendulum_position_rad,
+                python_state.arm_velocity_rad_s,
+                python_state.pendulum_velocity_rad_s,
+            ),
+            abs=2e-9,
+        )
+        assert np.asarray(native_estimator.covariance).reshape(4, 4) == pytest.approx(
+            python_estimator.covariance, abs=2e-9
+        )
+        previous_ns = timestamp_ns
+
+
+def test_native_nonlinear_estimator_matches_python_invalidation_and_reacquisition():
+    """Require native parity for rejection timeout and guarded state reset."""
+    mechanical, _profile_id = load_balance_plant_profile(
+        "config/plant/restrained_decay_v1.yaml"
+    )
+    python_estimator = NonlinearModelStateEstimator(plant_parameters=mechanical)
+    native_estimator = NativeNonlinearStateEstimator()
+    adc_sequence = [3933] + [2000] * 20 + list(range(2000, 2006))
+    for sequence, adc_count in enumerate(adc_sequence, start=1):
+        sample = RawSample(
+            validity=Validity.ARM_ENCODER | Validity.PENDULUM_ADC,
+            sequence=sequence,
+            timestamp_ns=sequence * 5_000_000,
+            pendulum_adc_count=adc_count,
+        )
+        python_state = python_estimator.update(sample, 0.005)
+        native_state = native_estimator.update(sample, 0.005)
+        assert native_state.validity == python_state.validity
+        assert native_estimator.state == pytest.approx(
+            (
+                python_state.arm_position_rad,
+                python_state.pendulum_position_rad,
+                python_state.arm_velocity_rad_s,
+                python_state.pendulum_velocity_rad_s,
+            ),
+            abs=2e-9,
+        )
+        assert native_estimator.consecutive_pendulum_rejection_count == (
+            python_estimator.consecutive_pendulum_rejection_count
+        )
+        assert native_estimator.pendulum_prediction_valid == (
+            python_estimator.pendulum_prediction_valid
+        )
+    assert python_estimator.last_pendulum_measurement_accepted
+    assert python_estimator.pendulum_prediction_valid

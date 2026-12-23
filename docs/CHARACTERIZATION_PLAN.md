@@ -159,6 +159,43 @@ pixi run pen009-analysis \
 
 The estimator must therefore reject ADC corrections by innovation consistency;
 successful device readout alone cannot assert pendulum measurement validity.
+
+The sensor-only estimator runtime provides the follow-on PEN-009 qualification.
+Its JSON-lines output preserves each raw E1/AI0 sample beside native state,
+covariance, and innovation diagnostics. Run it while manually traversing and
+reversing inside the gap, then use `pixi run estimator-capture-replay <log>` on
+the Mac. This checks that the deployable ARM estimator and Python reference
+make the same validity and innovation decisions before any motor-driven test.
+
+The first full-range manual estimator capture covered ADC codes 0--4095 with 59
+adjacent jumps over 1,000 counts. Ongoing hand torque was an unmodeled
+disturbance and the native estimator rejected 4,267 of 6,000 pendulum
+corrections. An apparent 11-decision ARM/Python disagreement was traced to the
+capture executable supplying a fixed 5 ms interval while Python used measured
+timestamp deltas. With matched nominal timing, all decisions agreed and maximum
+differences fell to 3.1 microrad and 0.000021 rad/s; the executable now supplies
+measured deltas. The trace remains useful as an adversarial gate case, not as
+evidence of estimator accuracy. Repeat qualification with free motion after
+release and an independent angle reference, and define bounded invalidation and
+reacquisition after a long rejection sequence.
+
+The first bounded policy invalidates pendulum state after 20 consecutive
+rejections and reacquires only after six mutually consistent non-rail samples.
+The rail exclusion is 64 ADC codes at each endpoint and the maximum adjacent
+decoded step is 0.15 rad. PEN-009 free-motion analysis must measure false
+reacquisition, recovery delay, and recovery angle/rate error before these values
+can be treated as characterized.
+
+The first correctly synchronized free release began near the measured
+9-o'clock ADC code (about 2855), covered the full 0--4095 range, and produced 60
+innovation-rejection bursts. The longest burst was 19 samples/95 ms, so
+pendulum validity remained asserted and the six-sample reacquisition path was
+not entered. ARM/Python replay made identical decisions with sub-microradian
+position difference. Accepted post-correction residual was 0.00032 rad median,
+0.0036 rad p99, and 0.0077 rad maximum. These residuals measure internal
+measurement agreement, not error from physical truth; an independent angle
+reference remains required for final covariance and recovery qualification.
+
 Simulation regressions now include reversals from both gap edges at multiple
 depths and speeds, including unmodeled velocity reversal. They preserve the
 estimator's initialized revolution branch and recover bounded angle/velocity or

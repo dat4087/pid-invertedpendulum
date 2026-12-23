@@ -140,6 +140,12 @@ cmd = "python -m pidpendulum.pen009_analysis"
 env = { PYTHONPATH = "python" }
 description = "Analyze read-only 200 Hz pendulum ADC gap captures"
 
+[tasks.estimator-capture-replay]
+cmd = "python -m pidpendulum.estimator_capture_replay"
+env = { PYTHONPATH = "python:build/host/python" }
+depends-on = ["build-host"]
+description = "Verify Python/native estimator parity from a Blue sensor capture"
+
 [tasks.free-decay-robustness]
 cmd = "python -m pidpendulum.simulator.free_decay_robustness"
 env = { PYTHONPATH = "python:build/host/python" }

@@ -99,6 +99,16 @@ class NativeNonlinearStateEstimator:
         return self._estimator.rejected_pendulum_measurement_count
 
     @property
+    def consecutive_pendulum_rejection_count(self):
+        """Return unusable observations since the latest accepted correction."""
+        return self._estimator.consecutive_pendulum_rejection_count
+
+    @property
+    def pendulum_prediction_valid(self):
+        """Return whether prediction remains qualified for controller use."""
+        return self._estimator.pendulum_prediction_valid
+
+    @property
     def state(self):
         """Return the native canonical state for parity diagnostics."""
         return tuple(self._estimator.state)

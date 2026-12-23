@@ -55,6 +55,10 @@ struct NonlinearStateEstimatorConfig {
     double maximum_pendulum_position_std_rad = 0.35;
     double pendulum_innovation_gate_std = 6.0;
     double minimum_pendulum_innovation_gate_rad = 0.03;
+    std::uint32_t maximum_consecutive_pendulum_rejections = 20;
+    std::uint32_t pendulum_reacquisition_samples = 6;
+    double maximum_pendulum_reacquisition_step_rad = 0.15;
+    std::uint16_t pendulum_reacquisition_endpoint_guard_counts = 64;
 };
 
 /// Predict and correct the canonical arm/pendulum position/rate state.
@@ -77,6 +81,10 @@ public:
         initialized_ = false;
         last_pendulum_measurement_accepted_ = false;
         rejected_pendulum_measurement_count_ = 0;
+        consecutive_pendulum_rejection_count_ = 0;
+        pendulum_prediction_valid_ = false;
+        reacquisition_count_ = 0;
+        reacquisition_elapsed_s_ = 0.0;
     }
 
     /// Latch the exact post-limiter action used over the next interval.
@@ -122,6 +130,7 @@ public:
             covariance_[index(3, 3)] = 1.0;
             initialized_ = true;
             last_pendulum_measurement_accepted_ = true;
+            pendulum_prediction_valid_ = true;
         } else {
             const Matrix4 transition = transition_jacobian(state_, dt_s);
             state_ = transition_state(state_, dt_s);
@@ -135,7 +144,7 @@ public:
                                config_.measurement_covariance_diagonal[0],
                                false);
             }
-            if (pendulum_read) {
+            if (pendulum_read && pendulum_prediction_valid_) {
                 constexpr double two_pi = 2.0 * pi;
                 const double turns =
                     std::round((state_[1] - pendulum_branch) / two_pi);
@@ -152,8 +161,24 @@ public:
                         1, pendulum,
                         config_.measurement_covariance_diagonal[1], true);
                     last_pendulum_measurement_accepted_ = true;
+                    consecutive_pendulum_rejection_count_ = 0;
                 } else {
                     ++rejected_pendulum_measurement_count_;
+                    ++consecutive_pendulum_rejection_count_;
+                    if (consecutive_pendulum_rejection_count_ >=
+                        config_.maximum_consecutive_pendulum_rejections) {
+                        pendulum_prediction_valid_ = false;
+                        reacquisition_count_ = 0;
+                        reacquisition_elapsed_s_ = 0.0;
+                    }
+                }
+            } else if (pendulum_read) {
+                if (try_pendulum_reacquisition(sample.pendulum_adc_count,
+                                                pendulum_branch, dt_s)) {
+                    last_pendulum_measurement_accepted_ = true;
+                } else {
+                    ++rejected_pendulum_measurement_count_;
+                    ++consecutive_pendulum_rejection_count_;
                 }
             }
         }
@@ -164,7 +189,8 @@ public:
         }
         const double pendulum_std = std::sqrt(
             std::max(0.0, covariance_[index(1, 1)]));
-        if (pendulum_std <= config_.maximum_pendulum_position_std_rad) {
+        if (pendulum_prediction_valid_ &&
+            pendulum_std <= config_.maximum_pendulum_position_std_rad) {
             output.validity = output.validity | Validity::pendulum_position |
                               Validity::pendulum_velocity;
         }
@@ -187,6 +213,18 @@ public:
     std::uint64_t rejected_pendulum_measurement_count() const noexcept
     {
         return rejected_pendulum_measurement_count_;
+    }
+
+    /// Report consecutive unusable observations since the latest correction.
+    std::uint64_t consecutive_pendulum_rejection_count() const noexcept
+    {
+        return consecutive_pendulum_rejection_count_;
+    }
+
+    /// Report whether model prediction is still qualified for control use.
+    bool pendulum_prediction_valid() const noexcept
+    {
+        return pendulum_prediction_valid_;
     }
     /// Expose canonical state for deterministic diagnostics and parity tests.
     const std::array<double, 4>& state() const noexcept { return state_; }
@@ -269,7 +307,14 @@ private:
                 return false;
             }
         }
+        const std::uint64_t maximum_adc =
+            (std::uint64_t {1} << c.adc_bits) - 1U;
         return positive(c.minimum_pendulum_innovation_gate_rad) &&
+               c.maximum_consecutive_pendulum_rejections > 0U &&
+               c.pendulum_reacquisition_samples >= 2U &&
+               c.pendulum_reacquisition_samples <= 6U &&
+               positive(c.maximum_pendulum_reacquisition_step_rad) &&
+               c.pendulum_reacquisition_endpoint_guard_counts < maximum_adc / 2U &&
                nonnegative(c.arm_viscous_friction_n_m_s) &&
                nonnegative(c.pendulum_viscous_friction_n_m_s) &&
                nonnegative(c.pendulum_coulomb_friction_n_m);
@@ -300,6 +345,61 @@ private:
     {
         return std::atan2(std::sin(value - reference),
                           std::cos(value - reference));
+    }
+
+    /// Reinitialize pendulum state from a bounded non-rail measurement sequence.
+    bool try_pendulum_reacquisition(const std::uint16_t adc_count,
+                                    const double branch,
+                                    const double dt_s) noexcept
+    {
+        const std::uint64_t maximum_adc =
+            (std::uint64_t {1} << config_.adc_bits) - 1U;
+        const std::uint64_t guard =
+            config_.pendulum_reacquisition_endpoint_guard_counts;
+        if (adc_count <= guard || adc_count >= maximum_adc - guard) {
+            reacquisition_count_ = 0;
+            reacquisition_elapsed_s_ = 0.0;
+            return false;
+        }
+        const double reference = reacquisition_count_ > 0U
+                                     ? reacquisition_positions_[reacquisition_count_ - 1U]
+                                     : state_[1];
+        const double position =
+            branch + std::round((reference - branch) / (2.0 * pi)) *
+                         2.0 * pi;
+        if (reacquisition_count_ > 0U &&
+            std::abs(position -
+                     reacquisition_positions_[reacquisition_count_ - 1U]) >
+                config_.maximum_pendulum_reacquisition_step_rad) {
+            reacquisition_positions_[0] = position;
+            reacquisition_count_ = 1U;
+            reacquisition_elapsed_s_ = 0.0;
+            return false;
+        }
+        if (reacquisition_count_ > 0U) {
+            reacquisition_elapsed_s_ += dt_s;
+        }
+        reacquisition_positions_[reacquisition_count_++] = position;
+        if (reacquisition_count_ < config_.pendulum_reacquisition_samples) {
+            return false;
+        }
+        state_[1] = position;
+        state_[3] = (position - reacquisition_positions_[0]) /
+                    reacquisition_elapsed_s_;
+        for (const std::size_t axis : {std::size_t {1}, std::size_t {3}}) {
+            for (std::size_t other = 0; other < 4; ++other) {
+                covariance_[index(axis, other)] = 0.0;
+                covariance_[index(other, axis)] = 0.0;
+            }
+        }
+        covariance_[index(1, 1)] =
+            config_.measurement_covariance_diagonal[1];
+        covariance_[index(3, 3)] = 1.0;
+        pendulum_prediction_valid_ = true;
+        consecutive_pendulum_rejection_count_ = 0;
+        reacquisition_count_ = 0;
+        reacquisition_elapsed_s_ = 0.0;
+        return true;
     }
 
     /// Evaluate quasi-static output torque from the last established action.
@@ -485,6 +585,11 @@ private:
     bool initialized_ = false;
     bool last_pendulum_measurement_accepted_ = false;
     std::uint64_t rejected_pendulum_measurement_count_ = 0;
+    std::uint64_t consecutive_pendulum_rejection_count_ = 0;
+    bool pendulum_prediction_valid_ = false;
+    std::array<double, 6> reacquisition_positions_ {};
+    std::size_t reacquisition_count_ = 0;
+    double reacquisition_elapsed_s_ = 0.0;
 };
 
 } // namespace pidpendulum

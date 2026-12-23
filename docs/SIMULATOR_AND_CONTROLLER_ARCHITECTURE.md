@@ -2536,6 +2536,51 @@ to the estimator only after the backend successfully applies it; if a primary
 apply fails, only a successfully applied STANDBY fallback is reported. This
 prevents a rejected motor command from contaminating the next prediction.
 
+The first physical sensor-only ARM run sampled 600 releases over three seconds
+with the mechanism stationary. Native and Python replay made identical
+innovation decisions, including four rejected ADC readings. Cross-platform
+maximum differences were 0.000046 rad in position, 0.014 rad/s in velocity,
+and 0.0046 in covariance. These are inside the reviewed physical-replay bounds
+and demonstrate functional ARM parity without motor initialization. The next
+qualification capture must exercise manual gap traversals and reversals; the
+stationary run validates deployment and replay plumbing, not dynamic estimator
+accuracy through the gap.
+
+The subsequent 30-second manual-motion capture covered the full 0--4095 ADC
+range and contained 59 adjacent jumps greater than 1,000 counts. Continuous
+hand torque is absent from the predictor, so the native gate rejected 4,267 of
+6,000 ADC corrections. Initial replay appeared to differ on 11 gate decisions,
+but diagnosis found that the capture executable passed a fixed 5 ms interval
+while Python correctly derived measured intervals from acquisition timestamps.
+Replaying both with the nominal interval produced identical decisions and only
+3.1 microrad/0.000021 rad/s maximum numeric differences. The executable now
+passes measured timestamp deltas, as required by the estimator interface.
+The trace remains an adversarial gate case rather than an accuracy reference;
+physical accuracy qualification should use free motion after release or another
+independently measured trajectory rather than continuously forced hand motion.
+
+Prediction validity is now explicitly bounded across sustained inconsistent
+measurements. Twenty consecutive rejected pendulum observations (100 ms at the
+nominal rate) clear pendulum position/rate validity even if covariance alone
+remains small. Reacquisition requires six consecutive mutually consistent ADC
+samples, excludes the outer 64 codes at both rails, and limits adjacent decoded
+motion to 0.15 rad. On success it resets pendulum position and finite-difference
+rate, removes cross-covariance involving those two states, and restores their
+measurement/initial rate variance. These thresholds are provisional safety
+policy, not identified sensor statistics; free-motion data must validate them.
+
+A corrected audible-release capture then recorded a passive release from the
+measured 9-o'clock code near 2855. Over 30 seconds it covered ADC 0--4095, moved
+the arm encoder from -116 to +19 counts through mechanical coupling, and reached
+an estimated 16.6 rad/s pendulum rate. ARM/Python replay agreed within
+2.2e-10 rad, 8.8e-9 rad/s, and 2.3e-9 covariance. The 133 rejected corrections
+formed 60 bursts; the longest was 19 samples (95 ms), immediately below the
+20-sample invalidation threshold, so this run did not exercise reacquisition.
+Accepted post-correction angle residual was 0.00032 rad median, 0.0036 rad p99,
+and 0.0077 rad maximum. This validates timing/parity and bounded prediction for
+this release, but not absolute estimator accuracy because no independent angle
+reference was recorded.
+
 With this estimator, neither 35% nor 40% loses pendulum validity in the modeled
 gap. The 35% case reaches nearly twice upright energy but remains in continuous
 rotation for more than 20 turns without satisfying the low-rate capture window.

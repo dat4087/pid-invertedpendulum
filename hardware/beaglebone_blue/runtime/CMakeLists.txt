@@ -30,11 +30,19 @@ if(BUILD_BEAGLEBONE_APPS)
   if(NOT ROBOTCONTROL_LIBRARY)
     message(FATAL_ERROR "librobotcontrol is required for the M1 scope test")
   endif()
-  add_library(
-    pidpendulum_blue_motor_backend
-    src/motor_backend.cpp
-    src/characterization_backend.cpp
+  add_library(pidpendulum_blue_sensor_api src/characterization_backend.cpp)
+  target_compile_features(pidpendulum_blue_sensor_api PUBLIC cxx_std_17)
+  target_include_directories(
+    pidpendulum_blue_sensor_api
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
   )
+  target_link_libraries(
+    pidpendulum_blue_sensor_api
+    PUBLIC pidpendulum_controller_core
+    PRIVATE "${ROBOTCONTROL_LIBRARY}"
+  )
+
+  add_library(pidpendulum_blue_motor_backend src/motor_backend.cpp)
   target_compile_features(pidpendulum_blue_motor_backend PUBLIC cxx_std_17)
   target_include_directories(
     pidpendulum_blue_motor_backend
@@ -70,6 +78,11 @@ if(BUILD_BEAGLEBONE_APPS)
   )
 
   add_executable(
+    pidpendulum_estimator_sensor_runtime
+    src/estimator_sensor_runtime_main.cpp
+  )
+
+  add_executable(
     pidpendulum_runtime_characterize
     src/characterization_main.cpp
   )
@@ -77,6 +90,7 @@ if(BUILD_BEAGLEBONE_APPS)
     pidpendulum_runtime_characterize
     PRIVATE
       pidpendulum_blue_motor_backend
+      pidpendulum_blue_sensor_api
       pidpendulum_blue_runtime
       Threads::Threads
       "${ROBOTCONTROL_LIBRARY}"
@@ -84,13 +98,19 @@ if(BUILD_BEAGLEBONE_APPS)
   target_link_libraries(
     pidpendulum_characterization_sensor_test
     PRIVATE
-      pidpendulum_blue_motor_backend
+      pidpendulum_blue_sensor_api
       "${ROBOTCONTROL_LIBRARY}"
   )
   target_link_libraries(
     pidpendulum_pendulum_gap_capture
     PRIVATE
-      pidpendulum_blue_motor_backend
+      pidpendulum_blue_sensor_api
+      "${ROBOTCONTROL_LIBRARY}"
+  )
+  target_link_libraries(
+    pidpendulum_estimator_sensor_runtime
+    PRIVATE
+      pidpendulum_blue_sensor_api
       "${ROBOTCONTROL_LIBRARY}"
   )
 endif()

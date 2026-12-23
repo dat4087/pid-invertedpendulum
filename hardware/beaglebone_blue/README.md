@@ -46,6 +46,48 @@ adapters remain deferred. The reviewed profile is
 `config/runtime/blue_dry_run.yaml`; the inert service template and its security
 assumptions are documented under `deploy/systemd/`.
 
+## Sensor-only native estimator qualification
+
+`pidpendulum_estimator_sensor_runtime` reads E1 and AI0 at 200 Hz and runs the
+deployable nonlinear estimator without constructing or initializing a motor
+backend. It preallocates the complete run, performs no output during sampling,
+and emits raw samples, estimated state, covariance, innovation decisions, and
+release timing as JSON Lines afterward. A bell and stderr message identify the
+start and completion of the bounded capture.
+
+Build and run a 30-second manual-motion capture on Blue:
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+CMAKE_BUILD_PARALLEL_LEVEL=1 cmake --build build \
+  --target pidpendulum_estimator_sensor_runtime
+build/hardware/beaglebone_blue/runtime/\
+pidpendulum_estimator_sensor_runtime --seconds 30 \
+  > estimator-sensor.jsonl
+```
+
+During the run, rotate the pendulum repeatedly through the ADC track gap and
+include at least one reversal while it is in the gap. Move the arm in both
+directions as well. The executable accepts only a duration from 1 to 120 seconds
+and has no option capable of enabling motor output.
+
+Copy the log to the Mac and verify ARM-native results against Python:
+
+```sh
+pixi run estimator-capture-replay estimator-sensor.jsonl
+```
+
+The replay requires identical validity, faults, sequence, innovation decisions,
+and rejection counts. It applies reviewed cross-architecture numeric bounds of
+0.0001 rad for position, 0.02 rad/s for velocity, and 0.01 for covariance.
+These are ARM GCC/libm versus Apple Silicon tolerances; same-host native parity
+continues to use the much tighter regression threshold.
+
+The estimator clears pendulum validity after 20 consecutive innovation
+rejections. Recovery requires six consistent samples outside a 64-count guard
+at each ADC rail, with no adjacent decoded step above 0.15 rad. These are
+provisional fail-closed/reacquisition settings pending free-motion validation.
+
 ## Open-circuit M1 scope tool
 
 `pidpendulum_motor_scope_test` is a separate, deliberately constrained hardware

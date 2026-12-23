@@ -298,6 +298,10 @@ class NonlinearModelStateEstimator:
         maximum_pendulum_position_std_rad=0.35,
         pendulum_innovation_gate_std=6.0,
         minimum_pendulum_innovation_gate_rad=0.03,
+        maximum_consecutive_pendulum_rejections=20,
+        pendulum_reacquisition_samples=6,
+        maximum_pendulum_reacquisition_step_rad=0.15,
+        pendulum_reacquisition_endpoint_guard_counts=64,
     ):
         self.parameters = sensor_parameters or SensorParameters()
         self.plant_parameters = plant_parameters or MechanicalParameters()
@@ -331,6 +335,29 @@ class NonlinearModelStateEstimator:
             raise ValueError("pendulum innovation gates must be positive")
         self.pendulum_innovation_gate_std = pendulum_innovation_gate_std
         self.minimum_pendulum_innovation_gate_rad = minimum_pendulum_innovation_gate_rad
+        if maximum_consecutive_pendulum_rejections < 1:
+            raise ValueError("consecutive rejection limit must be positive")
+        if pendulum_reacquisition_samples < 2:
+            raise ValueError("reacquisition requires at least two samples")
+        if maximum_pendulum_reacquisition_step_rad <= 0.0:
+            raise ValueError("reacquisition step limit must be positive")
+        maximum_adc_count = (1 << self.parameters.adc_bits) - 1
+        if (
+            not 0
+            <= pendulum_reacquisition_endpoint_guard_counts
+            < (maximum_adc_count // 2)
+        ):
+            raise ValueError("reacquisition endpoint guard is outside ADC range")
+        self.maximum_consecutive_pendulum_rejections = int(
+            maximum_consecutive_pendulum_rejections
+        )
+        self.pendulum_reacquisition_samples = int(pendulum_reacquisition_samples)
+        self.maximum_pendulum_reacquisition_step_rad = (
+            maximum_pendulum_reacquisition_step_rad
+        )
+        self.pendulum_reacquisition_endpoint_guard_counts = int(
+            pendulum_reacquisition_endpoint_guard_counts
+        )
         self._plant = ReducedFurutaPlant(self.plant_parameters)
         self._motor = QuasiStaticMotor(self.motor_parameters)
         self.reset()
@@ -345,6 +372,10 @@ class NonlinearModelStateEstimator:
         self._applied_action = Action()
         self.last_pendulum_measurement_accepted = False
         self.rejected_pendulum_measurement_count = 0
+        self.consecutive_pendulum_rejection_count = 0
+        self.pendulum_prediction_valid = False
+        self._reacquisition_positions = []
+        self._reacquisition_elapsed_s = 0.0
 
     @property
     def covariance(self):
@@ -424,6 +455,48 @@ class NonlinearModelStateEstimator:
             residual @ self._covariance @ residual.T + np.outer(gain, gain) * variance
         )
 
+    def _try_pendulum_reacquisition(self, sample, branch, elapsed_s):
+        """Reinitialize from a short non-rail sequence after prediction expires."""
+        guard = self.pendulum_reacquisition_endpoint_guard_counts
+        maximum = (1 << self.parameters.adc_bits) - 1
+        if not guard < sample.pendulum_adc_count < maximum - guard:
+            self._reacquisition_positions.clear()
+            self._reacquisition_elapsed_s = 0.0
+            return False
+        reference = (
+            self._reacquisition_positions[-1]
+            if self._reacquisition_positions
+            else self._state[1]
+        )
+        turns = round((reference - branch) / (2.0 * math.pi))
+        position = branch + turns * 2.0 * math.pi
+        if (
+            self._reacquisition_positions
+            and abs(position - self._reacquisition_positions[-1])
+            > self.maximum_pendulum_reacquisition_step_rad
+        ):
+            self._reacquisition_positions = [position]
+            self._reacquisition_elapsed_s = 0.0
+            return False
+        if self._reacquisition_positions:
+            self._reacquisition_elapsed_s += elapsed_s
+        self._reacquisition_positions.append(position)
+        if len(self._reacquisition_positions) < self.pendulum_reacquisition_samples:
+            return False
+        duration = self._reacquisition_elapsed_s
+        self._state[1] = position
+        self._state[3] = (position - self._reacquisition_positions[0]) / duration
+        for axis in (1, 3):
+            self._covariance[axis, :] = 0.0
+            self._covariance[:, axis] = 0.0
+        self._covariance[1, 1] = self._measurement_covariance[1]
+        self._covariance[3, 3] = 1.0
+        self.pendulum_prediction_valid = True
+        self.consecutive_pendulum_rejection_count = 0
+        self._reacquisition_positions.clear()
+        self._reacquisition_elapsed_s = 0.0
+        return True
+
     def update(self, sample, dt_s):
         """Predict from prior action, correct available positions, and qualify."""
         if not math.isfinite(dt_s) or dt_s <= 0.0:
@@ -451,6 +524,7 @@ class NonlinearModelStateEstimator:
             self._state = np.array([arm, pendulum_branch, 0.0, 0.0])
             self._covariance = np.diag([3.4e-5, 2.2e-6, 0.25, 1.0])
             self.last_pendulum_measurement_accepted = True
+            self.pendulum_prediction_valid = True
         else:
             transition = self._transition_jacobian(self._state, elapsed_s)
             self._state = self._transition(self._state, elapsed_s)
@@ -461,7 +535,7 @@ class NonlinearModelStateEstimator:
                 self._correct_scalar(
                     0, arm, self._measurement_covariance[0], angular=False
                 )
-            if pendulum_measured:
+            if pendulum_measured and self.pendulum_prediction_valid:
                 turns = round((self._state[1] - pendulum_branch) / (2.0 * math.pi))
                 pendulum = pendulum_branch + turns * 2.0 * math.pi
                 innovation = self._wrapped_error(pendulum, self._state[1])
@@ -480,14 +554,31 @@ class NonlinearModelStateEstimator:
                         1, pendulum, self._measurement_covariance[1], angular=True
                     )
                     self.last_pendulum_measurement_accepted = True
+                    self.consecutive_pendulum_rejection_count = 0
                 else:
                     self.rejected_pendulum_measurement_count += 1
+                    self.consecutive_pendulum_rejection_count += 1
+                    if self.consecutive_pendulum_rejection_count >= (
+                        self.maximum_consecutive_pendulum_rejections
+                    ):
+                        self.pendulum_prediction_valid = False
+                        self._reacquisition_positions.clear()
+                        self._reacquisition_elapsed_s = 0.0
+            elif pendulum_measured:
+                if self._try_pendulum_reacquisition(sample, pendulum_branch, elapsed_s):
+                    self.last_pendulum_measurement_accepted = True
+                else:
+                    self.rejected_pendulum_measurement_count += 1
+                    self.consecutive_pendulum_rejection_count += 1
 
         validity = Validity.NONE
         if arm_valid:
             validity |= Validity.ARM_POSITION | Validity.ARM_VELOCITY
         pendulum_std = math.sqrt(max(0.0, float(self._covariance[1, 1])))
-        if pendulum_std <= self.maximum_pendulum_position_std_rad:
+        if (
+            self.pendulum_prediction_valid
+            and pendulum_std <= self.maximum_pendulum_position_std_rad
+        ):
             validity |= Validity.PENDULUM_POSITION | Validity.PENDULUM_VELOCITY
         return EstimatedState(
             validity=validity,
