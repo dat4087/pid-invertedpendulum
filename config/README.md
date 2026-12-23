@@ -6,6 +6,9 @@ uncertainty, and validity status. Simulation experiments name a plant profile;
 the runner resolves its complete SI parameter set rather than silently using a
 second configuration source. `plant/initial_estimate.yaml` mixes measured
 GL-001 geometry and pendulum properties with clearly identified estimates.
+`plant/restrained_decay_v1.yaml` preserves the same measured geometry but uses
+the restrained free-decay inertia and explicit 0.00044 N m pendulum Coulomb
+friction; the legacy profile explicitly keeps that term at zero.
 
 `analysis/sinusoidal_pwm.yaml` defines the deterministic stepped-sine PWM
 sweep, including its frequencies, amplitude, integration/control rates,

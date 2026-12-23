@@ -25,4 +25,7 @@ parameters:
   arm_viscous_friction_n_m_s: 0.002
   # Preliminary decay-envelope fit; base motion makes this low confidence.
   pendulum_viscous_friction_n_m_s: 0.00017
+  # Preserve the original viscous-only model in this legacy estimate.
+  pendulum_coulomb_friction_n_m: 0.0
+  pendulum_coulomb_smoothing_rad_s: 0.01
   gravity_m_s2: 9.80665

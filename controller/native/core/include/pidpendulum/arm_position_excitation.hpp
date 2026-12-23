@@ -20,6 +20,18 @@ struct ArmPositionExcitationConfig {
     double return_duration_s = 0.75;
     double position_gain_duty_per_rad = 0.30;
     double velocity_gain_duty_per_rad_s = 0.05;
+    // Directional static-friction boost applied only while starting motion;
+    // zero preserves a conventional PD controller.
+    double positive_breakaway_duty = 0.0;
+    double negative_breakaway_duty = 0.0;
+    double breakaway_activation_error_rad = 0.0;
+    // Measured travel that proves static friction has been overcome. The boost
+    // is removed after this displacement instead of remaining active in motion.
+    double breakaway_release_motion_rad = 0.005817764173314432;
+    // Re-arm only after the arm remains nearly stationary with unresolved
+    // error; this handles a second static-friction stop without continuous boost.
+    double breakaway_rearm_stationary_s = 0.10;
+    double breakaway_stationary_velocity_rad_s = 0.05;
     double maximum_duty = 0.15;
     double maximum_duty_rate_per_s = 1.0;
     double maximum_position_error_rad = 0.35;
@@ -53,6 +65,10 @@ public:
         target_velocity_rad_s_ = 0.0;
         elapsed_s_ = 0.0;
         previous_duty_ = 0.0;
+        breakaway_origin_rad_ = 0.0;
+        breakaway_direction_ = 0;
+        breakaway_active_ = false;
+        breakaway_stationary_elapsed_s_ = 0.0;
         reference_initialized_ = false;
         aborted_ = false;
         phase_ = ArmExcitationPhase::outbound;
@@ -98,6 +114,12 @@ public:
         double requested =
             config_.position_gain_duty_per_rad * position_error +
             config_.velocity_gain_duty_per_rad_s * velocity_error;
+        update_breakaway_state(state.arm_position_rad, state.arm_velocity_rad_s,
+                               position_error, requested, dt_s);
+        if (breakaway_active_) {
+            requested += requested > 0.0 ? config_.positive_breakaway_duty
+                                         : -config_.negative_breakaway_duty;
+        }
         requested = std::clamp(requested, -config_.maximum_duty,
                                config_.maximum_duty);
         const double maximum_change =
@@ -129,6 +151,8 @@ public:
     }
     /// Return trajectory time accumulated only after estimator priming.
     double elapsed_s() const noexcept { return elapsed_s_; }
+    /// Report whether the short static-friction boost is currently requested.
+    bool breakaway_active() const noexcept { return breakaway_active_; }
 
 private:
     /// Quintic interpolation with zero endpoint velocity and acceleration.
@@ -179,17 +203,88 @@ private:
         target_velocity_rad_s_ = 0.0;
     }
 
+    /// Arm a directional boost on a new motion request and release it after
+    /// measured encoder travel. Returning to the quiet band clears direction
+    /// memory, so a later correction can receive a fresh bounded boost.
+    void update_breakaway_state(const double arm_position_rad,
+                                const double arm_velocity_rad_s,
+                                const double position_error,
+                                const double feedback_request,
+                                const double dt_s) noexcept
+    {
+        const bool motion_requested =
+            std::abs(position_error) >
+                config_.breakaway_activation_error_rad &&
+            feedback_request != 0.0;
+        if (!motion_requested) {
+            breakaway_active_ = false;
+            breakaway_direction_ = 0;
+            breakaway_origin_rad_ = arm_position_rad;
+            breakaway_stationary_elapsed_s_ = 0.0;
+            return;
+        }
+
+        const int requested_direction = feedback_request > 0.0 ? 1 : -1;
+        const double directional_boost =
+            requested_direction > 0 ? config_.positive_breakaway_duty
+                                    : config_.negative_breakaway_duty;
+        if (directional_boost == 0.0) {
+            breakaway_active_ = false;
+            breakaway_direction_ = 0;
+            breakaway_stationary_elapsed_s_ = 0.0;
+            return;
+        }
+        if (requested_direction != breakaway_direction_) {
+            breakaway_direction_ = requested_direction;
+            breakaway_origin_rad_ = arm_position_rad;
+            breakaway_active_ = true;
+            breakaway_stationary_elapsed_s_ = 0.0;
+        }
+        if (breakaway_active_ &&
+            std::abs(arm_position_rad - breakaway_origin_rad_) >=
+                config_.breakaway_release_motion_rad) {
+            breakaway_active_ = false;
+            breakaway_stationary_elapsed_s_ = 0.0;
+            return;
+        }
+        if (!breakaway_active_) {
+            if (std::abs(arm_velocity_rad_s) <=
+                config_.breakaway_stationary_velocity_rad_s) {
+                breakaway_stationary_elapsed_s_ += dt_s;
+            } else {
+                breakaway_stationary_elapsed_s_ = 0.0;
+            }
+            if (breakaway_stationary_elapsed_s_ >=
+                config_.breakaway_rearm_stationary_s) {
+                breakaway_origin_rad_ = arm_position_rad;
+                breakaway_active_ = true;
+                breakaway_stationary_elapsed_s_ = 0.0;
+            }
+        }
+    }
+
     /// Reject malformed tuning by removing all controller authority.
     static bool valid_config(const ArmPositionExcitationConfig& config) noexcept
     {
         return positive(config.sample_period_s) &&
                std::isfinite(config.excursion_rad) &&
-               config.excursion_rad != 0.0 &&
                positive(config.outbound_duration_s) &&
                positive(config.return_duration_s) &&
                positive(config.position_gain_duty_per_rad) &&
                config.velocity_gain_duty_per_rad_s >= 0.0 &&
                std::isfinite(config.velocity_gain_duty_per_rad_s) &&
+               config.positive_breakaway_duty >= 0.0 &&
+               config.negative_breakaway_duty >= 0.0 &&
+               config.positive_breakaway_duty <= config.maximum_duty &&
+               config.negative_breakaway_duty <= config.maximum_duty &&
+               config.breakaway_activation_error_rad >= 0.0 &&
+               positive(config.breakaway_release_motion_rad) &&
+               positive(config.breakaway_rearm_stationary_s) &&
+               positive(config.breakaway_stationary_velocity_rad_s) &&
+               std::isfinite(config.positive_breakaway_duty) &&
+               std::isfinite(config.negative_breakaway_duty) &&
+               std::isfinite(config.breakaway_activation_error_rad) &&
+               std::isfinite(config.breakaway_release_motion_rad) &&
                positive(config.maximum_duty) && config.maximum_duty <= 1.0 &&
                positive(config.maximum_duty_rate_per_s) &&
                positive(config.maximum_position_error_rad) &&
@@ -218,6 +313,9 @@ private:
         aborted_ = true;
         phase_ = ArmExcitationPhase::aborted;
         previous_duty_ = 0.0;
+        breakaway_active_ = false;
+        breakaway_direction_ = 0;
+        breakaway_stationary_elapsed_s_ = 0.0;
         target_velocity_rad_s_ = 0.0;
     }
 
@@ -227,9 +325,13 @@ private:
     double target_velocity_rad_s_ = 0.0;
     double elapsed_s_ = 0.0;
     double previous_duty_ = 0.0;
+    double breakaway_origin_rad_ = 0.0;
+    double breakaway_stationary_elapsed_s_ = 0.0;
+    int breakaway_direction_ = 0;
     bool config_valid_ = false;
     bool reference_initialized_ = false;
     bool aborted_ = false;
+    bool breakaway_active_ = false;
     ArmExcitationPhase phase_ = ArmExcitationPhase::outbound;
 };
 

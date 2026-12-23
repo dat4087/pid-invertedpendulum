@@ -217,6 +217,38 @@ void test_system_id_matrix_is_exactly_bounded()
     }
 }
 
+// The breakaway matrix uses longer low-duty pulses but a much tighter speed
+// abort than the broad system-ID sweep. IDs cannot be reused with altered duty.
+void test_breakaway_matrix_is_exactly_bounded()
+{
+    const double duties[] = {0.08, 0.09, 0.10, 0.11, 0.12, 0.13, 0.15};
+    const char* conditions[] = {"d080-t400", "d090-t400", "d100-t400",
+                                "d110-t400", "d120-t150", "d130-t125",
+                                "d150-t100"};
+    const int durations_ms[] = {400, 400, 400, 400, 150, 125, 100};
+    for (int index = 0; index < 7; ++index) {
+        for (const int sign : {-1, 1}) {
+            MotorCharacterizationRecipe recipe;
+            recipe.recipe_id = std::string("m1-sysid-") + conditions[index] +
+                               (sign > 0 ? "-positive-v1" : "-negative-v1");
+            recipe.motor_channel = 1;
+            recipe.duty = sign * duties[index];
+            recipe.duration_ms = durations_ms[index];
+            recipe.maximum_duty = duties[index];
+            recipe.maximum_duty_slew_per_s = 200.0 * duties[index];
+            recipe.maximum_abs_arm_speed_rad_s = 4.0;
+            recipe.minimum_battery_voltage_v = 6.5;
+            recipe.maximum_battery_voltage_v = 8.5;
+            recipe.terminal_bridge_mode = BridgeMode::standby;
+            recipe.cooldown_ms = 5'000;
+            assert(admits_attended_connected_recipe(recipe));
+
+            recipe.maximum_abs_arm_speed_rad_s = 4.01;
+            assert(!admits_attended_connected_recipe(recipe));
+        }
+    }
+}
+
 // Exercise the strict flat-YAML loader at the experiment's maximum duty. This
 // complements the in-memory matrix test and guards parser ceilings separately.
 void test_system_id_maximum_recipe_loads()
@@ -242,6 +274,53 @@ void test_system_id_maximum_recipe_loads()
     std::remove(path.c_str());
 }
 
+/// Position-loop qualification authority is fixed by one exact named recipe.
+void test_arm_position_qualification_is_exactly_bounded(const char* path)
+{
+    MotorCharacterizationRecipe recipe;
+    assert(load_motor_characterization_recipe(path, recipe));
+    assert(recipe.recipe_id ==
+           "m1-arm-position-qualification-positive-v1");
+    assert(recipe.maximum_duty == 0.125);
+    assert(recipe.maximum_duty_slew_per_s == 0.25);
+    assert(recipe.maximum_abs_arm_speed_rad_s == 1.0);
+    assert(admits_attended_connected_recipe(recipe));
+    recipe.maximum_duty = 0.126;
+    assert(!admits_attended_connected_recipe(recipe));
+}
+
+/// The motion-triggered boost receives a new recipe identity and independently
+/// fixed duty, slew, speed, and duration bounds before powered qualification.
+void test_motion_boost_qualification_is_exactly_bounded(const char* path)
+{
+    MotorCharacterizationRecipe recipe;
+    assert(load_motor_characterization_recipe(path, recipe));
+    assert(recipe.recipe_id == "m1-arm-position-motion-boost-v1");
+    assert(recipe.maximum_duty == 0.15);
+    assert(recipe.maximum_duty_slew_per_s == 1.0);
+    assert(recipe.maximum_abs_arm_speed_rad_s == 2.0);
+    assert(admits_attended_connected_recipe(recipe));
+    recipe.maximum_duty = 0.151;
+    assert(!admits_attended_connected_recipe(recipe));
+}
+
+/// Long capture authority is a single exact 35-second identity; broadening the
+/// shared parser ceiling does not admit arbitrary long motor recipes.
+void test_attached_free_decay_capture_is_exactly_bounded(
+    const char* path, const char* expected_id)
+{
+    MotorCharacterizationRecipe recipe;
+    assert(load_motor_characterization_recipe(path, recipe));
+    assert(recipe.recipe_id == expected_id);
+    assert(recipe.duration_ms == 35'000);
+    assert(recipe.maximum_duty == 0.15);
+    assert(recipe.maximum_duty_slew_per_s == 1.0);
+    assert(recipe.maximum_abs_arm_speed_rad_s == 2.0);
+    assert(admits_attended_connected_recipe(recipe));
+    recipe.duration_ms = 35'001;
+    assert(!admits_attended_connected_recipe(recipe));
+}
+
 // A duplicate authority field must fail rather than relying on first- or
 // last-value YAML behavior that could differ between host and target readers.
 void test_duplicate_field_is_rejected(const char* valid_path)
@@ -261,7 +340,7 @@ void test_duplicate_field_is_rejected(const char* valid_path)
 /// Exercise the strict native parser against the maintained deployment input.
 int main(int argc, char* argv[])
 {
-    assert(argc == 10);
+    assert(argc == 15);
     test_committed_recipe_loads(argv[1]);
     test_connected_candidate_requires_complete_verified_evidence(argv[2]);
     test_scope_recipe_is_denied_for_connected_operation(argv[1]);
@@ -270,7 +349,16 @@ int main(int argc, char* argv[])
     test_reverse_pulse_is_exactly_bounded(argv[5]);
     test_sweep_pulses_are_exactly_bounded(&argv[6]);
     test_system_id_matrix_is_exactly_bounded();
+    test_breakaway_matrix_is_exactly_bounded();
     test_system_id_maximum_recipe_loads();
+    test_arm_position_qualification_is_exactly_bounded(argv[10]);
+    test_motion_boost_qualification_is_exactly_bounded(argv[11]);
+    test_attached_free_decay_capture_is_exactly_bounded(
+        argv[12], "m1-attached-free-decay-capture-v1");
+    test_attached_free_decay_capture_is_exactly_bounded(
+        argv[13], "m1-attached-free-decay-medium-v1");
+    test_attached_free_decay_capture_is_exactly_bounded(
+        argv[14], "m1-manual-free-decay-10deg-v1");
     test_duplicate_field_is_rejected(argv[1]);
     return 0;
 }

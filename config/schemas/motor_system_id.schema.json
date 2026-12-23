@@ -7,16 +7,17 @@
   "required": ["schema_version", "experiment_id", "mechanism_configuration", "random_seed", "repetitions", "minimum_settle_s", "settled_window_s", "maximum_settle_s", "block_pause_s", "encoder_settle_counts", "maximum_settled_speed_rad_s", "minimum_battery_voltage_v", "maximum_battery_voltage_v", "conditions"],
   "properties": {
     "schema_version": {"const": 1},
-    "experiment_id": {"enum": ["detached-arm-system-id-v1", "attached-pendulum-system-id-v1"]},
+    "experiment_id": {"enum": ["detached-arm-system-id-v1", "attached-pendulum-system-id-v1", "detached-arm-breakaway-v1"]},
     "mechanism_configuration": {"enum": ["pendulum_detached", "pendulum_attached"]},
     "random_seed": {"type": "integer"},
-    "repetitions": {"const": 5},
+    "repetitions": {"enum": [3, 5]},
     "minimum_settle_s": {"const": 5.0},
     "settled_window_s": {"const": 1.0},
     "maximum_settle_s": {"const": 20.0},
     "block_pause_s": {"const": 10.0},
     "encoder_settle_counts": {"const": 2},
     "maximum_settled_speed_rad_s": {"const": 0.05},
+    "maximum_pulse_speed_rad_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 12.0},
     "minimum_battery_voltage_v": {"const": 6.5},
     "maximum_battery_voltage_v": {"const": 8.5},
     "pendulum_down_min_count": {"type": "integer", "minimum": 0, "maximum": 4095},
@@ -24,7 +25,7 @@
     "pendulum_settle_counts": {"type": "integer", "minimum": 0, "maximum": 20},
     "conditions": {
       "type": "array",
-      "minItems": 13,
+      "minItems": 7,
       "maxItems": 13,
       "uniqueItems": true,
       "items": {
@@ -40,6 +41,25 @@
     }
   },
   "allOf": [
+    {
+      "if": {"properties": {"experiment_id": {"const": "detached-arm-breakaway-v1"}}},
+      "then": {
+        "required": ["maximum_pulse_speed_rad_s"],
+        "properties": {
+          "mechanism_configuration": {"const": "pendulum_detached"},
+          "repetitions": {"const": 3},
+          "maximum_pulse_speed_rad_s": {"const": 4.0},
+          "conditions": {"minItems": 7, "maxItems": 7}
+        }
+      },
+      "else": {
+        "properties": {
+          "repetitions": {"const": 5},
+          "conditions": {"minItems": 13, "maxItems": 13}
+        },
+        "not": {"required": ["maximum_pulse_speed_rad_s"]}
+      }
+    },
     {
       "if": {"properties": {"mechanism_configuration": {"const": "pendulum_attached"}}},
       "then": {"required": ["pendulum_down_min_count", "pendulum_down_max_count", "pendulum_settle_counts"]},

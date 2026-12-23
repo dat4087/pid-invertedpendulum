@@ -11,7 +11,7 @@
     "recipe_id": {"description": "Stable experiment-recipe identity using a JSON-safe identifier alphabet.", "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9._-]+$"},
     "motor_channel": {"description": "Blue motor output; the first characterization slice permits only M1.", "const": 1},
     "duty": {"description": "Signed normalized pulse request; connected execution separately requires an exact native allowlist entry.", "type": "number", "minimum": -0.75, "maximum": 0.75, "not": {"const": 0}},
-    "duration_ms": {"description": "Maximum cumulative DRIVE time in milliseconds.", "type": "integer", "minimum": 1, "maximum": 500},
+    "duration_ms": {"description": "Maximum pulse, qualification, or bounded capture time in milliseconds.", "type": "integer", "minimum": 1, "maximum": 60000},
     "maximum_duty": {"description": "Independent absolute duty clamp.", "type": "number", "exclusiveMinimum": 0, "maximum": 0.75},
     "maximum_duty_slew_per_s": {"description": "Independent duty slew clamp per second.", "type": "number", "exclusiveMinimum": 0, "maximum": 150},
     "maximum_abs_arm_speed_rad_s": {"description": "Absolute arm-speed abort threshold in rad/s.", "type": "number", "exclusiveMinimum": 0},

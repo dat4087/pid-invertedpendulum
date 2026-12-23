@@ -1,0 +1,28 @@
+# Contiguous low-duty characterization with the arm and encoder installed and
+# the pendulum removed. Each condition is exercised in both directions once per
+# randomized block, producing three repetitions without manual intervention.
+schema_version: 1
+experiment_id: detached-arm-breakaway-v1
+mechanism_configuration: pendulum_detached
+random_seed: 4087
+repetitions: 3
+minimum_settle_s: 5.0
+settled_window_s: 1.0
+maximum_settle_s: 20.0
+block_pause_s: 10.0
+encoder_settle_counts: 2
+maximum_settled_speed_rad_s: 0.05
+maximum_pulse_speed_rad_s: 4.0
+minimum_battery_voltage_v: 6.5
+maximum_battery_voltage_v: 8.5
+conditions:
+  - {condition_id: d080-t400, duty: 0.08, duration_ms: 400}
+  - {condition_id: d090-t400, duty: 0.09, duration_ms: 400}
+  - {condition_id: d100-t400, duty: 0.10, duration_ms: 400}
+  - {condition_id: d110-t400, duty: 0.11, duration_ms: 400}
+  # The first run showed +12% crossing 1 rad/s after 215 ms. Higher duties use
+  # progressively shorter windows to retain initial acceleration without
+  # broadening the independently enforced speed limit.
+  - {condition_id: d120-t150, duty: 0.12, duration_ms: 150}
+  - {condition_id: d130-t125, duty: 0.13, duration_ms: 125}
+  - {condition_id: d150-t100, duty: 0.15, duration_ms: 100}

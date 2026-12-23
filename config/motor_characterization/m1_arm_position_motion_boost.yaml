@@ -1,0 +1,15 @@
+# Detached-pendulum qualification of motion-triggered breakaway compensation.
+# Native code fixes the same 5 degree out-and-back trajectory used previously;
+# this recipe independently bounds its newly measured starting boost.
+schema_version: 1
+recipe_id: m1-arm-position-motion-boost-v1
+motor_channel: 1
+duty: 0.001
+duration_ms: 4000
+maximum_duty: 0.15
+maximum_duty_slew_per_s: 1.0
+maximum_abs_arm_speed_rad_s: 2.0
+minimum_battery_voltage_v: 6.5
+maximum_battery_voltage_v: 8.5
+terminal_bridge_mode: standby
+cooldown_ms: 10000

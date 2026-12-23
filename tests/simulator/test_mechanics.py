@@ -58,6 +58,7 @@ def test_lossless_energy_is_conserved():
     parameters = MechanicalParameters(
         arm_viscous_friction_n_m_s=0.0,
         pendulum_viscous_friction_n_m_s=0.0,
+        pendulum_coulomb_friction_n_m=0.0,
     )
     plant = ReducedFurutaPlant(
         parameters,
@@ -67,6 +68,51 @@ def test_lossless_energy_is_conserved():
     for _ in range(4000):
         plant.step_rk4(0.00025, lambda _: 0.0)
     assert abs(plant.energy_j() - initial) < 1e-9
+
+
+def test_regularized_coulomb_torque_opposes_pendulum_motion():
+    """Protect measured dry-friction sign, magnitude, and zero-speed symmetry."""
+    parameters = MechanicalParameters(
+        pendulum_coulomb_friction_n_m=0.00044,
+        pendulum_coulomb_smoothing_rad_s=0.01,
+    )
+    plant = ReducedFurutaPlant(parameters)
+    assert plant.pendulum_friction_torque(0.0) == 0.0
+    assert plant.pendulum_friction_torque(0.1) == pytest.approx(-0.00044, rel=1.0e-8)
+    assert plant.pendulum_friction_torque(-0.1) == pytest.approx(0.00044, rel=1.0e-8)
+
+
+def test_characterized_restrained_decay_matches_period_and_linear_loss():
+    """Reproduce the measured period and near-constant turning-point loss."""
+    parameters = MechanicalParameters(
+        pendulum_pivot_inertia_kg_m2=0.00104715,
+        pendulum_viscous_friction_n_m_s=0.0,
+        pendulum_coulomb_friction_n_m=0.00044,
+        pendulum_coulomb_smoothing_rad_s=0.01,
+    )
+    plant = ReducedFurutaPlant(parameters)
+    step_s = 0.001
+    state = np.array([math.radians(14.687), 0.0])
+    turning_times = []
+    turning_amplitudes = []
+    previous_velocity = state[1]
+    for tick in range(1, 5001):
+        # Fixed RK4 is sufficient for this scalar validation and uses the same
+        # regularized torque function as the coupled plant.
+        k1 = plant.restrained_pendulum_derivative(*state)
+        k2 = plant.restrained_pendulum_derivative(*(state + 0.5 * step_s * k1))
+        k3 = plant.restrained_pendulum_derivative(*(state + 0.5 * step_s * k2))
+        k4 = plant.restrained_pendulum_derivative(*(state + step_s * k3))
+        state = state + step_s * (k1 + 2 * k2 + 2 * k3 + k4) / 6.0
+        if previous_velocity * state[1] < 0.0:
+            turning_times.append(tick * step_s)
+            turning_amplitudes.append(abs(math.degrees(state[0])))
+        previous_velocity = state[1]
+
+    half_periods = np.diff(turning_times[:10])
+    half_cycle_losses = -np.diff(turning_amplitudes[:10])
+    assert 2.0 * np.median(half_periods) == pytest.approx(0.646, abs=0.006)
+    assert np.mean(half_cycle_losses) == pytest.approx(0.518, abs=0.03)
 
 
 def _integrate(step_s):

@@ -1,0 +1,14 @@
+# The named recipe selects a fixed native 5 degree minimum-jerk trajectory.
+# Pulse-shaped fields remain independent hard bounds used by native admission.
+schema_version: 1
+recipe_id: m1-arm-position-qualification-positive-v1
+motor_channel: 1
+duty: 0.001
+duration_ms: 4000
+maximum_duty: 0.125
+maximum_duty_slew_per_s: 0.25
+maximum_abs_arm_speed_rad_s: 1.0
+minimum_battery_voltage_v: 6.5
+maximum_battery_voltage_v: 8.5
+terminal_bridge_mode: standby
+cooldown_ms: 10000

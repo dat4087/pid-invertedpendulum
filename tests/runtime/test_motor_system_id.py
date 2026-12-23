@@ -87,6 +87,31 @@ def test_generated_high_duty_recipe_retains_exact_bounds(tmp_path):
     assert recipe["cooldown_ms"] == 5000
 
 
+def test_breakaway_plan_is_randomized_balanced_and_speed_bounded(tmp_path):
+    """The low-duty profile must generate exactly three trials per direction."""
+    repository = Path(__file__).parents[2]
+    experiment = load_experiment(
+        repository / "config/motor_system_id/detached_arm_breakaway.yaml"
+    )
+    plan = build_plan(experiment)
+    assert len(plan) == 42
+    assert experiment.maximum_pulse_speed_rad_s == 4.0
+    for block in range(1, 4):
+        selected = [pulse for pulse in plan if pulse.block == block]
+        assert len(selected) == 14
+        assert {(pulse.condition.duty, pulse.sign) for pulse in selected} == {
+            (duty, sign)
+            for duty in (0.08, 0.09, 0.10, 0.11, 0.12, 0.13, 0.15)
+            for sign in (-1, 1)
+        }
+
+    recipe_path = tmp_path / "breakaway.yaml"
+    write_recipe(recipe_path, plan[-1], experiment)
+    recipe = yaml.safe_load(recipe_path.read_text())
+    assert recipe["duration_ms"] in (100, 125, 150, 400)
+    assert recipe["maximum_abs_arm_speed_rad_s"] == 4.0
+
+
 def test_recovery_selection_cannot_expand_the_reviewed_plan():
     """Single-pulse recovery must select, not synthesize, motor authority."""
     repository = Path(__file__).parents[2]

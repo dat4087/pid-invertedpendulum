@@ -1,3 +1,4 @@
+#include <pidpendulum/arm_position_excitation.hpp>
 #include <pidpendulum/characterization_backend.hpp>
 #include <pidpendulum/characterization_log.hpp>
 #include <pidpendulum/characterization_recipe.hpp>
@@ -105,7 +106,21 @@ Options parse_options(int argc, char* argv[])
 bool start_sample_is_safe(const RawSample& sample,
                           const MotorCharacterizationRecipe& recipe) noexcept
 {
-    return has_validity(sample.validity, Validity::arm_encoder) &&
+    const bool attached_capture =
+        recipe.recipe_id == "m1-attached-free-decay-capture-v1" ||
+        recipe.recipe_id == "m1-attached-free-decay-medium-v1" ||
+        recipe.recipe_id == "m1-manual-free-decay-10deg-v1";
+    const bool manual_release =
+        recipe.recipe_id == "m1-manual-free-decay-10deg-v1";
+    const bool pendulum_is_down =
+        !attached_capture ||
+        (has_validity(sample.validity, Validity::pendulum_adc) &&
+         ((manual_release && sample.pendulum_adc_count >= 3780U &&
+           sample.pendulum_adc_count <= 3850U) ||
+          (!manual_release && sample.pendulum_adc_count >= 3900U &&
+           sample.pendulum_adc_count <= 3975U)));
+    return pendulum_is_down &&
+           has_validity(sample.validity, Validity::arm_encoder) &&
            has_validity(sample.validity, Validity::battery_voltage) &&
            sample.battery_voltage_v >= recipe.minimum_battery_voltage_v &&
            sample.battery_voltage_v <= recipe.maximum_battery_voltage_v;
@@ -136,10 +151,54 @@ int run(const Options& options)
     }
 
     ArmCharacterizationEstimator estimator;
+    const bool arm_qualification =
+        options.recipe.recipe_id == "m1-arm-position-qualification-positive-v1" ||
+        options.recipe.recipe_id == "m1-arm-position-motion-boost-v1" ||
+        options.recipe.recipe_id == "m1-attached-free-decay-capture-v1" ||
+        options.recipe.recipe_id == "m1-attached-free-decay-medium-v1" ||
+        options.recipe.recipe_id == "m1-manual-free-decay-10deg-v1";
+    const bool motion_boost_qualification =
+        options.recipe.recipe_id == "m1-arm-position-motion-boost-v1" ||
+        options.recipe.recipe_id == "m1-attached-free-decay-capture-v1" ||
+        options.recipe.recipe_id == "m1-attached-free-decay-medium-v1" ||
+        options.recipe.recipe_id == "m1-manual-free-decay-10deg-v1";
+    const bool medium_free_decay =
+        options.recipe.recipe_id == "m1-attached-free-decay-medium-v1";
+    const bool manual_free_decay =
+        options.recipe.recipe_id == "m1-manual-free-decay-10deg-v1";
     BoundedPulseController controller(
         {options.recipe.duty, options.recipe.duration_ms / 1000.0,
          options.recipe.maximum_abs_arm_speed_rad_s,
          options.recipe.terminal_bridge_mode});
+    ArmPositionExcitationConfig excitation_config {};
+    excitation_config.excursion_rad = manual_free_decay
+                                           ? 0.0
+                                           : (medium_free_decay
+                                                  ? 0.17453292519943295
+                                                  : 0.08726646259971647);
+    excitation_config.outbound_duration_s = manual_free_decay ? 0.005 : 1.5;
+    excitation_config.return_duration_s = manual_free_decay ? 0.005 : 1.5;
+    excitation_config.position_gain_duty_per_rad = 0.15;
+    excitation_config.velocity_gain_duty_per_rad_s = 0.04;
+    excitation_config.positive_breakaway_duty =
+        motion_boost_qualification ? 0.12 : 0.105;
+    excitation_config.negative_breakaway_duty =
+        motion_boost_qualification ? 0.13 : 0.105;
+    excitation_config.breakaway_activation_error_rad = 0.005817764173314432;
+    excitation_config.breakaway_release_motion_rad = 0.011635528346628864;
+    excitation_config.breakaway_rearm_stationary_s = 0.10;
+    excitation_config.breakaway_stationary_velocity_rad_s = 0.05;
+    excitation_config.maximum_duty =
+        motion_boost_qualification ? 0.15 : 0.125;
+    excitation_config.maximum_duty_rate_per_s =
+        motion_boost_qualification ? 1.0 : 0.25;
+    excitation_config.maximum_position_error_rad = 0.17453292519943295;
+    excitation_config.maximum_arm_velocity_rad_s =
+        motion_boost_qualification ? 2.0 : 1.0;
+    ArmPositionExcitationController excitation_controller(excitation_config);
+    Controller& selected_controller =
+        arm_qualification ? static_cast<Controller&>(excitation_controller)
+                          : static_cast<Controller&>(controller);
     StateSafetySupervisor safety(
         {Validity::arm_position | Validity::arm_velocity,
          options.recipe.terminal_bridge_mode});
@@ -147,7 +206,8 @@ int run(const Options& options)
         {options.recipe.maximum_duty,
          options.recipe.maximum_duty_slew_per_s});
     ModeManager mode;
-    RuntimeEngine engine(backend, estimator, controller, safety, limiter, mode);
+    RuntimeEngine engine(backend, estimator, selected_controller, safety, limiter,
+                         mode);
     SupervisorLease lease(options.runtime.lease_duration_ns);
     AbsolutePeriodicScheduler scheduler(options.runtime.control_period_ns);
     ScheduledRuntime scheduled(engine, clock, lease,
@@ -312,10 +372,20 @@ int run(const Options& options)
             result = scheduled.execute(release, health, period_s);
             latest_raw = result.runtime.raw_sample;
             latest_state = result.runtime.estimated_state;
-            if (controller.complete() || controller.aborted() ||
+            const bool selected_complete =
+                arm_qualification
+                    ? excitation_controller.phase() ==
+                              ArmExcitationPhase::holding &&
+                          excitation_controller.elapsed_s() >=
+                              options.recipe.duration_ms / 1000.0
+                    : controller.complete();
+            const bool selected_aborted =
+                arm_qualification ? excitation_controller.aborted()
+                                  : controller.aborted();
+            if (selected_complete || selected_aborted ||
                 mode.state() == RuntimeState::fault) {
                 external_recipe_abort =
-                    external_recipe_abort || controller.aborted() ||
+                    external_recipe_abort || selected_aborted ||
                     mode.state() == RuntimeState::fault;
                 lease.revoke();
                 if (mode.state() == RuntimeState::armed_manual) {
@@ -352,10 +422,27 @@ int run(const Options& options)
         report.memory_locked = realtime.memory_locked;
         report.raw_sample = latest_raw;
         report.estimated_state = latest_state;
-        report.recipe_complete = controller.complete();
+        report.recipe_complete =
+            arm_qualification
+                ? excitation_controller.phase() == ArmExcitationPhase::holding &&
+                      excitation_controller.elapsed_s() >=
+                          options.recipe.duration_ms / 1000.0
+                : controller.complete();
         report.recipe_aborted =
-            controller.aborted() || external_recipe_abort;
-        report.elapsed_drive_s = controller.elapsed_drive_s();
+            (arm_qualification ? excitation_controller.aborted()
+                               : controller.aborted()) ||
+            external_recipe_abort;
+        report.elapsed_drive_s =
+            arm_qualification ? excitation_controller.elapsed_s()
+                              : controller.elapsed_drive_s();
+        if (arm_qualification) {
+            report.controller_phase =
+                static_cast<std::uint8_t>(excitation_controller.phase());
+            report.target_arm_position_rad =
+                excitation_controller.target_position_rad();
+            report.target_arm_velocity_rad_s =
+                excitation_controller.target_velocity_rad_s();
+        }
         report.estimator_primed = estimator_primed;
         telemetry.publish(report);
         CharacterizationLogRecord log_record {};
@@ -372,6 +459,9 @@ int run(const Options& options)
         log_record.recipe_complete = report.recipe_complete;
         log_record.recipe_aborted = report.recipe_aborted;
         log_record.elapsed_drive_s = report.elapsed_drive_s;
+        log_record.controller_phase = report.controller_phase;
+        log_record.target_arm_position_rad = report.target_arm_position_rad;
+        log_record.target_arm_velocity_rad_s = report.target_arm_velocity_rad_s;
         if (log_thread.joinable()) {
             log_queue.publish(log_record);
         }
@@ -392,10 +482,20 @@ int run(const Options& options)
         log_thread.join();
     }
     std::cout << "CHARACTERIZATION_STOPPED ticks=" << ticks
-              << " complete=" << controller.complete()
+              << " complete="
+              << (arm_qualification
+                      ? excitation_controller.phase() ==
+                                ArmExcitationPhase::holding &&
+                            excitation_controller.elapsed_s() >= 4.0
+                      : controller.complete())
               << " aborted="
-              << (controller.aborted() || external_recipe_abort)
-              << " drive_elapsed_ms=" << controller.elapsed_drive_s() * 1000.0
+              << ((arm_qualification ? excitation_controller.aborted()
+                                     : controller.aborted()) ||
+                  external_recipe_abort)
+              << " drive_elapsed_ms="
+              << (arm_qualification ? excitation_controller.elapsed_s()
+                                    : controller.elapsed_drive_s()) *
+                     1000.0
               << '\n';
     return success && ipc_success && log_success.load() &&
                    log_queue.dropped() == 0

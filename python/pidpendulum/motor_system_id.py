@@ -67,6 +67,7 @@ class Experiment:
     block_pause_s: float
     encoder_settle_counts: int
     maximum_settled_speed_rad_s: float
+    maximum_pulse_speed_rad_s: float
     minimum_battery_voltage_v: float
     maximum_battery_voltage_v: float
     conditions: tuple
@@ -78,7 +79,7 @@ class Experiment:
 
 # Duplicating the reviewed matrix here is intentional: the experiment YAML may
 # select it, but cannot silently add pulse energy without code and test changes.
-EXPECTED_CONDITIONS = {
+SYSTEM_ID_CONDITIONS = {
     ("d125-t250", 0.125, 250),
     ("d150-t250", 0.15, 250),
     ("d200-t100", 0.20, 100),
@@ -94,15 +95,28 @@ EXPECTED_CONDITIONS = {
     ("d750-t050", 0.75, 50),
 }
 
+# This lower-authority matrix resolves the breakaway transition much more
+# finely than the broad system-identification sweep. Lower-duty pulses retain
+# 400 ms for breakaway observation; observed acceleration sets shorter windows
+# above 11% so the 1 rad/s native limit remains meaningful.
+BREAKAWAY_CONDITIONS = {
+    ("d080-t400", 0.08, 400),
+    ("d090-t400", 0.09, 400),
+    ("d100-t400", 0.10, 400),
+    ("d110-t400", 0.11, 400),
+    ("d120-t150", 0.12, 150),
+    ("d130-t125", 0.13, 125),
+    ("d150-t100", 0.15, 100),
+}
+
 
 def load_experiment(path):
     """Load one reviewed v1 experiment and reject authority-expanding edits."""
     document = yaml.safe_load(Path(path).read_text())
     conditions = tuple(Condition(**item) for item in document["conditions"])
     observed = {(item.condition_id, item.duty, item.duration_ms) for item in conditions}
-    fixed = {
+    common = {
         "schema_version": 1,
-        "repetitions": 5,
         "minimum_settle_s": 5.0,
         "settled_window_s": 1.0,
         "maximum_settle_s": 20.0,
@@ -112,17 +126,40 @@ def load_experiment(path):
         "minimum_battery_voltage_v": 6.5,
         "maximum_battery_voltage_v": 8.5,
     }
-    if any(document.get(key) != value for key, value in fixed.items()):
+    if any(document.get(key) != value for key, value in common.items()):
         raise ValueError(
             "experiment timing, bounds, or identity differ from reviewed v1"
         )
-    if observed != EXPECTED_CONDITIONS or len(conditions) != len(observed):
-        raise ValueError("condition matrix differs from reviewed v1")
     identities = {
-        "detached-arm-system-id-v1": "pendulum_detached",
-        "attached-pendulum-system-id-v1": "pendulum_attached",
+        "detached-arm-system-id-v1": (
+            "pendulum_detached",
+            5,
+            12.0,
+            SYSTEM_ID_CONDITIONS,
+        ),
+        "attached-pendulum-system-id-v1": (
+            "pendulum_attached",
+            5,
+            12.0,
+            SYSTEM_ID_CONDITIONS,
+        ),
+        "detached-arm-breakaway-v1": (
+            "pendulum_detached",
+            3,
+            4.0,
+            BREAKAWAY_CONDITIONS,
+        ),
     }
-    expected_configuration = identities.get(document.get("experiment_id"))
+    identity = identities.get(document.get("experiment_id"))
+    if identity is None:
+        raise ValueError("unknown experiment identity")
+    expected_configuration, repetitions, pulse_speed, expected_conditions = identity
+    if document.get("repetitions") != repetitions:
+        raise ValueError("repetition count differs from reviewed v1")
+    if document.get("maximum_pulse_speed_rad_s", pulse_speed) != pulse_speed:
+        raise ValueError("pulse speed bound differs from reviewed v1")
+    if observed != expected_conditions or len(conditions) != len(observed):
+        raise ValueError("condition matrix differs from reviewed v1")
     if document.get("mechanism_configuration") != expected_configuration:
         raise ValueError("experiment identity and mechanism configuration disagree")
     pendulum_keys = (
@@ -133,11 +170,10 @@ def load_experiment(path):
     if expected_configuration == "pendulum_attached":
         if tuple(document.get(key) for key in pendulum_keys) != (3925, 3975, 20):
             raise ValueError("attached pendulum bounds differ from reviewed v1")
-    elif expected_configuration == "pendulum_detached":
-        if any(key in document for key in pendulum_keys):
-            raise ValueError("detached experiment must not specify pendulum bounds")
-    else:
-        raise ValueError("unknown experiment identity")
+    elif expected_configuration == "pendulum_detached" and any(
+        key in document for key in pendulum_keys
+    ):
+        raise ValueError("detached experiment must not specify pendulum bounds")
     return Experiment(
         experiment_id=document["experiment_id"],
         random_seed=int(document["random_seed"]),
@@ -148,6 +184,7 @@ def load_experiment(path):
         block_pause_s=document["block_pause_s"],
         encoder_settle_counts=document["encoder_settle_counts"],
         maximum_settled_speed_rad_s=document["maximum_settled_speed_rad_s"],
+        maximum_pulse_speed_rad_s=pulse_speed,
         minimum_battery_voltage_v=document["minimum_battery_voltage_v"],
         maximum_battery_voltage_v=document["maximum_battery_voltage_v"],
         conditions=conditions,
@@ -205,7 +242,7 @@ def write_recipe(path, pulse, experiment):
         "duration_ms": pulse.condition.duration_ms,
         "maximum_duty": pulse.condition.duty,
         "maximum_duty_slew_per_s": 200.0 * pulse.condition.duty,
-        "maximum_abs_arm_speed_rad_s": 12.0,
+        "maximum_abs_arm_speed_rad_s": experiment.maximum_pulse_speed_rad_s,
         "minimum_battery_voltage_v": experiment.minimum_battery_voltage_v,
         "maximum_battery_voltage_v": experiment.maximum_battery_voltage_v,
         "terminal_bridge_mode": "standby",

@@ -137,7 +137,7 @@ bool load_motor_characterization_recipe(
                            parsed.motor_channel == 1 &&
                            parsed.duty != 0.0 &&
                            std::abs(parsed.duty) <= 0.75 &&
-                           parsed.duration_ms > 0 && parsed.duration_ms <= 500 &&
+                           parsed.duration_ms > 0 && parsed.duration_ms <= 60'000 &&
                            parsed.maximum_duty > 0.0 &&
                            parsed.maximum_duty <= 0.75 &&
                            std::abs(parsed.duty) <= parsed.maximum_duty &&
@@ -218,15 +218,30 @@ bool admits_attended_connected_recipe(
         const char* id;
         double duty;
         int duration_ms;
+        double maximum_speed_rad_s = 12.0;
     };
     // This table is the native authority for generated contiguous-run recipes.
     // Every sign/duty/duration combination is explicit; configuration cannot
     // expand the experiment beyond these reviewed pulse energies.
     static constexpr AllowedSystemIdRecipe system_id_recipes[] = {
-        {"m1-sysid-d125-t250-positive-v1", 0.125, 250},
-        {"m1-sysid-d125-t250-negative-v1", -0.125, 250},
-        {"m1-sysid-d150-t250-positive-v1", 0.15, 250},
-        {"m1-sysid-d150-t250-negative-v1", -0.15, 250},
+        {"m1-sysid-d080-t400-positive-v1", 0.08, 400, 4.0},
+        {"m1-sysid-d080-t400-negative-v1", -0.08, 400, 4.0},
+        {"m1-sysid-d090-t400-positive-v1", 0.09, 400, 4.0},
+        {"m1-sysid-d090-t400-negative-v1", -0.09, 400, 4.0},
+        {"m1-sysid-d100-t400-positive-v1", 0.10, 400, 4.0},
+        {"m1-sysid-d100-t400-negative-v1", -0.10, 400, 4.0},
+        {"m1-sysid-d110-t400-positive-v1", 0.11, 400, 4.0},
+        {"m1-sysid-d110-t400-negative-v1", -0.11, 400, 4.0},
+        {"m1-sysid-d120-t150-positive-v1", 0.12, 150, 4.0},
+        {"m1-sysid-d120-t150-negative-v1", -0.12, 150, 4.0},
+        {"m1-sysid-d130-t125-positive-v1", 0.13, 125, 4.0},
+        {"m1-sysid-d130-t125-negative-v1", -0.13, 125, 4.0},
+        {"m1-sysid-d150-t100-positive-v1", 0.15, 100, 4.0},
+        {"m1-sysid-d150-t100-negative-v1", -0.15, 100, 4.0},
+        {"m1-sysid-d125-t250-positive-v1", 0.125, 250, 12.0},
+        {"m1-sysid-d125-t250-negative-v1", -0.125, 250, 12.0},
+        {"m1-sysid-d150-t250-positive-v1", 0.15, 250, 12.0},
+        {"m1-sysid-d150-t250-negative-v1", -0.15, 250, 12.0},
         {"m1-sysid-d200-t100-positive-v1", 0.20, 100},
         {"m1-sysid-d200-t100-negative-v1", -0.20, 100},
         {"m1-sysid-d200-t250-positive-v1", 0.20, 250},
@@ -251,10 +266,12 @@ bool admits_attended_connected_recipe(
         {"m1-sysid-d750-t050-negative-v1", -0.75, 50},
     };
     bool system_id_pulse = false;
+    double system_id_maximum_speed_rad_s = 0.0;
     for (const auto& allowed : system_id_recipes) {
         if (recipe.recipe_id == allowed.id && recipe.duty == allowed.duty &&
             recipe.duration_ms == allowed.duration_ms) {
             system_id_pulse = true;
+            system_id_maximum_speed_rad_s = allowed.maximum_speed_rad_s;
             break;
         }
     }
@@ -296,17 +313,54 @@ bool admits_attended_connected_recipe(
     const bool system_id_bounds =
         system_id_pulse && recipe.maximum_duty == std::abs(recipe.duty) &&
         recipe.maximum_duty_slew_per_s == 200.0 * std::abs(recipe.duty) &&
-        recipe.maximum_abs_arm_speed_rad_s == 12.0 &&
+        recipe.maximum_abs_arm_speed_rad_s == system_id_maximum_speed_rad_s &&
         recipe.cooldown_ms >= 5'000;
+    const bool arm_position_qualification =
+        recipe.recipe_id == "m1-arm-position-qualification-positive-v1" &&
+        recipe.duty == 0.001 && recipe.duration_ms == 4'000 &&
+        recipe.maximum_duty == 0.125 &&
+        recipe.maximum_duty_slew_per_s == 0.25 &&
+        recipe.maximum_abs_arm_speed_rad_s == 1.0 &&
+        recipe.cooldown_ms >= 10'000;
+    const bool motion_boost_qualification =
+        recipe.recipe_id == "m1-arm-position-motion-boost-v1" &&
+        recipe.duty == 0.001 && recipe.duration_ms == 4'000 &&
+        recipe.maximum_duty == 0.15 &&
+        recipe.maximum_duty_slew_per_s == 1.0 &&
+        recipe.maximum_abs_arm_speed_rad_s == 2.0 &&
+        recipe.cooldown_ms >= 10'000;
+    const bool attached_free_decay_capture =
+        (recipe.recipe_id == "m1-attached-free-decay-capture-v1" ||
+         recipe.recipe_id == "m1-attached-free-decay-medium-v1") &&
+        recipe.duty == 0.001 && recipe.duration_ms == 35'000 &&
+        recipe.maximum_duty == 0.15 &&
+        recipe.maximum_duty_slew_per_s == 1.0 &&
+        recipe.maximum_abs_arm_speed_rad_s == 2.0 &&
+        recipe.cooldown_ms >= 10'000;
+    const bool manual_free_decay_capture =
+        recipe.recipe_id == "m1-manual-free-decay-10deg-v1" &&
+        recipe.duty == 0.001 && recipe.duration_ms == 35'000 &&
+        recipe.maximum_duty == 0.15 &&
+        recipe.maximum_duty_slew_per_s == 1.0 &&
+        recipe.maximum_abs_arm_speed_rad_s == 2.0 &&
+        recipe.cooldown_ms >= 10'000;
     return (first_pulse || second_pulse || motion_pulse || reverse_pulse ||
-            sweep_pulse || system_id_bounds) &&
+            sweep_pulse || system_id_bounds || arm_position_qualification ||
+            motion_boost_qualification || attached_free_decay_capture ||
+            manual_free_decay_capture) &&
            recipe.motor_channel == 1 &&
            std::isfinite(recipe.duty) &&
-           ((system_id_pulse && recipe.maximum_abs_arm_speed_rad_s == 12.0) ||
+           ((system_id_pulse && recipe.maximum_abs_arm_speed_rad_s ==
+                                    system_id_maximum_speed_rad_s) ||
             (sweep_pulse && recipe.maximum_abs_arm_speed_rad_s == 5.0) ||
+            arm_position_qualification ||
+            motion_boost_qualification ||
+            attached_free_decay_capture ||
+            manual_free_decay_capture ||
             ((motion_pulse || reverse_pulse) &&
              recipe.maximum_abs_arm_speed_rad_s == 2.0) ||
-            (!(motion_pulse || reverse_pulse || sweep_pulse || system_id_pulse) &&
+            (!(motion_pulse || reverse_pulse || sweep_pulse || system_id_pulse ||
+               motion_boost_qualification) &&
              recipe.maximum_abs_arm_speed_rad_s == 1.0)) &&
            recipe.minimum_battery_voltage_v == 6.5 &&
            recipe.maximum_battery_voltage_v == 8.5 &&

@@ -103,6 +103,12 @@ class NativeArmPositionExcitationController:
         return_duration_s=0.75,
         position_gain_duty_per_rad=0.30,
         velocity_gain_duty_per_rad_s=0.05,
+        positive_breakaway_duty=0.0,
+        negative_breakaway_duty=0.0,
+        breakaway_activation_error_rad=0.005817764173314432,
+        breakaway_release_motion_rad=0.011635528346628864,
+        breakaway_rearm_stationary_s=0.10,
+        breakaway_stationary_velocity_rad_s=0.05,
         maximum_duty=0.15,
         maximum_duty_rate_per_s=1.0,
         maximum_position_error_rad=0.35,
@@ -116,6 +122,12 @@ class NativeArmPositionExcitationController:
             return_duration_s,
             position_gain_duty_per_rad,
             velocity_gain_duty_per_rad_s,
+            positive_breakaway_duty,
+            negative_breakaway_duty,
+            breakaway_activation_error_rad,
+            breakaway_release_motion_rad,
+            breakaway_rearm_stationary_s,
+            breakaway_stationary_velocity_rad_s,
             maximum_duty,
             maximum_duty_rate_per_s,
             maximum_position_error_rad,
@@ -136,6 +148,11 @@ class NativeArmPositionExcitationController:
     def target_position_rad(self):
         """Return the most recently evaluated smooth position reference."""
         return self._controller.target_position_rad
+
+    @property
+    def breakaway_active(self):
+        """Return whether native control is applying its starting boost."""
+        return self._controller.breakaway_active
 
     def reset(self):
         """Clear captured reference, phase time, prior duty, and abort latch."""

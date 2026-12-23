@@ -681,6 +681,8 @@ Let:
 - $J_r$ be driven-arm, hub, gearbox, reflected-motor, and attached-load inertia
   about the vertical base axis; and
 - $b_r$, $b_p$ be viscous damping at the base and pendulum pivots.
+- $\tau_{c,p}$ be measured pendulum-pivot Coulomb friction; and
+- $\omega_\epsilon$ be its numerical sign-regularization velocity.
 
 With radial and tangential unit vectors $\mathbf e_r$ and $\mathbf e_t$, the
 pendulum center of mass is
@@ -733,7 +735,9 @@ $$
 
 $$
 V=\frac{B}{2}\sin(2\alpha)\dot\theta^2
-  -D\sin\alpha-b_p\dot\alpha+\tau_{\alpha,ext},
+  -D\sin\alpha-b_p\dot\alpha
+  -\tau_{c,p}\tanh(\dot\alpha/\omega_\epsilon)
+  +\tau_{\alpha,ext},
 $$
 
 $$
@@ -767,6 +771,14 @@ $$
 (\tau_s-\tau_c)e^{-(|\omega|/\omega_s)^2}\right)
 \tanh(\omega/\omega_\epsilon).
 $$
+
+Three 200 Hz passive free-decay captures with the arm physically restrained
+now support the pendulum Coulomb term. Their turning-point amplitudes decreased
+by `0.518 +/- 0.188 degrees` per half-cycle, implying approximately
+`0.00044 N m` pivot torque. The versioned `restrained-decay-v1` profile uses
+that torque with `tanh` regularization at `0.01 rad/s` and zero residual viscous
+damping. This is a sliding-friction model; exact zero-velocity stiction remains
+a future complementarity/state-machine refinement.
 
 The installed arm and pendulum permit unlimited complete rotations and
 reversals. The pendulum analog signal crosses the rotating joint through a slip

@@ -143,6 +143,11 @@ if(BUILD_TESTING)
       "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_sweep_negative20.yaml"
       "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_sweep_positive25.yaml"
       "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_sweep_negative25.yaml"
+      "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_arm_position_qualification_positive.yaml"
+      "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_arm_position_motion_boost.yaml"
+      "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_attached_free_decay_capture.yaml"
+      "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_attached_free_decay_medium.yaml"
+      "${PROJECT_SOURCE_DIR}/config/motor_characterization/m1_manual_free_decay_10deg.yaml"
   )
 
   add_executable(

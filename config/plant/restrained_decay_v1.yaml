@@ -1,0 +1,22 @@
+schema_version: 1
+profile_id: restrained-decay-v1
+status: characterized
+provenance: >-
+  Pendulum inertia and pivot loss characterized from three 200 Hz passive
+  free-decay captures with the arm physically restrained, motor unarmed, and
+  battery disconnected. Fitted periods were 0.64619, 0.64595, and 0.64659 s.
+  Turning-point amplitude decreased 0.518 +/- 0.188 degrees per half-cycle,
+  implying approximately 0.00044 N m Coulomb torque. Nonnegative residual
+  viscous damping was not resolved and remains zero in this profile.
+parameters:
+  arm_inertia_kg_m2: 0.001072867
+  pendulum_mass_kg: 0.154
+  arm_radius_m: 0.156
+  pendulum_com_m: 0.065
+  pendulum_length_m: 0.135
+  pendulum_pivot_inertia_kg_m2: 0.00104715
+  arm_viscous_friction_n_m_s: 0.002
+  pendulum_viscous_friction_n_m_s: 0.0
+  pendulum_coulomb_friction_n_m: 0.00044
+  pendulum_coulomb_smoothing_rad_s: 0.01
+  gravity_m_s2: 9.80665

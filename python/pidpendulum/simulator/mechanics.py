@@ -39,6 +39,11 @@ class MechanicalParameters:
     arm_viscous_friction_n_m_s: float = 0.002
     # Preliminary hand-held video envelope fit; lower confidence than inertia.
     pendulum_viscous_friction_n_m_s: float = 0.00017
+    # Dry pivot friction. Zero preserves pre-characterization model behavior;
+    # measured profiles may enable the regularized Coulomb term explicitly.
+    pendulum_coulomb_friction_n_m: float = 0.0
+    # Velocity scale used to make Coulomb sign reversal numerically continuous.
+    pendulum_coulomb_smoothing_rad_s: float = 0.01
     # Standard gravity, not a locally measured value.
     gravity_m_s2: float = 9.80665
 
@@ -61,6 +66,10 @@ class MechanicalParameters:
             raise ValueError("arm friction must be nonnegative")
         if self.pendulum_viscous_friction_n_m_s < 0.0:
             raise ValueError("pendulum friction must be nonnegative")
+        if self.pendulum_coulomb_friction_n_m < 0.0:
+            raise ValueError("pendulum Coulomb friction must be nonnegative")
+        if self.pendulum_coulomb_smoothing_rad_s <= 0.0:
+            raise ValueError("Coulomb smoothing velocity must be positive")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -145,6 +154,7 @@ class ReducedFurutaPlant:
             0.5 * b * sine_double * theta_dot**2
             - d * sine
             - p.pendulum_viscous_friction_n_m_s * alpha_dot
+            + self.pendulum_friction_torque(alpha_dot)
             + external_torque[1]
         )
         accelerations = np.linalg.solve(
@@ -154,6 +164,39 @@ class ReducedFurutaPlant:
             [theta_dot, alpha_dot, accelerations[0], accelerations[1]],
             dtype=np.float64,
         )
+
+    def pendulum_friction_torque(self, velocity_rad_s):
+        """Return regularized Coulomb torque opposing pendulum velocity.
+
+        ``tanh`` approaches the measured constant-magnitude loss away from zero
+        while avoiding a discontinuous sign function inside fixed-step RK4.
+        This captures sliding friction but not exact zero-velocity stiction.
+        """
+        p = self.parameters
+        return -p.pendulum_coulomb_friction_n_m * math.tanh(
+            velocity_rad_s / p.pendulum_coulomb_smoothing_rad_s
+        )
+
+    def restrained_pendulum_derivative(self, position_rad, velocity_rad_s):
+        """Return scalar pendulum rate/acceleration with the arm rigidly fixed.
+
+        This reduction matches the passive characterization fixture and avoids
+        pretending the measured restraint behaves like a finite-gain motor.
+        """
+        p = self.parameters
+        gravity_torque = (
+            -p.pendulum_mass_kg
+            * p.gravity_m_s2
+            * p.pendulum_com_m
+            * math.sin(position_rad)
+        )
+        damping_torque = -p.pendulum_viscous_friction_n_m_s * velocity_rad_s
+        acceleration = (
+            gravity_torque
+            + damping_torque
+            + self.pendulum_friction_torque(velocity_rad_s)
+        ) / p.pendulum_pivot_inertia_kg_m2
+        return np.array([velocity_rad_s, acceleration], dtype=np.float64)
 
     def step_rk4(self, dt_s, torque_function):
         """Advance one deterministic fixed RK4 step.

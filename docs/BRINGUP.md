@@ -544,6 +544,26 @@ clear, and the cutoff is accessible before connecting the battery. The battery
 remains connected for the contiguous run; native STANDBY and measured settling
 separate pulses.
 
+For focused breakaway characterization, use the same command with
+`detached_arm_breakaway.yaml` and a distinct output directory:
+
+```sh
+sudo env PYTHONPATH="$PWD/python" python3 -m pidpendulum.motor_system_id \
+  --experiment config/motor_system_id/detached_arm_breakaway.yaml \
+  --execute \
+  --executable "$PWD/build/hardware/beaglebone_blue/runtime/pidpendulum_runtime_characterize" \
+  --runtime-config "$PWD/config/runtime/blue_dry_run.yaml" \
+  --output "$PWD/results/detached-arm-breakaway-RUN_ID"
+```
+
+This approximately four-minute profile runs 42 pulses: 8--15% duty in both
+directions, repeated in three deterministic randomized blocks. Pulse duration
+is 400 ms through 11% and decreases to 150/125/100 ms at 12/13/15%. A 4 rad/s
+abort rejects abnormal acceleration while allowing ordinary position-dependent
+breakaway; the earlier broad sweep already exercised 5.773 rad/s. Do not use the
+broad 130-pulse profile for this measurement; its condition spacing was meant
+for global dynamic fitting rather than resolving intermittent breakaway.
+
 Battery START admission remains a strict single in-range sample. During an
 active/settling run, the backend tolerates one isolated out-of-range ADC sample
 only after a known-good reading; a second consecutive violation latches a fault

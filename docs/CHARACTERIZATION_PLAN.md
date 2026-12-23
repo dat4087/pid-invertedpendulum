@@ -378,6 +378,266 @@ dropped records. The profile is therefore `dry_run_validated`, while
 `blue_motor_authorized` remains false pending progressively bounded powered
 position-loop tuning and measured return/hold acceptance.
 
+The first detached-arm powered qualification is separately allowlisted as
+`m1-arm-position-qualification-positive-v1`. It commands a fixed native 5
+degree minimum-jerk excursion over 1.5 seconds, returns over 1.5 seconds, and
+holds the captured starting position for 1 second. Native limits cap duty at
+5%, duty slew at 0.25/s, arm speed at 1 rad/s, and tracking error at 10 degrees.
+The recipe cannot change those controller constants from YAML. With the battery
+disconnected, the Blue build passed admission and correctly rejected START at
+0 V while retaining STANDBY, a stationary encoder, and zero faults.
+
+The first powered attempt completed without faults but produced no encoder
+motion: feedback peaked at 1.42% duty, below the fitted detached-arm breakaway
+range. The retained zero-motion log motivated fixed 4% directional static-
+friction feedforward outside a 0.333-degree quiet band. Final duty remains
+independently clamped at 5%, so compensation could not expand recipe authority
+or chatter at the returned position. A second powered run reached that 5% cap
+without encoder motion. The next reviewed step raises only the duty cap to
+7.5% and feedforward to 6%; trajectory, slew, speed, error, and timing bounds
+remain unchanged.
+
+The 7.5% run produced the first repeatable encoder transition at 6.73% applied
+duty but moved only one count (0.333 degrees). It completed with zero faults
+and zero dropped records; battery samples spanned 7.53--8.40 V. This directly
+measured static breakaway supersedes the earlier 3.8% model extrapolation for
+the present mechanism state. The next step raises the cap to 10% and fixed
+feedforward to 8%, while retaining every non-duty bound.
+
+The 10% run also completed with zero faults but no encoder motion, showing the
+single count observed at 7.5% was not a repeatable breakaway event. The next
+qualification uses the already characterized 12.5% system-identification level
+with 10.5% feedforward; it does not extrapolate beyond previously exercised
+detached-arm duty.
+
+The 12.5% qualification moved 28 encoder counts (9.33 degrees) and reached
+1.08 rad/s. It aborted during the return when the measured speed crossed the
+1 rad/s limit; no runtime fault occurred. This demonstrates that continuous
+breakaway feedforward is too aggressive after motion begins and that the
+original broad sweep does not resolve the intermittent low-duty transition.
+
+The follow-up `detached-arm-breakaway-v1` experiment therefore uses open-loop
+pulses at 8%, 9%, 10%, 11%, 12%, 13%, and 15% duty in both directions.
+Three deterministically randomized, sign-paired blocks produce 42 trials. Each
+pulse is followed by at least 5 s of settling, each block by at least 10 s, and
+the runner requires a stationary two-count/0.05 rad/s window before continuing.
+Native admission independently allowlists every sign and magnitude, limits arm
+speed to 4 rad/s, validates 6.5--8.5 V battery voltage, and returns M1 to
+STANDBY after every pulse. The data will estimate direction-specific breakaway
+probability, motion delay, initial acceleration, coast-down, and battery-voltage
+dependence without conflating those effects with a position controller.
+
+The first attempt completed both directions through 11%. The 8--10% trials
+produced at most one encoder count. Positive 11% moved 28 counts and peaked at
+0.967 rad/s, whereas negative 11% produced only count-scale motion. Positive
+12% then crossed the 1 rad/s abort at 215 ms, stopping the run as designed.
+The maintained profile retains 400 ms through 11% but limits 12%, 13%, and 15%
+to 150, 125, and 100 ms respectively. This preserves the observed early
+acceleration window while keeping the higher-duty energy exposure bounded.
+
+A second attempt showed that negative 11% could also cross 1 rad/s, depending
+on the starting rotor/mechanism position. Because 1 rad/s was rejecting normal
+breakaway rather than an anomalous response, the focused profile now uses a
+4 rad/s abort. This remains below the 5.773 rad/s already observed during the
+completed detached-arm broad sweep; duty and pulse-duration bounds are
+unchanged.
+
+The completed 4 rad/s run executed all 42 pulses with zero aborts, faults, or
+dropped log records. For analysis, breakaway means reaching at least two
+encoder counts (0.667 degrees) from the pulse-start count; single-count changes
+remain below that declaration threshold. Mean displacement below is the
+largest absolute departure from the start, including coast-down.
+
+| Duty | Direction | Breakaway trials | Mean onset | Mean displacement | Peak speed |
+| ---: | :---: | ---: | ---: | ---: | ---: |
+| 8% | - | 0/3 | -- | 0.0 counts | 0.000 rad/s |
+| 8% | + | 0/3 | -- | 1.0 counts | 0.259 rad/s |
+| 9% | - | 0/3 | -- | 0.3 counts | 0.259 rad/s |
+| 9% | + | 0/3 | -- | 1.0 counts | 0.259 rad/s |
+| 10% | - | 0/3 | -- | 0.3 counts | 0.259 rad/s |
+| 10% | + | 1/3 | 40.0 ms | 1.3 counts | 0.380 rad/s |
+| 11% | - | 2/3 | 45.0 ms | 16.0 counts | 1.138 rad/s |
+| 11% | + | 2/3 | 45.0 ms | 13.0 counts | 1.192 rad/s |
+| 12% | - | 2/3 | 50.0 ms | 6.7 counts | 0.764 rad/s |
+| 12% | + | 3/3 | 43.3 ms | 10.3 counts | 0.743 rad/s |
+| 13% | - | 3/3 | 48.3 ms | 8.7 counts | 0.774 rad/s |
+| 13% | + | 3/3 | 45.0 ms | 10.3 counts | 0.769 rad/s |
+| 15% | - | 3/3 | 36.7 ms | 10.3 counts | 0.924 rad/s |
+| 15% | + | 3/3 | 33.3 ms | 10.3 counts | 0.812 rad/s |
+
+Battery samples during DRIVE spanned 7.249--8.323 V. Reliable breakaway for
+this mechanism state requires about +12% or -13%; 11% is intermittent in both
+directions, demonstrating a rotor/mechanism-position effect that cannot be
+represented by one fixed directional threshold. The previously fitted
+directional Coulomb terms describe motion after breakaway and are therefore
+not replaced by these static-friction observations. Controller feedforward
+should use a bounded breakaway boost that decays after encoder motion begins,
+rather than applying the breakaway duty continuously.
+
+The native arm-position controller now implements that policy directly. A new
+directional request captures the encoder position and enables the configured
+boost; two counts (0.667 degrees) of measured travel disable it. Entering the
+quiet error band clears the direction state, and a later request or reversal
+can arm one new boost. Ordinary PD feedback remains active throughout, while
+duty magnitude and slew continue to be independently limited.
+
+The detached-pendulum `m1-arm-position-motion-boost-v1` qualification retains
+the earlier 5-degree, 1.5-second out-and-back trajectory. Its exact native
+allowlist permits +12%/-13% starting boosts within a 15% duty cap, 1 duty/s
+slew, and 2 rad/s speed abort. It must pass powered detached-pendulum return and
+hold tests before this behavior is promoted to the attached free-decay run.
+The established simulation profile still uses zero breakaway boost because the
+current plant model has moving Coulomb friction but no static stick/release
+state; applying hardware compensation to that incomplete model would create
+false overshoot. Static friction will be added as a separately validated model
+feature rather than silently retuning the existing dynamic fit.
+
+The first powered detached-pendulum motion-boost qualification completed the
+full 5-degree outbound, return, and hold sequence with zero faults, aborts, or
+dropped records. Full-rate evidence showed 13.70% peak applied duty, 0.724
+rad/s peak arm speed, and arm travel from -0.667 to +5.333 degrees relative to
+the captured start. Battery samples spanned 7.385--7.844 V. The final arm count
+exactly matched the captured reference. This qualifies the boost behavior for
+the next low-amplitude attached-pendulum position/hold trial; it does not yet
+authorize the longer repeated free-decay sequence.
+
+The first attached-pendulum trial completed without faults, aborts, or dropped
+records, but static friction stopped the arm near 3 degrees while the target
+continued toward 5 degrees. Full-rate evidence recorded 13.54% peak duty,
+0.801 rad/s peak speed, -0.333 to +3.000 degree arm travel, and pendulum ADC
+counts from 3876 to 3950. The arm returned within one count of its reference.
+This revealed that a single boost per direction is insufficient: the mechanism
+can stick again before completing a slow trajectory.
+
+The controller now re-arms the same-direction boost only when tracking error
+remains outside the quiet band and measured arm speed stays at or below 0.05
+rad/s for 100 ms. Any renewed two-count travel releases it again. Unit tests
+cover release during motion, absence of premature re-arm, timed stall re-arm,
+quiet-band reset, and direction reversal. The duty, slew, speed, error, and
+trajectory bounds are unchanged for the repeat attached qualification.
+
+The repeat attached trial reached 3.33 degrees, returned exactly to its
+captured arm count, and completed with zero faults or aborts. Peak sampled duty
+was 13.0%, peak sampled speed was 0.421 rad/s, and the pendulum ADC traversed
+3907--3949 counts. Although static loading still prevented the full 5-degree
+reference, the motion produced a measurable low-amplitude pendulum response
+and demonstrated stable return/hold control.
+
+The separately allowlisted `m1-attached-free-decay-capture-v1` recipe retains
+that qualified excitation and extends the stationary arm hold to a 35-second
+total armed interval. START additionally requires a valid pendulum ADC sample
+between 3900 and 3975 counts, placing the pendulum in its calibrated down arc.
+The native runtime continues logging arm state, raw ADC, duty, and battery at
+200 Hz while holding the captured arm reference; the same lease, 15% duty,
+1 duty/s slew, 2 rad/s speed, battery, and STANDBY bounds remain in force. This
+first capture is a single low-amplitude evidence run, not authorization for the
+eventual repeated/amplitude-varied campaign.
+
+The first 35-second capture completed with 8,308 telemetry records, zero
+dropped records, zero faults, and exact arm-count hold after return. Raw ADC
+counts spanned 3823--3965 over the complete excitation and 3902--3961 during
+the initial hold/decay window. A five-sample median filter followed by a robust
+damped-sinusoid fit over elapsed time 3.01--4.50 s gave
+
+`count(t) = c0 + exp(-lambda*t) * (A*cos(2*pi*f_d*t) + B*sin(2*pi*f_d*t))`
+
+with damped frequency 1.531 Hz, decay rate 1.116 1/s, and 1.56-count RMS
+residual. The corresponding damped period is 0.653 s; the inferred undamped
+small-angle period is 0.649 s and damping ratio is approximately 0.115. The
+cardinal calibration's fitted slope is -675.45 counts/rad, making the fitted
+initial oscillation amplitude about 3.04 degrees. The implied pendulum pivot
+inertia from measured mass and COM is 0.001047 kg m^2, within 1.2% of the
+existing 0.00106 kg m^2 estimate derived from video.
+
+The exponential damping value is only an equivalent small-amplitude result:
+the envelope collapses to count-scale motion after roughly two cycles, which
+is consistent with substantial Coulomb/static pivot friction. It must not yet
+replace the existing viscous coefficient. Repeated captures at several larger
+initial amplitudes are required to separate amplitude-independent loss per
+cycle from velocity-proportional damping and to quantify trial variation.
+
+The next tier is separately allowlisted as
+`m1-attached-free-decay-medium-v1`. It changes only the native arm reference
+from 5 to 10 degrees; the 1.5-second outbound/return timing, 35-second capture,
+15% duty, 1 duty/s slew, 2 rad/s speed abort, down-angle START gate, battery
+bounds, and STANDBY termination are unchanged. Promotion to a still larger
+tier depends on clean completion and a measurably larger pendulum decay rather
+than assuming arm-reference angle maps directly to pendulum amplitude.
+
+The medium capture returned and held the exact arm count and retained 31.65 s
+of decay data, but a 1.43 V battery sample latched the voltage fault 0.35 s
+before scheduled completion. No log records were dropped. The valid window's
+robust fit produced only 2.88 degrees initial pendulum amplitude, versus 3.04
+degrees for the low tier, despite the arm reaching approximately 10.3 degrees.
+Its fitted damped period was 0.660 s and equivalent damping ratio was 0.150.
+Thus larger arm travel does not reliably establish a chosen pendulum release
+angle, and this tier is not promoted further.
+
+The next method holds the arm fixed and uses a measured manual pendulum release.
+`m1-manual-free-decay-10deg-v1` accepts START only with ADC count 3780--3850,
+centered on the approximately +10-degree count of 3815 derived from the fitted
+-675.45 count/rad slope. Native arm excursion is exactly zero; position hold,
+35-second logging, duty/slew/speed/battery bounds, and terminal STANDBY remain
+unchanged. The release cue establishes the experiment epoch, and subsequent
+5- and 20-degree recipes will be added only after this method is validated.
+
+The first accepted manual 10-degree release completed all 35.005 s with zero
+faults, aborts, or dropped records. The fitted initial amplitude was 10.21
+degrees, validating the ADC-based placement method. A robust exponential-sine
+fit from 0.515--4.50 s produced 1.603 Hz damped frequency, 0.624 s damped
+period, 1.057 1/s decay rate, and 0.104 equivalent damping ratio, but residual
+error increased to 6.81 counts. The arm moved from -7 to +4 encoder counts
+relative to its captured reference (3.67 degrees peak-to-peak) as it reacted to
+pendulum torque. That base motion is large enough to bias both frequency and
+damping; the apparent shorter period at larger amplitude is contrary to the
+isolated simple-pendulum trend and confirms the fit is coupled, not a clean
+free-pendulum estimate.
+
+The manual placement/release method is therefore validated, but additional
+amplitude tiers are paused until the arm boundary is improved. Preferred
+measurement is a mechanically locked arm with motor disabled. If a rigid lock
+is impractical, a separately qualified stiffer active-hold controller must
+limit reaction to at most one encoder count, and analysis must retain measured
+arm motion as an input rather than treating the pivot as inertial ground.
+
+A passive retry used a physical arm restraint, battery disconnected, motor
+never armed, and the same 200 Hz native sensor logger. The arm encoder remained
+exactly constant for all 5,213 telemetry records, validating the restraint.
+The recorded release fit to 6.42 degrees initial amplitude, 1.548 Hz damped
+frequency, 0.646 s damped period, 0.538 1/s decay rate, and 0.055 equivalent
+damping ratio with 3.87-count RMS residual. The inferred undamped period was
+0.645 s. This agrees closely with the original video-derived 0.652 s period and
+removes the active-hold trial's nonphysical amplitude trend. Physical arm
+restraint with passive logging is therefore the preferred pendulum free-decay
+method; repetitions and larger measured releases remain necessary for a
+Coulomb-plus-viscous friction fit.
+
+The restrained repeat also held the arm at one exact encoder count for all
+5,450 records. Its fitted initial amplitude was 5.74 degrees, damped period
+0.64595 s, decay rate 0.672 1/s, equivalent damping ratio 0.069, and fit
+residual 4.21 counts. The two restrained periods differ by only 0.00024 s
+(0.04%), demonstrating excellent frequency repeatability. The smaller release
+showed the larger equivalent damping ratio, the expected signature when a
+roughly amplitude-independent Coulomb loss contributes alongside viscous loss.
+A restrained release near 15 degrees is the next useful point for separating
+those terms.
+
+The larger restrained release fit to 14.69 degrees initial amplitude, 1.547 Hz
+damped frequency, 0.64659 s period, 0.146 1/s decay rate, 0.015 equivalent
+damping ratio, and 3.42-count RMS residual. The arm encoder again remained
+exactly constant. Across all three restrained traces, detected turning-point
+amplitude decreased by 0.518 +/- 0.188 degrees per half-cycle (median 0.500
+degrees), or about 1.04 degrees per full cycle. A constrained nonnegative
+viscous-plus-constant-loss fit places essentially all presently resolved loss
+in the constant term. Using small-angle stiffness `m*g*l` and half-cycle work
+gives an estimated pivot Coulomb torque of approximately 0.00044 N m.
+
+This is the first direct friction estimate suitable for a Coulomb/stiction
+pendulum-pivot model. The existing 0.00017 N m s viscous coefficient was fitted
+before a Coulomb term existed and should be treated as an equivalent placeholder,
+not added unchanged to the new dry-friction estimate. Simulator changes require
+a separate model version and validation against all three retained traces.
+
 ## 8. Timing and runtime characterization
 
 | ID | Measurement | Procedure | Required output / acceptance |

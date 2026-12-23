@@ -102,7 +102,14 @@ ArmPositionExcitationController make_arm_position_excitation(
     const double sample_period_s, const double excursion_rad,
     const double outbound_duration_s, const double return_duration_s,
     const double position_gain_duty_per_rad,
-    const double velocity_gain_duty_per_rad_s, const double maximum_duty,
+    const double velocity_gain_duty_per_rad_s,
+    const double positive_breakaway_duty,
+    const double negative_breakaway_duty,
+    const double breakaway_activation_error_rad,
+    const double breakaway_release_motion_rad,
+    const double breakaway_rearm_stationary_s,
+    const double breakaway_stationary_velocity_rad_s,
+    const double maximum_duty,
     const double maximum_duty_rate_per_s,
     const double maximum_position_error_rad,
     const double maximum_arm_velocity_rad_s)
@@ -114,6 +121,13 @@ ArmPositionExcitationController make_arm_position_excitation(
     config.return_duration_s = return_duration_s;
     config.position_gain_duty_per_rad = position_gain_duty_per_rad;
     config.velocity_gain_duty_per_rad_s = velocity_gain_duty_per_rad_s;
+    config.positive_breakaway_duty = positive_breakaway_duty;
+    config.negative_breakaway_duty = negative_breakaway_duty;
+    config.breakaway_activation_error_rad = breakaway_activation_error_rad;
+    config.breakaway_release_motion_rad = breakaway_release_motion_rad;
+    config.breakaway_rearm_stationary_s = breakaway_rearm_stationary_s;
+    config.breakaway_stationary_velocity_rad_s =
+        breakaway_stationary_velocity_rad_s;
     config.maximum_duty = maximum_duty;
     config.maximum_duty_rate_per_s = maximum_duty_rate_per_s;
     config.maximum_position_error_rad = maximum_position_error_rad;
@@ -187,6 +201,14 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
              py::arg("return_duration_s") = 0.75,
              py::arg("position_gain_duty_per_rad") = 0.30,
              py::arg("velocity_gain_duty_per_rad_s") = 0.05,
+             py::arg("positive_breakaway_duty") = 0.0,
+             py::arg("negative_breakaway_duty") = 0.0,
+             py::arg("breakaway_activation_error_rad") =
+                 0.005817764173314432,
+             py::arg("breakaway_release_motion_rad") =
+                 0.011635528346628864,
+             py::arg("breakaway_rearm_stationary_s") = 0.10,
+             py::arg("breakaway_stationary_velocity_rad_s") = 0.05,
              py::arg("maximum_duty") = 0.15,
              py::arg("maximum_duty_rate_per_s") = 1.0,
              py::arg("maximum_position_error_rad") = 0.35,
@@ -208,7 +230,10 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
             &ArmPositionExcitationController::target_position_rad)
         .def_property_readonly(
             "target_velocity_rad_s",
-            &ArmPositionExcitationController::target_velocity_rad_s);
+            &ArmPositionExcitationController::target_velocity_rad_s)
+        .def_property_readonly(
+            "breakaway_active",
+            &ArmPositionExcitationController::breakaway_active);
 
     py::class_<ObserverLqrBalanceController>(module,
                                              "ObserverLqrBalanceController")
