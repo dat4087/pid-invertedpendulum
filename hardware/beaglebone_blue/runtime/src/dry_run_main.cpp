@@ -63,6 +63,7 @@ struct Options {
     RuntimeProcessConfig runtime {};
     bool arm_excitation = false;
     std::string log_path {};
+    std::string excitation_profile {"pos2p5"};
 };
 
 /// Parse bounded options before locking memory or granting runtime authority.
@@ -101,6 +102,13 @@ Options parse_options(const int argc, char* argv[])
 #endif
         } else if (argument == "--log" && index + 1 < argc) {
             options.log_path = argv[++index];
+        } else if (argument == "--excitation-profile" && index + 1 < argc) {
+#if defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
+            options.excitation_profile = argv[++index];
+#else
+            throw std::runtime_error(
+                "excitation profiles require the motor excursion runtime");
+#endif
         } else if (argument == "--deadline-tolerance-ms" && index + 1 < argc) {
             const auto milliseconds = std::stoll(argv[++index]);
             if (milliseconds < 0 || milliseconds > 60'000) {
@@ -113,6 +121,7 @@ Options parse_options(const int argc, char* argv[])
                 "[--ticks N] [--lock PATH] [--socket PATH] "
                 "[--controller pulse|arm-excitation] "
                 "[--log PATH] "
+                "[--excitation-profile NAME] "
                 "[--require-realtime] "
                 "[--deadline-tolerance-ms N]");
         }
@@ -391,12 +400,23 @@ int run(const Options& options)
     // contribute actuator intent in either E1/AI0 qualification stage.
     BoundedPulseController controller(
         BoundedPulseConfig {0.05, 0.1, 5.0, BridgeMode::standby});
-    ArmPositionExcitationController excitation_controller(
+    ArmPositionExcitationConfig excitation_config =
 #if defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
-        ninth_supervised_motor_excursion());
+        ninth_supervised_motor_excursion();
 #else
-        ArmPositionExcitationConfig {});
+        ArmPositionExcitationConfig {};
 #endif
+    const char* excitation_recipe_id =
+        "supervised-coupled-excitation-2p5deg-v9";
+#if defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
+    if (!compound_excitation_profile(options.excitation_profile,
+                                     excitation_config,
+                                     excitation_recipe_id)) {
+        std::cerr << "unknown allowlisted excitation profile\n";
+        return EXIT_FAILURE;
+    }
+#endif
+    ArmPositionExcitationController excitation_controller(excitation_config);
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
     Controller& selected_controller = disabled_controller;
@@ -454,7 +474,7 @@ int run(const Options& options)
 #if defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
                 "supervised-motor-standby-v1",
 #elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
-                "supervised-coupled-excitation-2p5deg-v9",
+                excitation_recipe_id,
 #elif defined(PIDPENDULUM_SENSOR_RUNTIME)
                 "supervised-sensor-estimator-v1",
 #else
@@ -568,7 +588,7 @@ int run(const Options& options)
             telemetry, result, mode, lease, configured, realtime,
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
-            nullptr, estimator.initialized());
+            nullptr, nonlinear_estimator.initialized());
 #else
             options.arm_excitation ? &excitation_controller : nullptr);
 #endif
@@ -585,7 +605,7 @@ int run(const Options& options)
             record.configured = configured;
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
-            record.estimator_primed = estimator.initialized();
+            record.estimator_primed = nonlinear_estimator.initialized();
             record.recipe_complete = false;
             record.recipe_aborted = false;
             record.elapsed_drive_s = 0.0;

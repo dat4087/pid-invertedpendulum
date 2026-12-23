@@ -7,6 +7,7 @@
 #include <pidpendulum/arm_position_excitation.hpp>
 
 #include <cmath>
+#include <string_view>
 
 namespace pidpendulum {
 
@@ -106,6 +107,40 @@ inline ArmPositionExcitationConfig ninth_supervised_motor_excursion() noexcept
     auto config = seventh_supervised_motor_excursion();
     config.excursion_rad = 2.5 * std::acos(-1.0) / 180.0;
     return config;
+}
+
+/// Resolve one fixed signed target for the staged coupled-excitation sweep.
+inline bool compound_excitation_profile(
+    const std::string_view name, ArmPositionExcitationConfig& config,
+    const char*& recipe_id) noexcept
+{
+    // Bind each accepted CLI spelling to fixed signed authority and evidence ID.
+    struct Entry {
+        std::string_view name;
+        double signed_degrees;
+        const char* recipe_id;
+    };
+    constexpr Entry entries[] = {
+        {"pos2p5", 2.5, "supervised-coupled-sweep-pos2p5-v1"},
+        {"neg2p5", -2.5, "supervised-coupled-sweep-neg2p5-v1"},
+        {"pos3", 3.0, "supervised-coupled-sweep-pos3-v1"},
+        {"neg3", -3.0, "supervised-coupled-sweep-neg3-v1"},
+        {"pos4", 4.0, "supervised-coupled-sweep-pos4-v1"},
+        {"neg4", -4.0, "supervised-coupled-sweep-neg4-v1"},
+        {"pos5", 5.0, "supervised-coupled-sweep-pos5-v1"},
+        {"neg5", -5.0, "supervised-coupled-sweep-neg5-v1"},
+    };
+    // A linear startup-only lookup keeps the real-time controller path unchanged.
+    for (const auto& entry : entries) {
+        if (entry.name == name) {
+            config = seventh_supervised_motor_excursion();
+            config.excursion_rad =
+                entry.signed_degrees * std::acos(-1.0) / 180.0;
+            recipe_id = entry.recipe_id;
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace pidpendulum

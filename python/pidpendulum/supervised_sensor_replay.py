@@ -40,6 +40,14 @@ def load_supervised_sensor_log(path):
             "supervised-motor-excursion-2deg-extended-hold-v7",
             "supervised-motor-excursion-2deg-one-count-v8",
             "supervised-coupled-excitation-2p5deg-v9",
+            "supervised-coupled-sweep-pos2p5-v1",
+            "supervised-coupled-sweep-neg2p5-v1",
+            "supervised-coupled-sweep-pos3-v1",
+            "supervised-coupled-sweep-neg3-v1",
+            "supervised-coupled-sweep-pos4-v1",
+            "supervised-coupled-sweep-neg4-v1",
+            "supervised-coupled-sweep-pos5-v1",
+            "supervised-coupled-sweep-neg5-v1",
         }
     ):
         raise ValueError("incompatible supervised sensor metadata")
@@ -296,6 +304,14 @@ def main(argv=None):
             "supervised-motor-excursion-2deg-extended-hold-v7": 0.20,
             "supervised-motor-excursion-2deg-one-count-v8": 0.20,
             "supervised-coupled-excitation-2p5deg-v9": 0.20,
+            "supervised-coupled-sweep-pos2p5-v1": 0.20,
+            "supervised-coupled-sweep-neg2p5-v1": 0.20,
+            "supervised-coupled-sweep-pos3-v1": 0.20,
+            "supervised-coupled-sweep-neg3-v1": 0.20,
+            "supervised-coupled-sweep-pos4-v1": 0.20,
+            "supervised-coupled-sweep-neg4-v1": 0.20,
+            "supervised-coupled-sweep-pos5-v1": 0.20,
+            "supervised-coupled-sweep-neg5-v1": 0.20,
         }.get(_metadata["recipe_id"], 0.0),
         encoder_anchored_arm=(
             _metadata["recipe_id"]
@@ -304,6 +320,14 @@ def main(argv=None):
                 "supervised-motor-excursion-2deg-extended-hold-v7",
                 "supervised-motor-excursion-2deg-one-count-v8",
                 "supervised-coupled-excitation-2p5deg-v9",
+                "supervised-coupled-sweep-pos2p5-v1",
+                "supervised-coupled-sweep-neg2p5-v1",
+                "supervised-coupled-sweep-pos3-v1",
+                "supervised-coupled-sweep-neg3-v1",
+                "supervised-coupled-sweep-pos4-v1",
+                "supervised-coupled-sweep-neg4-v1",
+                "supervised-coupled-sweep-pos5-v1",
+                "supervised-coupled-sweep-neg5-v1",
             }
         ),
     )

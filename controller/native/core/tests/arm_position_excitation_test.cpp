@@ -298,6 +298,24 @@ void test_ninth_supervised_motor_excursion_only_increases_target()
            prior.breakaway_activation_error_rad);
 }
 
+/// Accept only the eight reviewed signed compound-experiment targets.
+void test_compound_excitation_profiles_are_strictly_allowlisted()
+{
+    const char* recipe_id = nullptr;
+    pidpendulum::ArmPositionExcitationConfig config {};
+    assert(pidpendulum::compound_excitation_profile("pos5", config, recipe_id));
+    assert(std::abs(config.excursion_rad -
+                    5.0 * std::acos(-1.0) / 180.0) < 1.0e-12);
+    assert(std::string_view(recipe_id) ==
+           "supervised-coupled-sweep-pos5-v1");
+    assert(pidpendulum::compound_excitation_profile("neg2p5", config,
+                                                    recipe_id));
+    assert(std::abs(config.excursion_rad +
+                    2.5 * std::acos(-1.0) / 180.0) < 1.0e-12);
+    assert(!pidpendulum::compound_excitation_profile("pos6", config,
+                                                     recipe_id));
+}
+
 } // namespace
 
 /// Run fixed allocation-free excitation controller contract vectors.
@@ -317,5 +335,6 @@ int main()
     test_seventh_supervised_motor_excursion_only_extends_hold();
     test_eighth_supervised_motor_excursion_tunes_one_count_behavior();
     test_ninth_supervised_motor_excursion_only_increases_target();
+    test_compound_excitation_profiles_are_strictly_allowlisted();
     return 0;
 }

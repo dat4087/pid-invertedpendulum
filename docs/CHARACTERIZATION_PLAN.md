@@ -578,6 +578,42 @@ pendulum estimate remained valid, with zero validity recoveries and zero large
 ADC jumps. This is the clean small-amplitude coupled-excitation baseline for
 scaling pendulum energy and testing estimator behavior nearer the dead zone.
 
+The next compound experiment uses one native executable with a strict allowlist
+of signed 2.5, 3, 4, and 5 degree targets. Its deterministic plan first runs an
+ascending qualification ladder, then permits two seeded randomized blocks only
+if every qualification passes. A motor-disabled supervised sensor daemon checks
+one second of raw encoder stability, quiet downward ADC, and battery bounds
+after a 10 s inter-trial pause. The runner stops on any settling failure, native
+fault, controller abort, incomplete HOLD, or dropped record. Raw encoder
+stability is authoritative for admission because the nonlinear estimator can
+predict nonzero arm velocity while E1 is stationary.
+
+The first ladder qualified both signs at 2.5, 3, and 4 degrees; all six trials
+returned exactly to their captured arm count. Peak measured-filtered arm speed
+ranged from 0.510 to 0.835 rad/s and peak travel from 9 to 18 counts. The +5
+degree trial safely aborted at 1.118 rad/s after 19 counts, with no runtime
+fault, so -5 degrees and randomized blocks were not attempted. Across the
+ladder, raw pendulum ADC stayed within 3857--4035 and recorded no adjacent jump
+greater than 1000 counts. Nevertheless, nonlinear pendulum validity was lost
+without recovery in otherwise successful -2.5, +3, and -4 degree trials (571,
+409, and 614 invalid samples respectively). This failure occurred without an
+electrical dead-zone jump: innovation gating/reacquisition is now the blocker.
+The qualified excitation envelope is +/-4 degrees, and randomized repeats wait
+for estimator recovery improvements rather than collecting knowingly invalid
+state trajectories.
+
+On Blue, generate the reviewed plan without motor authority by omitting
+`--execute`; add it only for an attended run after both executables are built:
+
+```sh
+PYTHONPATH=python python3 -m pidpendulum.coupled_excitation_sweep \
+  --executable build/hardware/beaglebone_blue/runtime/pidpendulum_supervised_motor_excursion_runtime \
+  --sensor-executable build/hardware/beaglebone_blue/runtime/pidpendulum_supervised_sensor_runtime \
+  --runtime-config config/runtime/blue_dry_run.yaml \
+  --output results/coupled-excitation-RUN_ID \
+  --execute
+```
+
 The first detached-arm powered qualification is separately allowlisted as
 `m1-arm-position-qualification-positive-v1`. It commands a fixed native 5
 degree minimum-jerk excursion over 1.5 seconds, returns over 1.5 seconds, and
