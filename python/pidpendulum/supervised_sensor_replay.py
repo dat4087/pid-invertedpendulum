@@ -38,6 +38,7 @@ def load_supervised_sensor_log(path):
             "supervised-motor-excursion-2deg-20p-v5",
             "supervised-motor-excursion-2deg-encoder-anchor-v6",
             "supervised-motor-excursion-2deg-extended-hold-v7",
+            "supervised-motor-excursion-2deg-one-count-v8",
         }
     ):
         raise ValueError("incompatible supervised sensor metadata")
@@ -250,12 +251,14 @@ def main(argv=None):
             "supervised-motor-excursion-2deg-20p-v5": 0.20,
             "supervised-motor-excursion-2deg-encoder-anchor-v6": 0.20,
             "supervised-motor-excursion-2deg-extended-hold-v7": 0.20,
+            "supervised-motor-excursion-2deg-one-count-v8": 0.20,
         }.get(_metadata["recipe_id"], 0.0),
         encoder_anchored_arm=(
             _metadata["recipe_id"]
             in {
                 "supervised-motor-excursion-2deg-encoder-anchor-v6",
                 "supervised-motor-excursion-2deg-extended-hold-v7",
+                "supervised-motor-excursion-2deg-one-count-v8",
             }
         ),
     )

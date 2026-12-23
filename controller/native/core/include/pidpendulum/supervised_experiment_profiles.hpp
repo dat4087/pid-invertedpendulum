@@ -6,6 +6,8 @@
 
 #include <pidpendulum/arm_position_excitation.hpp>
 
+#include <cmath>
+
 namespace pidpendulum {
 
 /// Return the immutable first 2-degree, 5%-duty M1 excursion profile.
@@ -84,5 +86,18 @@ inline ArmPositionExcitationConfig seventh_supervised_motor_excursion() noexcept
 
 /// Stop v7 after its 2 s trajectory plus 1.5 s of HOLD observation.
 inline constexpr double seventh_supervised_motor_excursion_stop_s = 3.5;
+
+/// Reduce stick-slip kicks to encoder resolution for the final servo trial.
+inline ArmPositionExcitationConfig eighth_supervised_motor_excursion() noexcept
+{
+    auto config = seventh_supervised_motor_excursion();
+    // One count releases the 20% breakaway effort. A slightly wider quiet band
+    // treats the encoder's +/-one-count hold resolution as settled instead of
+    // repeatedly commanding another full static-friction kick.
+    config.breakaway_release_motion_rad =
+        2.0 * std::acos(-1.0) / 1080.0;
+    config.breakaway_activation_error_rad = 0.006;
+    return config;
+}
 
 } // namespace pidpendulum

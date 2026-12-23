@@ -270,6 +270,19 @@ void test_seventh_supervised_motor_excursion_only_extends_hold()
     assert(pidpendulum::seventh_supervised_motor_excursion_stop_s == 3.5);
 }
 
+/// Freeze v8's encoder-resolution release and no-chatter quiet band.
+void test_eighth_supervised_motor_excursion_tunes_one_count_behavior()
+{
+    const auto config = pidpendulum::eighth_supervised_motor_excursion();
+    const double radians_per_count = 2.0 * std::acos(-1.0) / 1080.0;
+    assert(std::abs(config.breakaway_release_motion_rad - radians_per_count) <
+           1.0e-12);
+    assert(config.breakaway_activation_error_rad > radians_per_count);
+    assert(config.breakaway_activation_error_rad < 2.0 * radians_per_count);
+    assert(config.maximum_duty == 0.20);
+    assert(config.maximum_duty_rate_per_s == 1.0);
+}
+
 } // namespace
 
 /// Run fixed allocation-free excitation controller contract vectors.
@@ -287,5 +300,6 @@ int main()
     test_fourth_supervised_motor_excursion_uses_full_bounded_boost();
     test_fifth_supervised_motor_excursion_uses_characterized_20_percent();
     test_seventh_supervised_motor_excursion_only_extends_hold();
+    test_eighth_supervised_motor_excursion_tunes_one_count_behavior();
     return 0;
 }

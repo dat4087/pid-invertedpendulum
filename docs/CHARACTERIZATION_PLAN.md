@@ -549,6 +549,18 @@ below 1.18e-7. The prior one-degree terminal error was therefore insufficient
 observation time, not a persistent position offset; remaining work is reducing
 stick-slip overshoot and HOLD chatter before scaling the excitation.
 
+V8 tested the final focused servo refinement: release breakaway after one E1
+count and treat a one-count error as settled, with all authority and timing
+unchanged. It reduced peak excursion from 11 to 10 counts, peak applied duty
+from 20% to 15.413%, and peak speed from 0.738 to 0.668 rad/s. However, it was
+unable to return against the attached pendulum load: HOLD varied across three
+counts and finished 9 counts (3.0 degrees) from reference despite no runtime
+fault or controller abort. The one-count kick moves the arm briefly but releases
+before overcoming coupled restoring load. V8 is rejected; V7's two-count
+release and extended HOLD remain the qualified supervised position baseline.
+Further work moves to controlled pendulum excitation rather than optimizing a
+standalone arm-position servo.
+
 The first detached-arm powered qualification is separately allowlisted as
 `m1-arm-position-qualification-positive-v1`. It commands a fixed native 5
 degree minimum-jerk excursion over 1.5 seconds, returns over 1.5 seconds, and
