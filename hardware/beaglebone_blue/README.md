@@ -84,7 +84,7 @@ These are ARM GCC/libm versus Apple Silicon tolerances; same-host native parity
 continues to use the much tighter regression threshold.
 
 The estimator clears pendulum validity after 20 consecutive innovation
-rejections. Recovery requires six consistent samples outside a 64-count guard
+rejections. Recovery requires six consistent samples outside a 256-count guard
 at each ADC rail, with no adjacent decoded step above 0.15 rad. These are
 provisional fail-closed/reacquisition settings pending free-motion validation.
 

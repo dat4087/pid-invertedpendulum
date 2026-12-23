@@ -2563,7 +2563,7 @@ Prediction validity is now explicitly bounded across sustained inconsistent
 measurements. Twenty consecutive rejected pendulum observations (100 ms at the
 nominal rate) clear pendulum position/rate validity even if covariance alone
 remains small. Reacquisition requires six consecutive mutually consistent ADC
-samples, excludes the outer 64 codes at both rails, and limits adjacent decoded
+samples, excludes the outer 256 codes at both rails, and limits adjacent decoded
 motion to 0.15 rad. On success it resets pendulum position and finite-difference
 rate, removes cross-covariance involving those two states, and restores their
 measurement/initial rate variance. These thresholds are provisional safety
@@ -2580,6 +2580,23 @@ Accepted post-correction angle residual was 0.00032 rad median, 0.0036 rad p99,
 and 0.0077 rad maximum. This validates timing/parity and bounded prediction for
 this release, but not absolute estimator accuracy because no independent angle
 reference was recorded.
+
+The first deliberate reacquisition test invalidated twice, but the provisional
+64-count rail guard allowed recovery at ADC 4030 and 68, immediately adjacent
+to its boundary and too close to the observed gap. Replay with a 256-count guard
+delayed recovery to ADC 3836 and kept the later continuously forced sequence
+invalid. The default guard is therefore 256 counts (about 22.5 degrees of ADC
+span at each endpoint). It affects only recovery after invalidation; ordinary
+innovation-gated tracking can still use measurements throughout the track.
+
+The 256-count confirmation run passed the intended fail-closed sequence.
+Pendulum validity cleared during sustained gap rejection, remained invalid for
+300 ms, and reacquired at ADC 3819, which is 276 counts from the upper rail and
+outside the exclusion. Three subsequent 30 ms invalid intervals occurred while
+the pendulum was moved toward its hold position because covariance temporarily
+exceeded its limit; each recovered after consistent measurements. Across 3,000
+samples, ARM/Python replay retained identical decisions with maximum differences
+of 2.7e-10 rad and 3.3e-8 rad/s.
 
 With this estimator, neither 35% nor 40% loses pendulum validity in the modeled
 gap. The 35% case reaches nearly twice upright energy but remains in continuous

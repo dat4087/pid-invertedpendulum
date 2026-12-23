@@ -181,7 +181,9 @@ reacquisition after a long rejection sequence.
 
 The first bounded policy invalidates pendulum state after 20 consecutive
 rejections and reacquires only after six mutually consistent non-rail samples.
-The rail exclusion is 64 ADC codes at each endpoint and the maximum adjacent
+The initial 64-count rail exclusion reacquired at ADC 4030 and 68 during the
+first forced test, too close to the observed gap. The revised exclusion is 256
+codes at each endpoint; the maximum adjacent
 decoded step is 0.15 rad. PEN-009 free-motion analysis must measure false
 reacquisition, recovery delay, and recovery angle/rate error before these values
 can be treated as characterized.
@@ -195,6 +197,14 @@ position difference. Accepted post-correction residual was 0.00032 rad median,
 0.0036 rad p99, and 0.0077 rad maximum. These residuals measure internal
 measurement agreement, not error from physical truth; an independent angle
 reference remains required for final covariance and recovery qualification.
+
+The 256-count guard confirmation produced the intended hardware lifecycle:
+validity cleared after sustained rejection, stayed invalid for 300 ms, and
+reacquired at ADC 3819 (276 counts below full scale). Three later 30 ms
+covariance-qualified invalid intervals recovered while moving to the hold
+position. Native/Python decisions matched across all 3,000 samples. This
+qualifies the provisional invalidation/reacquisition mechanism, while absolute
+angle/rate recovery error still awaits an independent reference.
 
 Simulation regressions now include reversals from both gap edges at multiple
 depths and speeds, including unmodeled velocity reversal. They preserve the

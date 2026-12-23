@@ -301,7 +301,7 @@ class NonlinearModelStateEstimator:
         maximum_consecutive_pendulum_rejections=20,
         pendulum_reacquisition_samples=6,
         maximum_pendulum_reacquisition_step_rad=0.15,
-        pendulum_reacquisition_endpoint_guard_counts=64,
+        pendulum_reacquisition_endpoint_guard_counts=256,
     ):
         self.parameters = sensor_parameters or SensorParameters()
         self.plant_parameters = plant_parameters or MechanicalParameters()
