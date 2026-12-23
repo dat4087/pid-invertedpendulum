@@ -100,4 +100,12 @@ inline ArmPositionExcitationConfig eighth_supervised_motor_excursion() noexcept
     return config;
 }
 
+/// Excite coupled pendulum motion using the qualified v7 servo behavior.
+inline ArmPositionExcitationConfig ninth_supervised_motor_excursion() noexcept
+{
+    auto config = seventh_supervised_motor_excursion();
+    config.excursion_rad = 2.5 * std::acos(-1.0) / 180.0;
+    return config;
+}
+
 } // namespace pidpendulum

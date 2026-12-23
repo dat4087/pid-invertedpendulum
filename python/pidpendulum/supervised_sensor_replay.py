@@ -39,6 +39,7 @@ def load_supervised_sensor_log(path):
             "supervised-motor-excursion-2deg-encoder-anchor-v6",
             "supervised-motor-excursion-2deg-extended-hold-v7",
             "supervised-motor-excursion-2deg-one-count-v8",
+            "supervised-coupled-excitation-2p5deg-v9",
         }
     ):
         raise ValueError("incompatible supervised sensor metadata")
@@ -83,6 +84,14 @@ def verify_supervised_sensor_log(
     anchor_zero_count = None
     anchor_previous_count = None
     anchor_filtered_velocity_rad_s = 0.0
+    pendulum_valid_sample_count = 0
+    pendulum_invalid_sample_count = 0
+    pendulum_validity_recovery_count = 0
+    previous_pendulum_valid = None
+    minimum_pendulum_adc_count = None
+    maximum_pendulum_adc_count = None
+    pendulum_adc_jump_count = 0
+    previous_pendulum_adc_count = None
     for record in telemetry:
         if record.get("faults", 0):
             runtime_fault_sample_count += 1
@@ -109,6 +118,34 @@ def verify_supervised_sensor_log(
             anchor_filtered_velocity_rad_s = 0.0
             segment_count += 1
         if armed:
+            pendulum_valid = (
+                record["state_validity"]
+                & int(Validity.PENDULUM_POSITION | Validity.PENDULUM_VELOCITY)
+            ) == int(Validity.PENDULUM_POSITION | Validity.PENDULUM_VELOCITY)
+            if pendulum_valid:
+                pendulum_valid_sample_count += 1
+                if previous_pendulum_valid is False:
+                    pendulum_validity_recovery_count += 1
+            else:
+                pendulum_invalid_sample_count += 1
+            previous_pendulum_valid = pendulum_valid
+            adc_count = record["pendulum_adc"]
+            minimum_pendulum_adc_count = (
+                adc_count
+                if minimum_pendulum_adc_count is None
+                else min(minimum_pendulum_adc_count, adc_count)
+            )
+            maximum_pendulum_adc_count = (
+                adc_count
+                if maximum_pendulum_adc_count is None
+                else max(maximum_pendulum_adc_count, adc_count)
+            )
+            if (
+                previous_pendulum_adc_count is not None
+                and abs(adc_count - previous_pendulum_adc_count) > 1000
+            ):
+                pendulum_adc_jump_count += 1
+            previous_pendulum_adc_count = adc_count
             if initial_arm_count is None:
                 initial_arm_count = record["arm_count"]
             final_arm_count = record["arm_count"]
@@ -232,6 +269,12 @@ def verify_supervised_sensor_log(
         "initial_arm_count": initial_arm_count,
         "final_arm_count": final_arm_count,
         "peak_arm_displacement_counts": peak_arm_displacement_counts,
+        "pendulum_valid_sample_count": pendulum_valid_sample_count,
+        "pendulum_invalid_sample_count": pendulum_invalid_sample_count,
+        "pendulum_validity_recovery_count": pendulum_validity_recovery_count,
+        "minimum_pendulum_adc_count": minimum_pendulum_adc_count,
+        "maximum_pendulum_adc_count": maximum_pendulum_adc_count,
+        "pendulum_adc_jump_count": pendulum_adc_jump_count,
     }
 
 
@@ -252,6 +295,7 @@ def main(argv=None):
             "supervised-motor-excursion-2deg-encoder-anchor-v6": 0.20,
             "supervised-motor-excursion-2deg-extended-hold-v7": 0.20,
             "supervised-motor-excursion-2deg-one-count-v8": 0.20,
+            "supervised-coupled-excitation-2p5deg-v9": 0.20,
         }.get(_metadata["recipe_id"], 0.0),
         encoder_anchored_arm=(
             _metadata["recipe_id"]
@@ -259,6 +303,7 @@ def main(argv=None):
                 "supervised-motor-excursion-2deg-encoder-anchor-v6",
                 "supervised-motor-excursion-2deg-extended-hold-v7",
                 "supervised-motor-excursion-2deg-one-count-v8",
+                "supervised-coupled-excitation-2p5deg-v9",
             }
         ),
     )

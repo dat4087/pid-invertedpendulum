@@ -283,6 +283,21 @@ void test_eighth_supervised_motor_excursion_tunes_one_count_behavior()
     assert(config.maximum_duty_rate_per_s == 1.0);
 }
 
+/// Freeze v9 as a larger target without changing qualified v7 authority.
+void test_ninth_supervised_motor_excursion_only_increases_target()
+{
+    const auto prior = pidpendulum::seventh_supervised_motor_excursion();
+    const auto coupled = pidpendulum::ninth_supervised_motor_excursion();
+    assert(std::abs(coupled.excursion_rad -
+                    2.5 * std::acos(-1.0) / 180.0) < 1.0e-12);
+    assert(coupled.maximum_duty == prior.maximum_duty);
+    assert(coupled.maximum_duty_rate_per_s == prior.maximum_duty_rate_per_s);
+    assert(coupled.breakaway_release_motion_rad ==
+           prior.breakaway_release_motion_rad);
+    assert(coupled.breakaway_activation_error_rad ==
+           prior.breakaway_activation_error_rad);
+}
+
 } // namespace
 
 /// Run fixed allocation-free excitation controller contract vectors.
@@ -301,5 +316,6 @@ int main()
     test_fifth_supervised_motor_excursion_uses_characterized_20_percent();
     test_seventh_supervised_motor_excursion_only_extends_hold();
     test_eighth_supervised_motor_excursion_tunes_one_count_behavior();
+    test_ninth_supervised_motor_excursion_only_increases_target();
     return 0;
 }

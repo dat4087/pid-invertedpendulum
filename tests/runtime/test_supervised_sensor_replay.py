@@ -65,6 +65,12 @@ def test_supervised_sensor_log_replays_armed_state_and_standby(tmp_path):
     assert report["maximum_state_error"] < 2e-9
     assert report["motor_intent_violation_count"] == 0
     assert report["peak_arm_displacement_counts"] == 0
+    assert report["pendulum_valid_sample_count"] == 1
+    assert report["pendulum_invalid_sample_count"] == 0
+    assert report["pendulum_validity_recovery_count"] == 0
+    assert report["minimum_pendulum_adc_count"] == 3933
+    assert report["maximum_pendulum_adc_count"] == 3933
+    assert report["pendulum_adc_jump_count"] == 0
 
 
 def test_supervised_excursion_log_accepts_only_bounded_completed_drive():

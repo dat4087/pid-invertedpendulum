@@ -561,6 +561,23 @@ release and extended HOLD remain the qualified supervised position baseline.
 Further work moves to controlled pendulum excitation rather than optimizing a
 standalone arm-position servo.
 
+The first controlled coupled-excitation candidate initially considered 5- and
+3-degree targets, but both crossed the 1 rad/s modeled arm-speed abort under
+the characterized stick-slip model and were not promoted to hardware. A small
+simulation sweep selected the non-monotonic safe point at 2.5 degrees for v9,
+retaining v7's two-count release, 20% cap, and 1.5 s HOLD. Replay reporting was
+extended to count pendulum-valid/invalid samples, validity recoveries, raw ADC
+range, and adjacent ADC jumps greater than 1000 counts.
+
+The physical v9 run completed 702 armed samples without fault or abort. The arm
+peaked at 9 counts (3.0 degrees), reached 0.510 rad/s filtered speed and 17.186%
+applied duty, then returned exactly to reference with zero count variation over
+HOLD. Battery telemetry covered 7.317--7.936 V. Pendulum ADC covered 3902--4006
+counts and the valid estimated pendulum span was 7.14 degrees. Every armed
+pendulum estimate remained valid, with zero validity recoveries and zero large
+ADC jumps. This is the clean small-amplitude coupled-excitation baseline for
+scaling pendulum energy and testing estimator behavior nearer the dead zone.
+
 The first detached-arm powered qualification is separately allowlisted as
 `m1-arm-position-qualification-positive-v1`. It commands a fixed native 5
 degree minimum-jerk excursion over 1.5 seconds, returns over 1.5 seconds, and
