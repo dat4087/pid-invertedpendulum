@@ -1,4 +1,5 @@
 #include <pidpendulum/arm_position_excitation.hpp>
+#include <pidpendulum/supervised_experiment_profiles.hpp>
 
 #include <cassert>
 #include <cmath>
@@ -157,6 +158,30 @@ void test_breakaway_boost_releases_and_rearms()
     assert(reverse.duty <= -0.04);
 }
 
+/// Freeze the authority and timing values linked into the first Blue run.
+void test_first_supervised_motor_excursion_profile_is_conservative()
+{
+    const auto config = pidpendulum::first_supervised_motor_excursion();
+    assert(std::abs(config.excursion_rad - 2.0 * std::acos(-1.0) / 180.0) <
+           1.0e-12);
+    assert(config.outbound_duration_s == 1.0);
+    assert(config.return_duration_s == 1.0);
+    assert(config.maximum_duty == 0.05);
+    assert(config.maximum_duty_rate_per_s == 0.5);
+    assert(config.maximum_arm_velocity_rad_s == 1.0);
+    assert(config.positive_breakaway_duty == 0.04);
+    assert(config.negative_breakaway_duty == 0.04);
+
+    pidpendulum::ArmPositionExcitationController controller(config);
+    double previous_duty = 0.0;
+    for (int tick = 0; tick < 500; ++tick) {
+        const auto action = controller.step(arm_state(0.0, 0.0), 0.005);
+        assert(std::abs(action.duty) <= 0.05 + 1.0e-12);
+        assert(std::abs(action.duty - previous_duty) <= 0.0025 + 1.0e-12);
+        previous_duty = action.duty;
+    }
+}
+
 } // namespace
 
 /// Run fixed allocation-free excitation controller contract vectors.
@@ -167,5 +192,6 @@ int main()
     test_duty_and_slew_remain_locally_bounded();
     test_invalid_timing_and_tracking_error_latch_abort();
     test_breakaway_boost_releases_and_rearms();
+    test_first_supervised_motor_excursion_profile_is_conservative();
     return 0;
 }

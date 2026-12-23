@@ -8,7 +8,7 @@ import pathlib
 
 import numpy as np
 
-from pidpendulum.contracts import Fault, RawSample, Validity
+from pidpendulum.contracts import Action, BridgeMode, Fault, RawSample, Validity
 from pidpendulum.simulator.balance_design import load_balance_plant_profile
 from pidpendulum.simulator.sensors import NonlinearModelStateEstimator
 
@@ -30,6 +30,7 @@ def load_supervised_sensor_log(path):
         not in {
             "supervised-sensor-estimator-v1",
             "supervised-motor-standby-v1",
+            "supervised-motor-excursion-2deg-v1",
         }
     ):
         raise ValueError("incompatible supervised sensor metadata")
@@ -45,7 +46,9 @@ def load_supervised_sensor_log(path):
     return metadata, telemetry
 
 
-def verify_supervised_sensor_log(telemetry, absolute_tolerance=1e-4):
+def verify_supervised_sensor_log(
+    telemetry, absolute_tolerance=1e-4, allow_bounded_excursion=False
+):
     """Verify STANDBY invariants and replay every contiguous armed segment."""
     mechanical, _profile_id = load_balance_plant_profile(
         "config/plant/restrained_decay_v1.yaml"
@@ -56,19 +59,43 @@ def verify_supervised_sensor_log(telemetry, absolute_tolerance=1e-4):
     armed_sample_count = 0
     maximum_state_error = 0.0
     motor_intent_violation_count = 0
+    drive_sample_count = 0
+    peak_applied_duty = 0.0
+    maximum_applied_duty_rate_per_s = 0.0
+    previous_applied_duty = 0.0
+    recipe_complete = False
+    recipe_aborted = False
+    initial_arm_count = None
+    final_arm_count = None
+    peak_arm_displacement_counts = 0
     for record in telemetry:
-        if (
-            record["requested_bridge"] != 0
-            or record["requested_duty"] != 0
-            or record["applied_bridge"] != 0
-            or record["applied_duty"] != 0
-        ):
+        safe_standby = (
+            record["requested_bridge"] == 0
+            and record["requested_duty"] == 0
+            and record["applied_bridge"] == 0
+            and record["applied_duty"] == 0
+        )
+        bounded_drive = (
+            allow_bounded_excursion
+            and record["requested_bridge"] in (0, 3)
+            and record["applied_bridge"] in (0, 3)
+            and abs(record["requested_duty"]) <= 0.05 + 1e-12
+            and abs(record["applied_duty"]) <= 0.05 + 1e-12
+        )
+        if not safe_standby and not bounded_drive:
             motor_intent_violation_count += 1
         armed = record["runtime_state"] == 2 and record["raw_sequence"] > 0
         if armed and not previous_armed:
             estimator = NonlinearModelStateEstimator(plant_parameters=mechanical)
             segment_count += 1
         if armed:
+            if initial_arm_count is None:
+                initial_arm_count = record["arm_count"]
+            final_arm_count = record["arm_count"]
+            peak_arm_displacement_counts = max(
+                peak_arm_displacement_counts,
+                abs(record["arm_count"] - initial_arm_count),
+            )
             sample = RawSample(
                 validity=Validity(record["raw_validity"]),
                 faults=Fault.NONE,
@@ -94,6 +121,36 @@ def verify_supervised_sensor_log(telemetry, absolute_tolerance=1e-4):
             )
             maximum_state_error = max(maximum_state_error, float(error))
             armed_sample_count += 1
+            if record["applied_bridge"] == 3:
+                drive_sample_count += 1
+            peak_applied_duty = max(
+                peak_applied_duty, abs(float(record["applied_duty"]))
+            )
+            if armed_sample_count > 1:
+                # Duty is released by the fixed 200 Hz control scheduler. ADC
+                # acquisition timestamps contain Linux/IIO jitter and therefore
+                # are not the interval over which the controller slew limiter
+                # operates.
+                maximum_applied_duty_rate_per_s = max(
+                    maximum_applied_duty_rate_per_s,
+                    abs(record["applied_duty"] - previous_applied_duty) / 0.005,
+                )
+            previous_applied_duty = record["applied_duty"]
+            recipe_complete |= bool(record.get("recipe_complete", 0))
+            recipe_aborted |= bool(record.get("recipe_aborted", 0))
+            # Match the live control-loop ordering: the state at release k is
+            # estimated first, then the action actually latched for interval
+            # [k, k+1) becomes the estimator's input prediction for release
+            # k+1.  STANDBY logs cannot expose an omitted action feedback path,
+            # so retaining this step is essential for powered-log parity.
+            estimator.observe_applied_action(
+                Action(
+                    bridge_mode=BridgeMode(record["applied_bridge"]),
+                    duty=record["applied_duty"],
+                )
+            )
+        else:
+            previous_applied_duty = 0.0
         previous_armed = armed
     if motor_intent_violation_count:
         raise ValueError("sensor runtime emitted non-STANDBY motor intent")
@@ -103,6 +160,13 @@ def verify_supervised_sensor_log(telemetry, absolute_tolerance=1e-4):
         raise ValueError(
             f"supervised estimator error {maximum_state_error:.3g} exceeds tolerance"
         )
+    if allow_bounded_excursion:
+        if drive_sample_count == 0:
+            raise ValueError("motor excursion log contains no DRIVE samples")
+        if recipe_aborted or not recipe_complete:
+            raise ValueError("motor excursion did not complete without abort")
+        if maximum_applied_duty_rate_per_s > 0.5 + 1e-6:
+            raise ValueError("motor excursion exceeded applied duty slew limit")
     return {
         "schema_version": 1,
         "telemetry_record_count": len(telemetry),
@@ -110,6 +174,14 @@ def verify_supervised_sensor_log(telemetry, absolute_tolerance=1e-4):
         "armed_sample_count": armed_sample_count,
         "maximum_state_error": maximum_state_error,
         "motor_intent_violation_count": motor_intent_violation_count,
+        "drive_sample_count": drive_sample_count,
+        "peak_applied_duty": peak_applied_duty,
+        "maximum_applied_duty_rate_per_s": maximum_applied_duty_rate_per_s,
+        "recipe_complete": recipe_complete,
+        "recipe_aborted": recipe_aborted,
+        "initial_arm_count": initial_arm_count,
+        "final_arm_count": final_arm_count,
+        "peak_arm_displacement_counts": peak_arm_displacement_counts,
     }
 
 
@@ -119,7 +191,12 @@ def main(argv=None):
     parser.add_argument("log", type=pathlib.Path)
     arguments = parser.parse_args(argv)
     _metadata, telemetry = load_supervised_sensor_log(arguments.log)
-    report = verify_supervised_sensor_log(telemetry)
+    report = verify_supervised_sensor_log(
+        telemetry,
+        allow_bounded_excursion=(
+            _metadata["recipe_id"] == "supervised-motor-excursion-2deg-v1"
+        ),
+    )
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0
 

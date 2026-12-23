@@ -7,9 +7,11 @@
 #include <pidpendulum/scheduling.hpp>
 #include <pidpendulum/supervision.hpp>
 #include <pidpendulum/supervisor_ipc.hpp>
+#include <pidpendulum/supervised_experiment_profiles.hpp>
 
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
-    defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
+    defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME) ||                           \
+    defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
 #include <pidpendulum/characterization_backend.hpp>
 #include <pidpendulum/nonlinear_state_estimator.hpp>
 #endif
@@ -82,7 +84,8 @@ Options parse_options(const int argc, char* argv[])
             options.runtime.require_realtime = true;
         } else if (argument == "--controller" && index + 1 < argc) {
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
-    defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
+    defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME) ||                           \
+    defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
             throw std::runtime_error(
                 "sensor runtime controller is structurally disabled");
 #else
@@ -122,6 +125,9 @@ Options parse_options(const int argc, char* argv[])
         throw std::runtime_error(
             "runtime bounds or paths are invalid");
     }
+#if defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
+    options.arm_excitation = true;
+#endif
     return options;
 }
 
@@ -349,11 +355,13 @@ int run(const Options& options)
 
     PosixMonotonicClock clock;
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
-    defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
+    defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME) ||                           \
+    defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
     constexpr const char* e1_position_path =
         "/sys/devices/platform/ocp/48300000.epwmss/48300180.eqep/position";
     BlueCharacterizationSensorApi sensors(e1_position_path);
-#if defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
+#if defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME) ||                           \
+    defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
     LibrobotcontrolMotorApi motor_api;
     BlueMotorBackend motor(motor_api, 1, -1);
     BlueCharacterizationBackend backend(
@@ -377,10 +385,16 @@ int run(const Options& options)
     BoundedPulseController controller(
         BoundedPulseConfig {0.05, 0.1, 5.0, BridgeMode::standby});
     ArmPositionExcitationController excitation_controller(
+#if defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
+        first_supervised_motor_excursion());
+#else
         ArmPositionExcitationConfig {});
+#endif
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
     Controller& selected_controller = disabled_controller;
+#elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
+    Controller& selected_controller = excitation_controller;
 #else
     Controller& selected_controller =
         options.arm_excitation ? static_cast<Controller&>(excitation_controller)
@@ -393,6 +407,8 @@ int run(const Options& options)
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
     DutyOutputLimiter limiter(OutputLimits {0.0, 0.0});
+#elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
+    DutyOutputLimiter limiter(OutputLimits {0.05, 0.5});
 #else
     DutyOutputLimiter limiter(options.arm_excitation
                                   ? OutputLimits {0.15, 1.0}
@@ -423,6 +439,8 @@ int run(const Options& options)
                 options.log_path,
 #if defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
                 "supervised-motor-standby-v1",
+#elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
+                "supervised-motor-excursion-2deg-v1",
 #elif defined(PIDPENDULUM_SENSOR_RUNTIME)
                 "supervised-sensor-estimator-v1",
 #else
@@ -589,6 +607,18 @@ int run(const Options& options)
             break;
         }
         ++completed_ticks;
+#if defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
+        // End autonomously after a short returned-reference hold. Abort also
+        // ends immediately and reports failure after the common safe cleanup.
+        if (excitation_controller.aborted()) {
+            success = false;
+            shutdown_requested.store(true);
+        } else if (excitation_controller.phase() ==
+                       ArmExcitationPhase::holding &&
+                   excitation_controller.elapsed_s() >= 2.25) {
+            shutdown_requested.store(true);
+        }
+#endif
     }
 
     shutdown_requested.store(true);
@@ -608,6 +638,8 @@ int run(const Options& options)
     // Output occurs only after authority is revoked and the backend is safe.
 #if defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
     std::cout << "MOTOR_STANDBY_RUNTIME_STOPPED ticks=" << completed_ticks
+#elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
+    std::cout << "MOTOR_EXCURSION_RUNTIME_STOPPED ticks=" << completed_ticks
 #elif defined(PIDPENDULUM_SENSOR_RUNTIME)
     std::cout << "SENSOR_RUNTIME_STOPPED ticks=" << completed_ticks
 #else
@@ -630,6 +662,9 @@ int main(int argc, char* argv[])
     } catch (const std::exception& error) {
 #if defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
         std::cerr << "pidpendulum_motor_standby_runtime: " << error.what()
+                  << '\n';
+#elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
+        std::cerr << "pidpendulum_motor_excursion_runtime: " << error.what()
                   << '\n';
 #elif defined(PIDPENDULUM_SENSOR_RUNTIME)
         std::cerr << "pidpendulum_sensor_runtime: " << error.what() << '\n';

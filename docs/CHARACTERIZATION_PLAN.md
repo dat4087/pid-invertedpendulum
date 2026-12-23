@@ -465,6 +465,19 @@ dropped records. The profile is therefore `dry_run_validated`, while
 `blue_motor_authorized` remains false pending progressively bounded powered
 position-loop tuning and measured return/hold acceptance.
 
+The first attached-pendulum test of the production-shaped supervised position
+runtime used a 2 degree out-and-back target, 4% directional breakaway support,
+a 5% absolute duty cap, and a 0.5 duty/s slew cap. Its 452 armed samples
+completed without controller abort, runtime fault, unsafe bridge intent, or
+dropped telemetry. Applied duty peaked at 4.643%; battery telemetry remained
+at or above 7.564 V. The E1 encoder stayed at -3215 counts for the entire run,
+so this is a valid zero-motion/below-breakaway result rather than a successful
+position excursion. Replay of the powered record also exposed and corrected a
+host verifier defect: model-based replay must feed applied action from release
+`k` into prediction for release `k+1`, and slew must use the fixed 5 ms control
+release interval rather than jittery ADC acquisition timestamps. Corrected
+native/Python estimator disagreement is at most 1.25e-8 for this record.
+
 The first detached-arm powered qualification is separately allowlisted as
 `m1-arm-position-qualification-positive-v1`. It commands a fixed native 5
 degree minimum-jerk excursion over 1.5 seconds, returns over 1.5 seconds, and
