@@ -125,6 +125,38 @@ The first complete lifecycle test exercised ordinary STOP, restart, lease
 expiry, RESET, and SHUTDOWN. A final concise run logged 87 armed samples with
 zero non-STANDBY intent and 2.45e-9 maximum Mac/Blue state difference.
 
+## Supervised motor-STANDBY runtime
+
+`pidpendulum_supervised_motor_standby_runtime` adds the real M1 backend beneath
+the same supervised sensor/estimator pipeline while retaining
+`DisabledController` and a zero-duty/zero-slew limiter. It initializes M1 with
+the documented polarity, immediately forces channel COAST plus global STANDBY,
+and rejects every non-STANDBY request through the unchanged controller, limiter,
+and backend layers.
+
+```sh
+CMAKE_BUILD_PARALLEL_LEVEL=1 cmake --build build \
+  --target pidpendulum_supervised_motor_standby_runtime
+build/hardware/beaglebone_blue/runtime/\
+pidpendulum_supervised_motor_standby_runtime \
+  --config config/runtime/blue_dry_run.yaml \
+  --lock /tmp/pidpendulum-motor-standby.lock \
+  --socket /tmp/pidpendulum-motor-standby.sock \
+  --log motor-standby.jsonl
+```
+
+The battery-unpowered test completed 100 disarmed releases and clean motor
+shutdown. With the battery connected, STATUS reported 8.04 V, valid raw/state
+telemetry, and zero-duty STANDBY for both requested and applied action. STOP,
+restart, lease-expiry fault, RESET, and SHUTDOWN all completed without motion.
+Mac replay checked 229 armed samples across two lease segments with 2.33e-9
+maximum state difference and zero motor-intent violations. The same replay task
+accepts this log recipe:
+
+```sh
+pixi run supervised-sensor-replay motor-standby.jsonl
+```
+
 ## Open-circuit M1 scope tool
 
 `pidpendulum_motor_scope_test` is a separate, deliberately constrained hardware

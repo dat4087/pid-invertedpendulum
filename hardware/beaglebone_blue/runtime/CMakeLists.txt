@@ -86,6 +86,15 @@ if(BUILD_BEAGLEBONE_APPS)
     pidpendulum_supervised_sensor_runtime
     src/dry_run_main.cpp
   )
+
+  add_executable(
+    pidpendulum_supervised_motor_standby_runtime
+    src/dry_run_main.cpp
+  )
+  target_compile_definitions(
+    pidpendulum_supervised_motor_standby_runtime
+    PRIVATE PIDPENDULUM_MOTOR_STANDBY_RUNTIME=1
+  )
   target_compile_definitions(
     pidpendulum_supervised_sensor_runtime
     PRIVATE PIDPENDULUM_SENSOR_RUNTIME=1
@@ -125,6 +134,15 @@ if(BUILD_BEAGLEBONE_APPS)
   target_link_libraries(
     pidpendulum_supervised_sensor_runtime
     PRIVATE
+      pidpendulum_blue_sensor_api
+      pidpendulum_blue_runtime
+      Threads::Threads
+      "${ROBOTCONTROL_LIBRARY}"
+  )
+  target_link_libraries(
+    pidpendulum_supervised_motor_standby_runtime
+    PRIVATE
+      pidpendulum_blue_motor_backend
       pidpendulum_blue_sensor_api
       pidpendulum_blue_runtime
       Threads::Threads

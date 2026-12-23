@@ -1,4 +1,5 @@
 #include <pidpendulum/characterization_backend.hpp>
+#include <pidpendulum/runtime_engine.hpp>
 
 #include <cassert>
 #include <cmath>
@@ -79,6 +80,24 @@ Action drive(const double duty)
     return result;
 }
 
+/// Complete-state estimator double for motor-disabled runtime composition.
+class CompleteEstimator final : public Estimator {
+public:
+    /// Stateless test estimation requires no reset work.
+    void reset() noexcept override { }
+
+    /// Preserve sample identity while declaring finite stationary SI state.
+    EstimatedState update(const RawSample& sample, double) noexcept override
+    {
+        EstimatedState state {};
+        state.sequence = sample.sequence;
+        state.timestamp_ns = sample.timestamp_ns;
+        state.validity = Validity::arm_position | Validity::pendulum_position |
+                         Validity::arm_velocity | Validity::pendulum_velocity;
+        return state;
+    }
+};
+
 // A complete acquisition must preserve physical readings and authorize DRIVE
 // only after the same backend has observed an in-range battery voltage.
 void test_complete_sample_authorizes_drive_after_acquisition()
@@ -148,6 +167,35 @@ void test_battery_transient_requires_two_consecutive_bad_samples()
     backend.shutdown();
 }
 
+// DisabledController plus a zero-authority limiter must keep the initialized
+// physical backend in global STANDBY throughout an otherwise armed release.
+void test_disabled_runtime_can_only_apply_standby()
+{
+    FakeMotorApi motor_api;
+    BlueMotorBackend motor(motor_api);
+    FakeSensorApi sensors;
+    BlueCharacterizationBackend backend(
+        motor, sensors, CharacterizationBackendConfig {6.5, 8.5, 2});
+    assert(backend.initialize());
+    CompleteEstimator estimator;
+    DisabledController controller;
+    StateSafetySupervisor safety;
+    DutyOutputLimiter limiter(OutputLimits {0.0, 0.0});
+    ModeManager mode;
+    RuntimeEngine engine(backend, estimator, controller, safety, limiter, mode);
+    assert(mode.complete_boot(true));
+    assert(engine.reset_while_disarmed());
+    assert(mode.arm_manual(true));
+    const RuntimeStepResult result = engine.step(RuntimeHealth {}, 0.005);
+    assert(result.primary_apply_succeeded);
+    assert(result.requested_action.bridge_mode == BridgeMode::standby);
+    assert(result.applied_action.bridge_mode == BridgeMode::standby);
+    assert(result.applied_action.duty == 0.0);
+    assert(motor_api.standby == 1);
+    assert(motor_api.duty == 0.0);
+    assert(backend.shutdown());
+}
+
 // The first encoder sample establishes an arbitrary relative zero without a
 // fabricated velocity; the next sample produces filtered SI position and rate.
 void test_arm_estimator_requires_two_valid_samples_for_velocity()
@@ -180,6 +228,7 @@ int main()
     test_complete_sample_authorizes_drive_after_acquisition();
     test_invalid_or_undervoltage_sample_blocks_drive();
     test_battery_transient_requires_two_consecutive_bad_samples();
+    test_disabled_runtime_can_only_apply_standby();
     test_arm_estimator_requires_two_valid_samples_for_velocity();
     return 0;
 }

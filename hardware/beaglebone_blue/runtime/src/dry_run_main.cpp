@@ -8,7 +8,8 @@
 #include <pidpendulum/supervision.hpp>
 #include <pidpendulum/supervisor_ipc.hpp>
 
-#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+#if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
+    defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
 #include <pidpendulum/characterization_backend.hpp>
 #include <pidpendulum/nonlinear_state_estimator.hpp>
 #endif
@@ -80,7 +81,8 @@ Options parse_options(const int argc, char* argv[])
         } else if (argument == "--require-realtime") {
             options.runtime.require_realtime = true;
         } else if (argument == "--controller" && index + 1 < argc) {
-#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+#if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
+    defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
             throw std::runtime_error(
                 "sensor runtime controller is structurally disabled");
 #else
@@ -346,13 +348,21 @@ int run(const Options& options)
     }
 
     PosixMonotonicClock clock;
-#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+#if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
+    defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
     constexpr const char* e1_position_path =
         "/sys/devices/platform/ocp/48300000.epwmss/48300180.eqep/position";
     BlueCharacterizationSensorApi sensors(e1_position_path);
+#if defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
+    LibrobotcontrolMotorApi motor_api;
+    BlueMotorBackend motor(motor_api, 1, -1);
+    BlueCharacterizationBackend backend(
+        motor, sensors, CharacterizationBackendConfig {6.5, 8.5, 2});
+#else
     SensorOnlyBackend backend(sensors);
+#endif
     if (!backend.initialize()) {
-        std::cerr << "sensor-only backend initialization failed\n";
+        std::cerr << "supervised hardware backend initialization failed\n";
         return EXIT_FAILURE;
     }
     NonlinearStateEstimator estimator;
@@ -361,14 +371,15 @@ int run(const Options& options)
     DryRunBackend backend(clock);
     DryRunEstimator estimator;
 #endif
-    // This no-I/O recipe mirrors the first characterization pulse without
-    // initializing librobotcontrol. Native elapsed-time and overspeed bounds
-    // therefore receive scheduler/lease integration coverage before M1 exists.
+    // The dry-run build uses this bounded pulse for lifecycle coverage. Both
+    // hardware builds select DisabledController below, so this object can never
+    // contribute actuator intent in either E1/AI0 qualification stage.
     BoundedPulseController controller(
         BoundedPulseConfig {0.05, 0.1, 5.0, BridgeMode::standby});
     ArmPositionExcitationController excitation_controller(
         ArmPositionExcitationConfig {});
-#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+#if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
+    defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
     Controller& selected_controller = disabled_controller;
 #else
     Controller& selected_controller =
@@ -379,7 +390,8 @@ int run(const Options& options)
         SafetyPolicy {Validity::arm_position | Validity::pendulum_position |
                           Validity::arm_velocity | Validity::pendulum_velocity,
                       options.runtime.fault_bridge_mode});
-#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+#if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
+    defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
     DutyOutputLimiter limiter(OutputLimits {0.0, 0.0});
 #else
     DutyOutputLimiter limiter(options.arm_excitation
@@ -409,7 +421,9 @@ int run(const Options& options)
         log_thread = std::thread([&] {
             log_success.store(write_characterization_log(
                 options.log_path,
-#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+#if defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
+                "supervised-motor-standby-v1",
+#elif defined(PIDPENDULUM_SENSOR_RUNTIME)
                 "supervised-sensor-estimator-v1",
 #else
                 options.arm_excitation ? "arm-excitation-dry-run-v1"
@@ -520,7 +534,8 @@ int run(const Options& options)
         last_timing = result.timing;
         publish_telemetry(
             telemetry, result, mode, lease, configured, realtime,
-#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+#if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
+    defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
             nullptr, estimator.initialized());
 #else
             options.arm_excitation ? &excitation_controller : nullptr);
@@ -536,7 +551,8 @@ int run(const Options& options)
             record.requested_action = result.runtime.requested_action;
             record.applied_action = result.runtime.applied_action;
             record.configured = configured;
-#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+#if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
+    defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
             record.estimator_primed = estimator.initialized();
             record.recipe_complete = false;
             record.recipe_aborted = false;
@@ -590,7 +606,9 @@ int run(const Options& options)
     }
 
     // Output occurs only after authority is revoked and the backend is safe.
-#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+#if defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
+    std::cout << "MOTOR_STANDBY_RUNTIME_STOPPED ticks=" << completed_ticks
+#elif defined(PIDPENDULUM_SENSOR_RUNTIME)
     std::cout << "SENSOR_RUNTIME_STOPPED ticks=" << completed_ticks
 #else
     std::cout << "DRY_RUN_STOPPED ticks=" << completed_ticks
@@ -610,7 +628,10 @@ int main(int argc, char* argv[])
         install_signal_handlers();
         return run(parse_options(argc, argv));
     } catch (const std::exception& error) {
-#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+#if defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
+        std::cerr << "pidpendulum_motor_standby_runtime: " << error.what()
+                  << '\n';
+#elif defined(PIDPENDULUM_SENSOR_RUNTIME)
         std::cerr << "pidpendulum_sensor_runtime: " << error.what() << '\n';
 #else
         std::cerr << "pidpendulum_runtime_dry_run: " << error.what() << '\n';

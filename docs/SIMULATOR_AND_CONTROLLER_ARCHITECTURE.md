@@ -2615,6 +2615,20 @@ records, and no motor-intent violation. The final telemetry-complete run logged
 87 armed samples in one segment with 2.45e-9 maximum difference and again zero
 non-STANDBY intent.
 
+The next composition adds the real M1 backend without adding motor authority.
+`DisabledController`, a zero-duty/zero-slew limiter, normal mode authorization,
+and backend validation all independently preserve STANDBY. M1 initialization
+forces channel COAST followed by global STANDBY; every exit path forces STANDBY
+again before library cleanup. Host doubles verify that an armed release cannot
+call duty or release standby through this composition.
+
+On Blue, 100 battery-unpowered disarmed releases validated initialization and
+cleanup. The powered lifecycle reported an 8.04 V battery and valid estimator
+state, completed STOP, restart, supervisor-expiry fault, RESET, and SHUTDOWN,
+and produced no motion. Replay found 229 armed samples across two lease segments,
+2.33e-9 maximum Mac/Blue state difference, no dropped log records, and zero
+requested/applied action outside zero-duty STANDBY.
+
 With this estimator, neither 35% nor 40% loses pendulum validity in the modeled
 gap. The 35% case reaches nearly twice upright energy but remains in continuous
 rotation for more than 20 turns without satisfying the low-rate capture window.

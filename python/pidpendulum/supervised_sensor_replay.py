@@ -26,7 +26,11 @@ def load_supervised_sensor_log(path):
     if (
         metadata.get("type") != "metadata"
         or metadata.get("log_schema_version") != 1
-        or metadata.get("recipe_id") != "supervised-sensor-estimator-v1"
+        or metadata.get("recipe_id")
+        not in {
+            "supervised-sensor-estimator-v1",
+            "supervised-motor-standby-v1",
+        }
     ):
         raise ValueError("incompatible supervised sensor metadata")
     if records[-1].get("type") == "summary":
