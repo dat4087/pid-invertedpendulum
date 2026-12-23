@@ -3,6 +3,7 @@
 import json
 import math
 
+import pytest
 from pidpendulum.contracts import Action, BridgeMode, RawSample, Validity
 from pidpendulum.native_controller import NativeNonlinearStateEstimator
 from pidpendulum.supervised_sensor_replay import (
@@ -130,6 +131,7 @@ def test_supervised_excursion_log_accepts_only_bounded_completed_drive():
     assert report["peak_applied_duty"] == 0.001
     assert report["recipe_complete"]
     assert not report["recipe_aborted"]
+    assert report["runtime_fault_sample_count"] == 0
     assert report["initial_arm_count"] == 0
     assert report["final_arm_count"] == 0
 
@@ -194,3 +196,43 @@ def test_encoder_anchored_replay_uses_counts_instead_of_model_prediction():
     )
     assert report["peak_arm_displacement_counts"] == 2
     assert report["maximum_state_error"] < 2e-9
+
+
+def test_excursion_replay_rejects_fault_after_reported_completion():
+    """Do not let an earlier completion flag hide a later runtime fault."""
+    native = NativeNonlinearStateEstimator()
+    sample = RawSample(
+        validity=Validity.ARM_ENCODER
+        | Validity.PENDULUM_ADC
+        | Validity.BATTERY_VOLTAGE,
+        sequence=1,
+        timestamp_ns=5_000_000,
+        pendulum_adc_count=3933,
+        battery_voltage_v=7.4,
+    )
+    state = native.update(sample, 0.005)
+    telemetry = {
+        "type": "telemetry",
+        "tick": 1,
+        "runtime_state": 2,
+        "faults": 4,
+        "raw_sequence": 1,
+        "raw_validity": int(sample.validity),
+        "sample_time_ns": sample.timestamp_ns,
+        "arm_count": 0,
+        "pendulum_adc": sample.pendulum_adc_count,
+        "battery_v": sample.battery_voltage_v,
+        "state_validity": int(state.validity),
+        "arm_position_rad": state.arm_position_rad,
+        "arm_velocity_rad_s": state.arm_velocity_rad_s,
+        "pendulum_position_rad": state.pendulum_position_rad,
+        "pendulum_velocity_rad_s": state.pendulum_velocity_rad_s,
+        "requested_bridge": 0,
+        "requested_duty": 0.0,
+        "applied_bridge": 0,
+        "applied_duty": 0.0,
+        "recipe_complete": 1,
+        "recipe_aborted": 0,
+    }
+    with pytest.raises(ValueError, match="runtime faults"):
+        verify_supervised_sensor_log([telemetry], maximum_excursion_duty=0.2)

@@ -528,6 +528,27 @@ from its reference because the runtime stopped only 0.25 s after entering HOLD
 while stick-slip corrections were still active. The next evaluation should
 extend HOLD observation before changing authority or feedback gains.
 
+V7 changed only automatic termination, extending returned-reference HOLD from
+0.25 to 1.5 s. Its first attempt safely latched a deadline fault when Linux
+lateness reached 132 ms against the unchanged 100 ms tolerance. That exposed
+two evidence-handling defects: the daemon did not terminate automatically on a
+runtime fault, and replay could accept an earlier completion flag without
+rejecting later fault samples. Both paths now fail the experiment explicitly.
+A second attempt terminated on temporary loss of nonlinear pendulum validity.
+Because this bounded controller consumes only encoder-anchored arm state, its
+safety policy now requires arm position/velocity while continuing to log raw
+and estimated pendulum channels for analysis.
+
+The corrected V7 run completed 702 armed samples with no fault, abort, or unsafe
+intent. Arm travel covered -9 to +11 counts relative to startup, with a peak
+absolute excursion of 11 counts (3.667 degrees) and 0.738 rad/s peak filtered
+encoder speed. During 300 HOLD samples the arm stayed within a two-count band
+and finished exactly at its captured reference. Battery telemetry covered
+7.733--8.250 V, applied duty remained within 20%, and replay disagreement was
+below 1.18e-7. The prior one-degree terminal error was therefore insufficient
+observation time, not a persistent position offset; remaining work is reducing
+stick-slip overshoot and HOLD chatter before scaling the excitation.
+
 The first detached-arm powered qualification is separately allowlisted as
 `m1-arm-position-qualification-positive-v1`. It commands a fixed native 5
 degree minimum-jerk excursion over 1.5 seconds, returns over 1.5 seconds, and

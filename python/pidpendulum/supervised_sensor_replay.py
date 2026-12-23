@@ -37,6 +37,7 @@ def load_supervised_sensor_log(path):
             "supervised-motor-excursion-2deg-full-15p-v4",
             "supervised-motor-excursion-2deg-20p-v5",
             "supervised-motor-excursion-2deg-encoder-anchor-v6",
+            "supervised-motor-excursion-2deg-extended-hold-v7",
         }
     ):
         raise ValueError("incompatible supervised sensor metadata")
@@ -74,6 +75,7 @@ def verify_supervised_sensor_log(
     previous_applied_duty = 0.0
     recipe_complete = False
     recipe_aborted = False
+    runtime_fault_sample_count = 0
     initial_arm_count = None
     final_arm_count = None
     peak_arm_displacement_counts = 0
@@ -81,6 +83,8 @@ def verify_supervised_sensor_log(
     anchor_previous_count = None
     anchor_filtered_velocity_rad_s = 0.0
     for record in telemetry:
+        if record.get("faults", 0):
+            runtime_fault_sample_count += 1
         safe_standby = (
             record["requested_bridge"] == 0
             and record["requested_duty"] == 0
@@ -202,6 +206,8 @@ def verify_supervised_sensor_log(
             f"supervised estimator error {maximum_state_error:.3g} exceeds tolerance"
         )
     if maximum_excursion_duty > 0.0:
+        if runtime_fault_sample_count:
+            raise ValueError("motor excursion log contains runtime faults")
         if drive_sample_count == 0:
             raise ValueError("motor excursion log contains no DRIVE samples")
         if recipe_aborted or not recipe_complete:
@@ -221,6 +227,7 @@ def verify_supervised_sensor_log(
         "maximum_applied_duty_rate_per_s": maximum_applied_duty_rate_per_s,
         "recipe_complete": recipe_complete,
         "recipe_aborted": recipe_aborted,
+        "runtime_fault_sample_count": runtime_fault_sample_count,
         "initial_arm_count": initial_arm_count,
         "final_arm_count": final_arm_count,
         "peak_arm_displacement_counts": peak_arm_displacement_counts,
@@ -242,10 +249,14 @@ def main(argv=None):
             "supervised-motor-excursion-2deg-full-15p-v4": 0.15,
             "supervised-motor-excursion-2deg-20p-v5": 0.20,
             "supervised-motor-excursion-2deg-encoder-anchor-v6": 0.20,
+            "supervised-motor-excursion-2deg-extended-hold-v7": 0.20,
         }.get(_metadata["recipe_id"], 0.0),
         encoder_anchored_arm=(
             _metadata["recipe_id"]
-            == "supervised-motor-excursion-2deg-encoder-anchor-v6"
+            in {
+                "supervised-motor-excursion-2deg-encoder-anchor-v6",
+                "supervised-motor-excursion-2deg-extended-hold-v7",
+            }
         ),
     )
     print(json.dumps(report, indent=2, sort_keys=True))

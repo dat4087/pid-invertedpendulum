@@ -76,4 +76,13 @@ inline ArmPositionExcitationConfig sixth_supervised_motor_excursion() noexcept
     return fifth_supervised_motor_excursion();
 }
 
+/// Preserve v6 control authority while v7 extends returned-reference HOLD.
+inline ArmPositionExcitationConfig seventh_supervised_motor_excursion() noexcept
+{
+    return sixth_supervised_motor_excursion();
+}
+
+/// Stop v7 after its 2 s trajectory plus 1.5 s of HOLD observation.
+inline constexpr double seventh_supervised_motor_excursion_stop_s = 3.5;
+
 } // namespace pidpendulum

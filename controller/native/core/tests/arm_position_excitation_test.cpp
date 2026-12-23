@@ -258,6 +258,18 @@ void test_fifth_supervised_motor_excursion_uses_characterized_20_percent()
                .breakaway_release_motion_rad);
 }
 
+/// Require v7 to alter observation time without silently changing authority.
+void test_seventh_supervised_motor_excursion_only_extends_hold()
+{
+    const auto prior = pidpendulum::sixth_supervised_motor_excursion();
+    const auto extended = pidpendulum::seventh_supervised_motor_excursion();
+    assert(extended.maximum_duty == prior.maximum_duty);
+    assert(extended.maximum_duty_rate_per_s == prior.maximum_duty_rate_per_s);
+    assert(extended.positive_breakaway_duty == prior.positive_breakaway_duty);
+    assert(extended.negative_breakaway_duty == prior.negative_breakaway_duty);
+    assert(pidpendulum::seventh_supervised_motor_excursion_stop_s == 3.5);
+}
+
 } // namespace
 
 /// Run fixed allocation-free excitation controller contract vectors.
@@ -274,5 +286,6 @@ int main()
     test_third_supervised_motor_excursion_can_reach_breakaway_authority();
     test_fourth_supervised_motor_excursion_uses_full_bounded_boost();
     test_fifth_supervised_motor_excursion_uses_characterized_20_percent();
+    test_seventh_supervised_motor_excursion_only_extends_hold();
     return 0;
 }

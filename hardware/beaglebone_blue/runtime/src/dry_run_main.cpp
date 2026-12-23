@@ -393,7 +393,7 @@ int run(const Options& options)
         BoundedPulseConfig {0.05, 0.1, 5.0, BridgeMode::standby});
     ArmPositionExcitationController excitation_controller(
 #if defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
-        sixth_supervised_motor_excursion());
+        seventh_supervised_motor_excursion());
 #else
         ArmPositionExcitationConfig {});
 #endif
@@ -407,10 +407,17 @@ int run(const Options& options)
         options.arm_excitation ? static_cast<Controller&>(excitation_controller)
                                : static_cast<Controller&>(controller);
 #endif
-    StateSafetySupervisor safety(
-        SafetyPolicy {Validity::arm_position | Validity::pendulum_position |
-                          Validity::arm_velocity | Validity::pendulum_velocity,
-                      options.runtime.fault_bridge_mode});
+    StateSafetySupervisor safety(SafetyPolicy {
+#if defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
+        // This bounded controller consumes only encoder-anchored arm state.
+        // Pendulum raw/estimated channels remain logged, but a temporary
+        // innovation rejection cannot invalidate otherwise safe arm control.
+        Validity::arm_position | Validity::arm_velocity,
+#else
+        Validity::arm_position | Validity::pendulum_position |
+            Validity::arm_velocity | Validity::pendulum_velocity,
+#endif
+        options.runtime.fault_bridge_mode});
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
     DutyOutputLimiter limiter(OutputLimits {0.0, 0.0});
@@ -447,7 +454,7 @@ int run(const Options& options)
 #if defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
                 "supervised-motor-standby-v1",
 #elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
-                "supervised-motor-excursion-2deg-encoder-anchor-v6",
+                "supervised-motor-excursion-2deg-extended-hold-v7",
 #elif defined(PIDPENDULUM_SENSOR_RUNTIME)
                 "supervised-sensor-estimator-v1",
 #else
@@ -617,12 +624,16 @@ int run(const Options& options)
 #if defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
         // End autonomously after a short returned-reference hold. Abort also
         // ends immediately and reports failure after the common safe cleanup.
-        if (excitation_controller.aborted()) {
+        if (mode.state() == RuntimeState::fault) {
+            success = false;
+            shutdown_requested.store(true);
+        } else if (excitation_controller.aborted()) {
             success = false;
             shutdown_requested.store(true);
         } else if (excitation_controller.phase() ==
                        ArmExcitationPhase::holding &&
-                   excitation_controller.elapsed_s() >= 2.25) {
+                   excitation_controller.elapsed_s() >=
+                       seventh_supervised_motor_excursion_stop_s) {
             shutdown_requested.store(true);
         }
 #endif
