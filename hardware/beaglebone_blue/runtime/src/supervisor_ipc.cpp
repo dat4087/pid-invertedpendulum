@@ -233,10 +233,16 @@ std::string SupervisorIpcServer::status_response()
              << " arm_count=" << telemetry.raw_sample.arm_encoder_count
              << " pendulum_adc=" << telemetry.raw_sample.pendulum_adc_count
              << " battery_v=" << telemetry.raw_sample.battery_voltage_v
+             << " state_validity="
+             << static_cast<std::uint32_t>(telemetry.estimated_state.validity)
              << " arm_position_rad="
              << telemetry.estimated_state.arm_position_rad
              << " arm_velocity_rad_s="
              << telemetry.estimated_state.arm_velocity_rad_s
+             << " pendulum_position_rad="
+             << telemetry.estimated_state.pendulum_position_rad
+             << " pendulum_velocity_rad_s="
+             << telemetry.estimated_state.pendulum_velocity_rad_s
              << " estimator_primed=" << (telemetry.estimator_primed ? 1 : 0)
              << " recipe_complete=" << (telemetry.recipe_complete ? 1 : 0)
              << " recipe_aborted=" << (telemetry.recipe_aborted ? 1 : 0)

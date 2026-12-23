@@ -85,6 +85,8 @@ public:
         pendulum_prediction_valid_ = false;
         reacquisition_count_ = 0;
         reacquisition_elapsed_s_ = 0.0;
+        previous_timestamp_ns_ = 0;
+        has_previous_timestamp_ = false;
     }
 
     /// Latch the exact post-limiter action used over the next interval.
@@ -111,6 +113,18 @@ public:
             output.faults = output.faults | Fault::sensor_invalid;
             return output;
         }
+        double elapsed_s = dt_s;
+        if (has_previous_timestamp_) {
+            const std::int64_t elapsed_ns =
+                sample.timestamp_ns - previous_timestamp_ns_;
+            if (elapsed_ns <= 0) {
+                output.faults = output.faults | Fault::sensor_invalid;
+                return output;
+            }
+            elapsed_s = static_cast<double>(elapsed_ns) * 1e-9;
+        }
+        previous_timestamp_ns_ = sample.timestamp_ns;
+        has_previous_timestamp_ = true;
         const bool arm_valid =
             has_validity(sample.validity, Validity::arm_encoder);
         const bool pendulum_read =
@@ -132,8 +146,8 @@ public:
             last_pendulum_measurement_accepted_ = true;
             pendulum_prediction_valid_ = true;
         } else {
-            const Matrix4 transition = transition_jacobian(state_, dt_s);
-            state_ = transition_state(state_, dt_s);
+            const Matrix4 transition = transition_jacobian(state_, elapsed_s);
+            state_ = transition_state(state_, elapsed_s);
             covariance_ = propagated_covariance(transition, covariance_);
             for (std::size_t axis = 0; axis < 4; ++axis) {
                 covariance_[index(axis, axis)] +=
@@ -174,7 +188,7 @@ public:
                 }
             } else if (pendulum_read) {
                 if (try_pendulum_reacquisition(sample.pendulum_adc_count,
-                                                pendulum_branch, dt_s)) {
+                                                pendulum_branch, elapsed_s)) {
                     last_pendulum_measurement_accepted_ = true;
                 } else {
                     ++rejected_pendulum_measurement_count_;
@@ -590,6 +604,8 @@ private:
     std::array<double, 6> reacquisition_positions_ {};
     std::size_t reacquisition_count_ = 0;
     double reacquisition_elapsed_s_ = 0.0;
+    std::int64_t previous_timestamp_ns_ = 0;
+    bool has_previous_timestamp_ = false;
 };
 
 } // namespace pidpendulum

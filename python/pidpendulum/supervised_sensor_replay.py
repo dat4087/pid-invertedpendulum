@@ -1,0 +1,124 @@
+"""Replay supervised Blue sensor-runtime logs through the Python estimator."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import pathlib
+
+import numpy as np
+
+from pidpendulum.contracts import Fault, RawSample, Validity
+from pidpendulum.simulator.balance_design import load_balance_plant_profile
+from pidpendulum.simulator.sensors import NonlinearModelStateEstimator
+
+
+def load_supervised_sensor_log(path):
+    """Load one complete sensor-runtime metadata record and telemetry stream."""
+    records = [
+        json.loads(line)
+        for line in pathlib.Path(path).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    if len(records) < 2:
+        raise ValueError("supervised sensor log requires metadata and telemetry")
+    metadata = records[0]
+    if (
+        metadata.get("type") != "metadata"
+        or metadata.get("log_schema_version") != 1
+        or metadata.get("recipe_id") != "supervised-sensor-estimator-v1"
+    ):
+        raise ValueError("incompatible supervised sensor metadata")
+    if records[-1].get("type") == "summary":
+        if records[-1].get("dropped_records") != 0:
+            raise ValueError("supervised sensor log dropped telemetry")
+        telemetry = records[1:-1]
+    else:
+        telemetry = records[1:]
+    for index, record in enumerate(telemetry):
+        if record.get("type") != "telemetry" or record.get("tick") != index + 1:
+            raise ValueError(f"invalid telemetry record at index {index}")
+    return metadata, telemetry
+
+
+def verify_supervised_sensor_log(telemetry, absolute_tolerance=1e-4):
+    """Verify STANDBY invariants and replay every contiguous armed segment."""
+    mechanical, _profile_id = load_balance_plant_profile(
+        "config/plant/restrained_decay_v1.yaml"
+    )
+    estimator = None
+    previous_armed = False
+    segment_count = 0
+    armed_sample_count = 0
+    maximum_state_error = 0.0
+    motor_intent_violation_count = 0
+    for record in telemetry:
+        if (
+            record["requested_bridge"] != 0
+            or record["requested_duty"] != 0
+            or record["applied_bridge"] != 0
+            or record["applied_duty"] != 0
+        ):
+            motor_intent_violation_count += 1
+        armed = record["runtime_state"] == 2 and record["raw_sequence"] > 0
+        if armed and not previous_armed:
+            estimator = NonlinearModelStateEstimator(plant_parameters=mechanical)
+            segment_count += 1
+        if armed:
+            sample = RawSample(
+                validity=Validity(record["raw_validity"]),
+                faults=Fault.NONE,
+                sequence=record["raw_sequence"],
+                timestamp_ns=record["sample_time_ns"],
+                arm_encoder_count=record["arm_count"],
+                pendulum_adc_count=record["pendulum_adc"],
+                battery_voltage_v=record["battery_v"],
+            )
+            state = estimator.update(sample, 0.005)
+            if int(state.validity) != record["state_validity"]:
+                raise ValueError(f"state validity mismatch at tick {record['tick']}")
+            error = np.max(
+                np.abs(
+                    [
+                        state.arm_position_rad - record["arm_position_rad"],
+                        state.arm_velocity_rad_s - record["arm_velocity_rad_s"],
+                        state.pendulum_position_rad - record["pendulum_position_rad"],
+                        state.pendulum_velocity_rad_s
+                        - record["pendulum_velocity_rad_s"],
+                    ]
+                )
+            )
+            maximum_state_error = max(maximum_state_error, float(error))
+            armed_sample_count += 1
+        previous_armed = armed
+    if motor_intent_violation_count:
+        raise ValueError("sensor runtime emitted non-STANDBY motor intent")
+    if armed_sample_count == 0:
+        raise ValueError("supervised sensor log contains no armed samples")
+    if maximum_state_error > absolute_tolerance:
+        raise ValueError(
+            f"supervised estimator error {maximum_state_error:.3g} exceeds tolerance"
+        )
+    return {
+        "schema_version": 1,
+        "telemetry_record_count": len(telemetry),
+        "armed_segment_count": segment_count,
+        "armed_sample_count": armed_sample_count,
+        "maximum_state_error": maximum_state_error,
+        "motor_intent_violation_count": motor_intent_violation_count,
+    }
+
+
+def main(argv=None):
+    """Replay one log and print a stable JSON qualification summary."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("log", type=pathlib.Path)
+    arguments = parser.parse_args(argv)
+    _metadata, telemetry = load_supervised_sensor_log(arguments.log)
+    report = verify_supervised_sensor_log(telemetry)
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover - exercised through Pixi task
+    raise SystemExit(main())

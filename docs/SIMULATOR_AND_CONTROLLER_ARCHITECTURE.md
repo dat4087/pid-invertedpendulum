@@ -2598,6 +2598,23 @@ exceeded its limit; each recovered after consistent measurements. Across 3,000
 samples, ARM/Python replay retained identical decisions with maximum differences
 of 2.7e-10 rad and 3.3e-8 rad/s.
 
+The estimator is now composed into a separate supervised sensor-only daemon.
+It uses the same absolute scheduler, command mailbox, short supervisor lease,
+mode manager, safety supervisor, IPC server, fixed-capacity log queue, and safe
+shutdown path as the dry-run runtime. Its live backend owns E1/AI0/battery only,
+its controller always requests STANDBY, its limiter has zero authority, and its
+backend rejects every action except zero-duty STANDBY. Symbol inspection on Blue
+confirms the executable has no `rc_motor` reference.
+
+Hardware lifecycle testing covered DISARMED, CONFIGURE, START with persistent
+renewals, STOP, restart without renewals, latched `supervisor_expired`, RESET,
+and SHUTDOWN. Full STATUS telemetry reported raw and four-state estimates while
+armed. Replay of the complete 6,481-record diagnostic log found 327 armed
+samples across three lease segments, 8.2e-9 maximum state difference, no dropped
+records, and no motor-intent violation. The final telemetry-complete run logged
+87 armed samples in one segment with 2.45e-9 maximum difference and again zero
+non-STANDBY intent.
+
 With this estimator, neither 35% nor 40% loses pendulum validity in the modeled
 gap. The 35% case reaches nearly twice upright energy but remains in continuous
 rotation for more than 20 turns without satisfying the low-rate capture window.

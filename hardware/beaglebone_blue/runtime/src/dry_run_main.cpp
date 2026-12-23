@@ -8,6 +8,11 @@
 #include <pidpendulum/supervision.hpp>
 #include <pidpendulum/supervisor_ipc.hpp>
 
+#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+#include <pidpendulum/characterization_backend.hpp>
+#include <pidpendulum/nonlinear_state_estimator.hpp>
+#endif
+
 #include <unistd.h>
 
 // Bounded no-I/O daemon skeleton for exercising production scheduling,
@@ -75,6 +80,10 @@ Options parse_options(const int argc, char* argv[])
         } else if (argument == "--require-realtime") {
             options.runtime.require_realtime = true;
         } else if (argument == "--controller" && index + 1 < argc) {
+#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+            throw std::runtime_error(
+                "sensor runtime controller is structurally disabled");
+#else
             const std::string controller = argv[++index];
             if (controller == "arm-excitation") {
                 options.arm_excitation = true;
@@ -83,6 +92,7 @@ Options parse_options(const int argc, char* argv[])
             } else {
                 throw std::runtime_error("unknown dry-run controller");
             }
+#endif
         } else if (argument == "--log" && index + 1 < argc) {
             options.log_path = argv[++index];
         } else if (argument == "--deadline-tolerance-ms" && index + 1 < argc) {
@@ -166,6 +176,73 @@ public:
     }
 };
 
+#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+/// Read-only backend that rejects every action except zero-duty STANDBY.
+class SensorOnlyBackend final : public Backend {
+public:
+    /// Bind the already-selected E1/AI0 API without opening resources yet.
+    explicit SensorOnlyBackend(CharacterizationSensorApi& sensors) noexcept
+        : sensors_(sensors)
+    {
+    }
+
+    /// Release ADC/eQEP resources without ever touching motor hardware.
+    ~SensorOnlyBackend() override { sensors_.cleanup(); }
+
+    /// Open only the encoder, ADC, and battery acquisition facilities.
+    bool initialize() noexcept { return sensors_.initialize(); }
+
+    /// Advertise exactly the live read-only channels exposed to estimation.
+    Capability capabilities() const noexcept override
+    {
+        return Capability::arm_encoder | Capability::pendulum_adc |
+               Capability::battery_voltage;
+    }
+
+    /// Acquire raw channels once and preserve partial failures in validity.
+    RawSample acquire() noexcept override
+    {
+        RawSample sample {};
+        sample.sequence = ++sequence_;
+        sample.timestamp_ns = sensors_.monotonic_time_ns();
+        if (sample.timestamp_ns < 0) {
+            sample.faults = Fault::backend_error;
+            return sample;
+        }
+        if (sensors_.read_arm_count(sample.arm_encoder_count)) {
+            sample.validity = sample.validity | Validity::arm_encoder;
+        }
+        if (sensors_.read_pendulum_adc(sample.pendulum_adc_count)) {
+            sample.validity = sample.validity | Validity::pendulum_adc;
+        }
+        if (sensors_.read_battery_voltage(sample.battery_voltage_v)) {
+            sample.validity = sample.validity | Validity::battery_voltage;
+        }
+        const Validity required =
+            Validity::arm_encoder | Validity::pendulum_adc;
+        if ((static_cast<std::uint32_t>(sample.validity) &
+             static_cast<std::uint32_t>(required)) !=
+            static_cast<std::uint32_t>(required)) {
+            sample.faults = sample.faults | Fault::sensor_invalid;
+        }
+        return sample;
+    }
+
+    // No motor implementation is linked. Accepting STANDBY lets the common
+    // lifecycle pipeline prove its safe intent; every other action fails.
+    bool apply(const Action& action) noexcept override
+    {
+        return action.schema_version == contract_schema_version &&
+               action.bridge_mode == BridgeMode::standby &&
+               action.duty == 0.0 && !action.diagnostic_led_on;
+    }
+
+private:
+    CharacterizationSensorApi& sensors_;
+    std::uint64_t sequence_ = 0;
+};
+#endif
+
 // Apply every queued supervisor command at the control-thread boundary. The
 // fixed-capacity queue bounds work per release; at most capacity-1 commands can
 // exist, preventing an IPC client from creating an unbounded control workload.
@@ -225,7 +302,8 @@ void publish_telemetry(SupervisorTelemetryExchange& exchange,
                        const ModeManager& mode, const SupervisorLease& lease,
                        const bool configured,
                        const RealtimeSetupStatus& realtime,
-                       const ArmPositionExcitationController* excitation) noexcept
+                       const ArmPositionExcitationController* excitation,
+                       const bool estimator_primed_override = false) noexcept
 {
     SupervisorTelemetry telemetry {};
     telemetry.runtime_state = mode.state();
@@ -240,6 +318,7 @@ void publish_telemetry(SupervisorTelemetryExchange& exchange,
     telemetry.memory_locked = realtime.memory_locked;
     telemetry.raw_sample = result.runtime.raw_sample;
     telemetry.estimated_state = result.runtime.estimated_state;
+    telemetry.estimator_primed = estimator_primed_override;
     if (excitation != nullptr) {
         telemetry.estimator_primed =
             excitation->elapsed_s() > 0.0 || excitation->aborted();
@@ -267,8 +346,21 @@ int run(const Options& options)
     }
 
     PosixMonotonicClock clock;
+#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+    constexpr const char* e1_position_path =
+        "/sys/devices/platform/ocp/48300000.epwmss/48300180.eqep/position";
+    BlueCharacterizationSensorApi sensors(e1_position_path);
+    SensorOnlyBackend backend(sensors);
+    if (!backend.initialize()) {
+        std::cerr << "sensor-only backend initialization failed\n";
+        return EXIT_FAILURE;
+    }
+    NonlinearStateEstimator estimator;
+    DisabledController disabled_controller;
+#else
     DryRunBackend backend(clock);
     DryRunEstimator estimator;
+#endif
     // This no-I/O recipe mirrors the first characterization pulse without
     // initializing librobotcontrol. Native elapsed-time and overspeed bounds
     // therefore receive scheduler/lease integration coverage before M1 exists.
@@ -276,16 +368,24 @@ int run(const Options& options)
         BoundedPulseConfig {0.05, 0.1, 5.0, BridgeMode::standby});
     ArmPositionExcitationController excitation_controller(
         ArmPositionExcitationConfig {});
+#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+    Controller& selected_controller = disabled_controller;
+#else
     Controller& selected_controller =
         options.arm_excitation ? static_cast<Controller&>(excitation_controller)
                                : static_cast<Controller&>(controller);
+#endif
     StateSafetySupervisor safety(
         SafetyPolicy {Validity::arm_position | Validity::pendulum_position |
                           Validity::arm_velocity | Validity::pendulum_velocity,
                       options.runtime.fault_bridge_mode});
-    DutyOutputLimiter limiter(
-        options.arm_excitation ? OutputLimits {0.15, 1.0}
-                               : OutputLimits {0.05, 10.0});
+#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+    DutyOutputLimiter limiter(OutputLimits {0.0, 0.0});
+#else
+    DutyOutputLimiter limiter(options.arm_excitation
+                                  ? OutputLimits {0.15, 1.0}
+                                  : OutputLimits {0.05, 10.0});
+#endif
     ModeManager mode;
     RuntimeEngine engine(backend, estimator, selected_controller, safety, limiter,
                          mode);
@@ -309,8 +409,12 @@ int run(const Options& options)
         log_thread = std::thread([&] {
             log_success.store(write_characterization_log(
                 options.log_path,
+#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+                "supervised-sensor-estimator-v1",
+#else
                 options.arm_excitation ? "arm-excitation-dry-run-v1"
                                        : "pulse-dry-run-v1",
+#endif
                 log_queue, log_stop_requested, log_ready));
         });
         for (std::uint32_t attempt = 0;
@@ -416,7 +520,11 @@ int run(const Options& options)
         last_timing = result.timing;
         publish_telemetry(
             telemetry, result, mode, lease, configured, realtime,
+#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+            nullptr, estimator.initialized());
+#else
             options.arm_excitation ? &excitation_controller : nullptr);
+#endif
         if (log_thread.joinable()) {
             CharacterizationLogRecord record {};
             record.tick = completed_ticks + 1U;
@@ -428,8 +536,16 @@ int run(const Options& options)
             record.requested_action = result.runtime.requested_action;
             record.applied_action = result.runtime.applied_action;
             record.configured = configured;
-            record.estimator_primed =
-                excitation_controller.elapsed_s() > 0.0;
+#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+            record.estimator_primed = estimator.initialized();
+            record.recipe_complete = false;
+            record.recipe_aborted = false;
+            record.elapsed_drive_s = 0.0;
+            record.controller_phase = 0U;
+            record.target_arm_position_rad = 0.0;
+            record.target_arm_velocity_rad_s = 0.0;
+#else
+            record.estimator_primed = excitation_controller.elapsed_s() > 0.0;
             record.recipe_complete =
                 options.arm_excitation &&
                 excitation_controller.phase() == ArmExcitationPhase::holding;
@@ -449,6 +565,7 @@ int run(const Options& options)
                 options.arm_excitation
                     ? excitation_controller.target_velocity_rad_s()
                     : 0.0;
+#endif
             log_queue.publish(record);
         }
         if (!result.runtime.primary_apply_succeeded) {
@@ -473,7 +590,11 @@ int run(const Options& options)
     }
 
     // Output occurs only after authority is revoked and the backend is safe.
+#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+    std::cout << "SENSOR_RUNTIME_STOPPED ticks=" << completed_ticks
+#else
     std::cout << "DRY_RUN_STOPPED ticks=" << completed_ticks
+#endif
               << " sequence=" << last_timing.sequence
               << " skipped=" << last_timing.skipped_periods
               << " signal=" << (stop_requested ? 1 : 0) << '\n';
@@ -489,7 +610,11 @@ int main(int argc, char* argv[])
         install_signal_handlers();
         return run(parse_options(argc, argv));
     } catch (const std::exception& error) {
+#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+        std::cerr << "pidpendulum_sensor_runtime: " << error.what() << '\n';
+#else
         std::cerr << "pidpendulum_runtime_dry_run: " << error.what() << '\n';
+#endif
         return EXIT_FAILURE;
     }
 }

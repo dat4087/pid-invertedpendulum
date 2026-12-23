@@ -12,6 +12,9 @@ earlier LED vertical slice remains under `apps/control_loop_hello`.
   and fail-closed `SCHED_FIFO` setup;
 - an allocation-free nonlinear C++ state estimator, parity-tested against the
   Python reference through ADC gaps, reversals, and changing motor actions;
+- `pidpendulum_supervised_sensor_runtime`, which combines live E1/AI0 sampling,
+  that estimator, the production scheduler/lease/IPC lifecycle, and canonical
+  logging while structurally accepting only zero-duty STANDBY;
 - the bounded `PDP/1` supervisor server and dependency-free systemd readiness,
   stopping, and service-watchdog notifications; and
 - `pidpendulum_runtime_dry_run`, a bounded 200 Hz no-I/O daemon skeleton that
@@ -87,6 +90,40 @@ The estimator clears pendulum validity after 20 consecutive innovation
 rejections. Recovery requires six consistent samples outside a 256-count guard
 at each ADC rail, with no adjacent decoded step above 0.15 rad. These are
 provisional fail-closed/reacquisition settings pending free-motion validation.
+
+## Supervised sensor runtime
+
+Build and start the production-shaped, motor-disabled daemon on Blue:
+
+```sh
+CMAKE_BUILD_PARALLEL_LEVEL=1 cmake --build build \
+  --target pidpendulum_supervised_sensor_runtime
+build/hardware/beaglebone_blue/runtime/\
+pidpendulum_supervised_sensor_runtime \
+  --config config/runtime/blue_dry_run.yaml \
+  --lock /tmp/pidpendulum-supervised-sensor.lock \
+  --socket /tmp/pidpendulum-supervised-sensor.sock \
+  --log supervised-sensor.jsonl
+```
+
+The executable contains no `rc_motor` symbol, constructs no motor object, uses
+`DisabledController`, limits output to zero, and rejects any backend action
+other than STANDBY. Use `pidpendulum.blue_supervisor` from a persistent Blue
+process to configure, start, renew the short lease, stop, reset, and shut down.
+Starting separate Python processes for each renewal is too slow for the reviewed
+lease period and correctly produces `supervisor_expired`.
+
+STATUS includes raw E1/AI0/battery values, full estimated validity, all four SI
+state values, requested/applied bridge and duty, lease state, and scheduler
+timing. Copy the completed log to the Mac and replay it with:
+
+```sh
+pixi run supervised-sensor-replay supervised-sensor.jsonl
+```
+
+The first complete lifecycle test exercised ordinary STOP, restart, lease
+expiry, RESET, and SHUTDOWN. A final concise run logged 87 armed samples with
+zero non-STANDBY intent and 2.45e-9 maximum Mac/Blue state difference.
 
 ## Open-circuit M1 scope tool
 

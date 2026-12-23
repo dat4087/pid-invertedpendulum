@@ -146,6 +146,12 @@ env = { PYTHONPATH = "python:build/host/python" }
 depends-on = ["build-host"]
 description = "Verify Python/native estimator parity from a Blue sensor capture"
 
+[tasks.supervised-sensor-replay]
+cmd = "python -m pidpendulum.supervised_sensor_replay"
+env = { PYTHONPATH = "python:build/host/python" }
+depends-on = ["build-host"]
+description = "Replay supervised Blue sensor-runtime telemetry on the Mac"
+
 [tasks.free-decay-robustness]
 cmd = "python -m pidpendulum.simulator.free_decay_robustness"
 env = { PYTHONPATH = "python:build/host/python" }
