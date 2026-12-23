@@ -86,6 +86,12 @@ public:
         nonlinear_.observe_applied_action(action);
     }
 
+    /// Expose nonlinear pendulum diagnostics without weakening ownership.
+    const NonlinearStateEstimator& nonlinear_estimator() const noexcept
+    {
+        return nonlinear_;
+    }
+
 private:
     /// Reject invalid calibration without division or exponential surprises.
     bool valid_configuration() const noexcept

@@ -374,6 +374,9 @@ class NonlinearModelStateEstimator:
         self.rejected_pendulum_measurement_count = 0
         self.consecutive_pendulum_rejection_count = 0
         self.pendulum_prediction_valid = False
+        self.last_pendulum_innovation_rad = 0.0
+        self.last_pendulum_innovation_gate_rad = 0.0
+        self.completed_pendulum_reacquisition_count = 0
         self._reacquisition_positions = []
         self._reacquisition_elapsed_s = 0.0
 
@@ -383,6 +386,11 @@ class NonlinearModelStateEstimator:
         if self._covariance is None:
             return None
         return self._covariance.copy()
+
+    @property
+    def pendulum_reacquisition_progress(self):
+        """Return consistent samples accumulated toward reacquisition."""
+        return len(self._reacquisition_positions)
 
     def observe_applied_action(self, action):
         """Latch the exact action held until the next sensor release."""
@@ -492,6 +500,7 @@ class NonlinearModelStateEstimator:
         self._covariance[1, 1] = self._measurement_covariance[1]
         self._covariance[3, 3] = 1.0
         self.pendulum_prediction_valid = True
+        self.completed_pendulum_reacquisition_count += 1
         self.consecutive_pendulum_rejection_count = 0
         self._reacquisition_positions.clear()
         self._reacquisition_elapsed_s = 0.0
@@ -549,6 +558,8 @@ class NonlinearModelStateEstimator:
                     self.minimum_pendulum_innovation_gate_rad,
                     self.pendulum_innovation_gate_std * innovation_std,
                 )
+                self.last_pendulum_innovation_rad = innovation
+                self.last_pendulum_innovation_gate_rad = gate
                 if abs(innovation) <= gate:
                     self._correct_scalar(
                         1, pendulum, self._measurement_covariance[1], angular=True

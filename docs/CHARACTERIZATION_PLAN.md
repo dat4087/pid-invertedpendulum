@@ -653,6 +653,16 @@ Python replay matched the native state within 2.6e-8. This is direct live
 hardware evidence that the 32-count endpoint guard permits bounded
 reacquisition after the prediction window expires.
 
+Subsequent characterization logs expose the estimator decision itself rather
+than requiring it to be inferred from state-validity transitions. Each 200 Hz
+record includes the latest wrapped pendulum innovation and gate, consecutive
+rejection count, prediction-valid flag, reacquisition progress, and cumulative
+completed-reacquisition count. Offline replay checks these diagnostics against
+the Python estimator whenever the fields are present while retaining support
+for older evidence. These signals distinguish ordinary innovation rejection,
+expired prediction, and active reacquisition from a physical ADC dead-zone
+crossing.
+
 The first detached-arm powered qualification is separately allowlisted as
 `m1-arm-position-qualification-positive-v1`. It commands a fixed native 5
 degree minimum-jerk excursion over 1.5 seconds, returns over 1.5 seconds, and

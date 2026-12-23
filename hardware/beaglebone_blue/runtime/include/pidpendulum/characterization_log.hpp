@@ -32,6 +32,12 @@ struct CharacterizationLogRecord {
     std::uint8_t controller_phase = 0;
     double target_arm_position_rad = 0.0;
     double target_arm_velocity_rad_s = 0.0;
+    double pendulum_innovation_rad = 0.0;
+    double pendulum_innovation_gate_rad = 0.0;
+    std::uint64_t consecutive_pendulum_rejections = 0;
+    bool pendulum_prediction_valid = false;
+    std::uint64_t pendulum_reacquisition_progress = 0;
+    std::uint64_t completed_pendulum_reacquisitions = 0;
 };
 
 /// Lock-free SPSC queue with explicit overflow accounting and no overwrite.

@@ -48,6 +48,9 @@ void implausible_adc_is_rejected_without_losing_prediction()
     const auto predicted = estimator.update(sample(2, 1500), 0.005);
     assert(!estimator.last_pendulum_measurement_accepted());
     assert(estimator.rejected_pendulum_measurement_count() == 1);
+    assert(std::abs(estimator.last_pendulum_innovation_rad()) >
+           estimator.last_pendulum_innovation_gate_rad());
+    assert(estimator.consecutive_pendulum_rejection_count() == 1);
     assert(has_validity(predicted.validity, Validity::pendulum_position));
 }
 
@@ -85,9 +88,15 @@ void upper_track_samples_restore_expired_pendulum_prediction()
     EstimatedState recovered {};
     for (std::uint64_t sequence = 22; sequence <= 27; ++sequence) {
         recovered = estimator.update(sample(sequence, 3933), 0.005);
+        if (sequence < 27) {
+            assert(estimator.pendulum_reacquisition_progress() ==
+                   sequence - 21);
+        }
     }
     assert(estimator.pendulum_prediction_valid());
     assert(estimator.last_pendulum_measurement_accepted());
+    assert(estimator.pendulum_reacquisition_progress() == 0);
+    assert(estimator.completed_pendulum_reacquisition_count() == 1);
     assert(has_validity(recovered.validity, Validity::pendulum_position));
 }
 

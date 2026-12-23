@@ -44,6 +44,16 @@ def test_supervised_sensor_log_replays_armed_state_and_standby(tmp_path):
         "pendulum_adc": sample.pendulum_adc_count,
         "battery_v": sample.battery_voltage_v,
         "state_validity": int(state.validity),
+        "pendulum_innovation_rad": native.last_pendulum_innovation_rad,
+        "pendulum_innovation_gate_rad": native.last_pendulum_innovation_gate_rad,
+        "consecutive_pendulum_rejections": (
+            native.consecutive_pendulum_rejection_count
+        ),
+        "pendulum_prediction_valid": int(native.pendulum_prediction_valid),
+        "pendulum_reacquisition_progress": native.pendulum_reacquisition_progress,
+        "completed_pendulum_reacquisitions": (
+            native.completed_pendulum_reacquisition_count
+        ),
         "arm_position_rad": state.arm_position_rad,
         "arm_velocity_rad_s": state.arm_velocity_rad_s,
         "pendulum_position_rad": state.pendulum_position_rad,

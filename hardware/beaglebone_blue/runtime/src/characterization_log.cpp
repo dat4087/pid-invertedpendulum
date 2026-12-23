@@ -75,6 +75,12 @@ bool write_record(FILE* stream, const CharacterizationLogRecord& record) noexcep
                "\"controller_phase\":%u,"
                "\"target_arm_position_rad\":%.17g,"
                "\"target_arm_velocity_rad_s\":%.17g,"
+               "\"pendulum_innovation_rad\":%.17g,"
+               "\"pendulum_innovation_gate_rad\":%.17g,"
+               "\"consecutive_pendulum_rejections\":%llu,"
+               "\"pendulum_prediction_valid\":%u,"
+               "\"pendulum_reacquisition_progress\":%llu,"
+               "\"completed_pendulum_reacquisitions\":%llu,"
                "\"raw_sample_wire\":\"%s\","
                "\"estimated_state_wire\":\"%s\","
                "\"requested_action_wire\":\"%s\","
@@ -104,6 +110,15 @@ bool write_record(FILE* stream, const CharacterizationLogRecord& record) noexcep
                static_cast<unsigned>(record.controller_phase),
                record.target_arm_position_rad,
                record.target_arm_velocity_rad_s,
+               record.pendulum_innovation_rad,
+               record.pendulum_innovation_gate_rad,
+               static_cast<unsigned long long>(
+                   record.consecutive_pendulum_rejections),
+               record.pendulum_prediction_valid ? 1U : 0U,
+               static_cast<unsigned long long>(
+                   record.pendulum_reacquisition_progress),
+               static_cast<unsigned long long>(
+                   record.completed_pendulum_reacquisitions),
                raw_wire.data(), state_wire.data(), requested_wire.data(),
                applied_wire.data()) > 0;
 }

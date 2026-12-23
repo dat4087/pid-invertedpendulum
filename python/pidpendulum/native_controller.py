@@ -109,6 +109,26 @@ class NativeNonlinearStateEstimator:
         return self._estimator.pendulum_prediction_valid
 
     @property
+    def last_pendulum_innovation_rad(self):
+        """Return the latest wrapped pendulum measurement residual."""
+        return self._estimator.last_pendulum_innovation_rad
+
+    @property
+    def last_pendulum_innovation_gate_rad(self):
+        """Return the threshold used for the latest residual decision."""
+        return self._estimator.last_pendulum_innovation_gate_rad
+
+    @property
+    def pendulum_reacquisition_progress(self):
+        """Return consistent samples accumulated toward reacquisition."""
+        return self._estimator.pendulum_reacquisition_progress
+
+    @property
+    def completed_pendulum_reacquisition_count(self):
+        """Return completed pendulum reacquisitions since reset."""
+        return self._estimator.completed_pendulum_reacquisition_count
+
+    @property
     def state(self):
         """Return the native canonical state for parity diagnostics."""
         return tuple(self._estimator.state)

@@ -86,7 +86,10 @@ public:
         consecutive_pendulum_rejection_count_ = 0;
         pendulum_prediction_valid_ = false;
         reacquisition_count_ = 0;
+        completed_reacquisition_count_ = 0;
         reacquisition_elapsed_s_ = 0.0;
+        last_pendulum_innovation_rad_ = 0.0;
+        last_pendulum_innovation_gate_rad_ = 0.0;
         previous_timestamp_ns_ = 0;
         has_previous_timestamp_ = false;
     }
@@ -172,6 +175,8 @@ public:
                 const double gate = std::max(
                     config_.minimum_pendulum_innovation_gate_rad,
                     config_.pendulum_innovation_gate_std * innovation_std);
+                last_pendulum_innovation_rad_ = innovation;
+                last_pendulum_innovation_gate_rad_ = gate;
                 if (std::abs(innovation) <= gate) {
                     correct_scalar(
                         1, pendulum,
@@ -241,6 +246,26 @@ public:
     bool pendulum_prediction_valid() const noexcept
     {
         return pendulum_prediction_valid_;
+    }
+    /// Return the latest wrapped ADC-minus-prediction residual.
+    double last_pendulum_innovation_rad() const noexcept
+    {
+        return last_pendulum_innovation_rad_;
+    }
+    /// Return the threshold applied to the latest innovation residual.
+    double last_pendulum_innovation_gate_rad() const noexcept
+    {
+        return last_pendulum_innovation_gate_rad_;
+    }
+    /// Return consistent samples accumulated toward reacquisition.
+    std::size_t pendulum_reacquisition_progress() const noexcept
+    {
+        return reacquisition_count_;
+    }
+    /// Count completed pendulum reacquisitions since reset.
+    std::uint64_t completed_pendulum_reacquisition_count() const noexcept
+    {
+        return completed_reacquisition_count_;
     }
     /// Expose canonical state for deterministic diagnostics and parity tests.
     const std::array<double, 4>& state() const noexcept { return state_; }
@@ -412,6 +437,7 @@ private:
             config_.measurement_covariance_diagonal[1];
         covariance_[index(3, 3)] = 1.0;
         pendulum_prediction_valid_ = true;
+        ++completed_reacquisition_count_;
         consecutive_pendulum_rejection_count_ = 0;
         reacquisition_count_ = 0;
         reacquisition_elapsed_s_ = 0.0;
@@ -605,7 +631,10 @@ private:
     bool pendulum_prediction_valid_ = false;
     std::array<double, 6> reacquisition_positions_ {};
     std::size_t reacquisition_count_ = 0;
+    std::uint64_t completed_reacquisition_count_ = 0;
     double reacquisition_elapsed_s_ = 0.0;
+    double last_pendulum_innovation_rad_ = 0.0;
+    double last_pendulum_innovation_gate_rad_ = 0.0;
     std::int64_t previous_timestamp_ns_ = 0;
     bool has_previous_timestamp_ = false;
 };

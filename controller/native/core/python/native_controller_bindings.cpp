@@ -242,6 +242,18 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
         .def_property_readonly(
             "pendulum_prediction_valid",
             &NonlinearStateEstimator::pendulum_prediction_valid)
+        .def_property_readonly(
+            "last_pendulum_innovation_rad",
+            &NonlinearStateEstimator::last_pendulum_innovation_rad)
+        .def_property_readonly(
+            "last_pendulum_innovation_gate_rad",
+            &NonlinearStateEstimator::last_pendulum_innovation_gate_rad)
+        .def_property_readonly(
+            "pendulum_reacquisition_progress",
+            &NonlinearStateEstimator::pendulum_reacquisition_progress)
+        .def_property_readonly(
+            "completed_pendulum_reacquisition_count",
+            &NonlinearStateEstimator::completed_pendulum_reacquisition_count)
         .def_property_readonly("state", &NonlinearStateEstimator::state)
         .def_property_readonly("covariance",
                                &NonlinearStateEstimator::covariance);

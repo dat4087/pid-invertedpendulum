@@ -387,13 +387,17 @@ int run(const Options& options)
     EncoderAnchoredEstimator encoder_anchored_estimator;
 #if defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
     Estimator& estimator = encoder_anchored_estimator;
+    const NonlinearStateEstimator* diagnostic_estimator =
+        &encoder_anchored_estimator.nonlinear_estimator();
 #else
     Estimator& estimator = nonlinear_estimator;
+    const NonlinearStateEstimator* diagnostic_estimator = &nonlinear_estimator;
 #endif
     DisabledController disabled_controller;
 #else
     DryRunBackend backend(clock);
     DryRunEstimator estimator;
+    const NonlinearStateEstimator* diagnostic_estimator = nullptr;
 #endif
     // The dry-run build uses this bounded pulse for lifecycle coverage. Both
     // hardware builds select DisabledController below, so this object can never
@@ -634,6 +638,22 @@ int run(const Options& options)
                     ? excitation_controller.target_velocity_rad_s()
                     : 0.0;
 #endif
+            if (diagnostic_estimator != nullptr) {
+                record.pendulum_innovation_rad =
+                    diagnostic_estimator->last_pendulum_innovation_rad();
+                record.pendulum_innovation_gate_rad =
+                    diagnostic_estimator->last_pendulum_innovation_gate_rad();
+                record.consecutive_pendulum_rejections =
+                    diagnostic_estimator
+                        ->consecutive_pendulum_rejection_count();
+                record.pendulum_prediction_valid =
+                    diagnostic_estimator->pendulum_prediction_valid();
+                record.pendulum_reacquisition_progress =
+                    diagnostic_estimator->pendulum_reacquisition_progress();
+                record.completed_pendulum_reacquisitions =
+                    diagnostic_estimator
+                        ->completed_pendulum_reacquisition_count();
+            }
             log_queue.publish(record);
         }
         if (!result.runtime.primary_apply_succeeded) {

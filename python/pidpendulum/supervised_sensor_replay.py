@@ -193,6 +193,40 @@ def verify_supervised_sensor_log(
                 battery_voltage_v=record["battery_v"],
             )
             state = estimator.update(sample, 0.005)
+            if "pendulum_innovation_rad" in record:
+                diagnostic_pairs = (
+                    (
+                        estimator.last_pendulum_innovation_rad,
+                        record["pendulum_innovation_rad"],
+                    ),
+                    (
+                        estimator.last_pendulum_innovation_gate_rad,
+                        record["pendulum_innovation_gate_rad"],
+                    ),
+                )
+                if any(
+                    abs(actual - logged) > absolute_tolerance
+                    for actual, logged in diagnostic_pairs
+                ):
+                    raise ValueError(
+                        f"estimator diagnostic mismatch at tick {record['tick']}"
+                    )
+                expected_diagnostics = (
+                    estimator.consecutive_pendulum_rejection_count,
+                    int(estimator.pendulum_prediction_valid),
+                    estimator.pendulum_reacquisition_progress,
+                    estimator.completed_pendulum_reacquisition_count,
+                )
+                logged_diagnostics = (
+                    record["consecutive_pendulum_rejections"],
+                    record["pendulum_prediction_valid"],
+                    record["pendulum_reacquisition_progress"],
+                    record["completed_pendulum_reacquisitions"],
+                )
+                if expected_diagnostics != logged_diagnostics:
+                    raise ValueError(
+                        f"estimator diagnostic counter mismatch at tick {record['tick']}"
+                    )
             replay_arm_position_rad = state.arm_position_rad
             replay_arm_velocity_rad_s = state.arm_velocity_rad_s
             replay_validity = int(state.validity)

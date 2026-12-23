@@ -45,6 +45,10 @@ void test_writer_creates_once_and_drains()
     record.tick = 1;
     record.raw_sample.sequence = 7;
     record.raw_sample.battery_voltage_v = 7.5;
+    record.pendulum_innovation_rad = 0.125;
+    record.pendulum_innovation_gate_rad = 0.03;
+    record.consecutive_pendulum_rejections = 4;
+    record.pendulum_reacquisition_progress = 3;
     assert(queue.publish(record));
     std::atomic<bool> stop {true};
     std::atomic<bool> ready {false};
@@ -55,6 +59,12 @@ void test_writer_creates_once_and_drains()
     assert(contents.find("\"type\":\"metadata\"") != std::string::npos);
     assert(contents.find("\"type\":\"telemetry\"") != std::string::npos);
     assert(contents.find("\"battery_v\":7.5") != std::string::npos);
+    assert(contents.find("\"pendulum_innovation_rad\":0.125") !=
+           std::string::npos);
+    assert(contents.find("\"consecutive_pendulum_rejections\":4") !=
+           std::string::npos);
+    assert(contents.find("\"pendulum_reacquisition_progress\":3") !=
+           std::string::npos);
     assert(contents.find("\"dropped_records\":0") != std::string::npos);
     assert(!write_characterization_log(path, "test-recipe", queue, stop, ready));
     assert(unlink(path.c_str()) == 0);
