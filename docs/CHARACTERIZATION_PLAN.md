@@ -266,8 +266,20 @@ from immediately creating the opposite wrap. Replaying capture 003 recognizes
 exactly five wraps and reconstructs 31.508 rad versus 31.416 rad expected,
 with no opposite cyclic step above 0.06 rad and no step of pi or more. This
 front-end result, rather than EKF behavior under hand-applied torque absent
-from the plant model, is the PEN-007 topology acceptance criterion. A matching
-negative-direction physical capture remains required.
+from the plant model, is the PEN-007 topology acceptance criterion.
+
+The first negative capture, `monotonic-rotation-negative-001`, supplied that
+reverse-direction evidence. It began at ADC 3938, traversed five high-to-low
+gaps, and returned near down. The initial decoder missed the first crossing
+because startup occurred inside the high-end hysteresis band; later crossings
+were consequently assigned the wrong topology. Startup hysteresis now unlocks
+an endpoint after at least 64 counts of directed motion deeper toward its rail,
+which is well beyond the observed stationary noise. Replay then recognizes
+exactly five negative wraps and reconstructs -31.170 rad versus -31.416 rad
+expected, with no opposite cyclic step beyond 0.06 rad and no pi-sized cyclic
+jump. A 0.1 s endpoint window is used for this capture because acquisition and
+operator motion began together; future cues must start acquisition first and
+preserve the documented 3 s stationary hold.
 
 The calibration profile must store the raw-to-wrapped-angle mapping, polarity,
 valid sectors, dead-zone hysteresis, noise model, maximum trustworthy angular

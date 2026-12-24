@@ -100,6 +100,7 @@ public:
         pendulum_adc_reentry_count_ = 0;
         pendulum_adc_gap_departed_source_ = false;
         pendulum_adc_blocked_endpoint_ = 0;
+        pendulum_adc_block_origin_count_ = 0;
         pendulum_adc_turns_ = 0;
         completed_pendulum_adc_wrap_count_ = 0;
         last_pendulum_innovation_rad_ = 0.0;
@@ -421,6 +422,7 @@ private:
         const bool high_approach = count >= maximum - approach;
         if (!pendulum_adc_has_last_count_) {
             pendulum_adc_blocked_endpoint_ = high ? 1 : (low ? -1 : 0);
+            pendulum_adc_block_origin_count_ = count;
         }
         if (pendulum_adc_gap_direction_ != 0) {
             const bool destination = pendulum_adc_gap_direction_ > 0 ? high : low;
@@ -448,6 +450,7 @@ private:
                 pendulum_adc_gap_departed_source_ = false;
                 pendulum_adc_direction_ = 0;
                 pendulum_adc_blocked_endpoint_ = low ? -2 : 2;
+                pendulum_adc_block_origin_count_ = count;
             } else {
                 pendulum_adc_turns_ += pendulum_adc_gap_direction_;
                 ++completed_pendulum_adc_wrap_count_;
@@ -456,6 +459,7 @@ private:
                 pendulum_adc_gap_departed_source_ = false;
                 pendulum_adc_direction_ = 0;
                 pendulum_adc_blocked_endpoint_ = high ? 1 : -1;
+                pendulum_adc_block_origin_count_ = count;
             }
         } else if (pendulum_adc_has_last_count_) {
             if (pendulum_adc_blocked_endpoint_ == 2 &&
@@ -474,6 +478,15 @@ private:
                                        static_cast<std::int32_t>(pendulum_adc_last_count_);
             if (std::abs(delta) >= 2 && std::abs(delta) <= 128) {
                 pendulum_adc_direction_ = delta > 0 ? 1 : -1;
+            }
+            const std::int32_t directed_excursion =
+                static_cast<std::int32_t>(count) -
+                static_cast<std::int32_t>(pendulum_adc_block_origin_count_);
+            if ((pendulum_adc_blocked_endpoint_ > 0 &&
+                 pendulum_adc_direction_ > 0 && directed_excursion >= 64) ||
+                (pendulum_adc_blocked_endpoint_ < 0 &&
+                 pendulum_adc_direction_ < 0 && directed_excursion <= -64)) {
+                pendulum_adc_blocked_endpoint_ = 0;
             }
             if (low_approach && pendulum_adc_direction_ < 0 &&
                 pendulum_adc_blocked_endpoint_ >= 0) {
@@ -773,6 +786,7 @@ private:
     std::uint16_t pendulum_adc_reentry_count_ = 0;
     bool pendulum_adc_gap_departed_source_ = false;
     std::int32_t pendulum_adc_blocked_endpoint_ = 0;
+    std::uint16_t pendulum_adc_block_origin_count_ = 0;
     std::int64_t pendulum_adc_turns_ = 0;
     std::uint64_t completed_pendulum_adc_wrap_count_ = 0;
 };

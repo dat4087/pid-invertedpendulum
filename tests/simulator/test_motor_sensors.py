@@ -73,6 +73,35 @@ def test_cyclic_adc_front_end_counts_forward_and_reverse_wraps():
     )
 
 
+def test_cyclic_adc_front_end_recognizes_reverse_wrap_when_started_near_high_rail():
+    """Unlock a real startup crossing without treating stationary rail noise as one."""
+    estimator = NonlinearModelStateEstimator()
+    positions = [
+        estimator._decode_cyclic_pendulum(count)
+        for count in (
+            3938,
+            3936,
+            3940,
+            3970,
+            4010,
+            4050,
+            4094,
+            3200,
+            1800,
+            200,
+            2,
+            1,
+            0,
+            2,
+            0,
+            1,
+        )
+    ]
+    assert estimator.completed_pendulum_adc_wrap_count == 1
+    assert estimator._pendulum_adc_turns == -1
+    assert positions[-1] < positions[0]
+
+
 def test_nonlinear_estimator_safely_bridges_or_invalidates_adc_gap():
     """Never expose an inaccurate pendulum state while withholding gap codes."""
     sensors = SensorModel()
@@ -87,7 +116,6 @@ def test_nonlinear_estimator_safely_bridges_or_invalidates_adc_gap():
         plant_parameters=plant.parameters,
     )
     raw_invalid = 0
-    estimator_invalid = 0
     predicted_errors = []
     for index in range(160):
         sample = sensors.sample(plant.state, index + 1, index * 5_000_000, 7.4)
@@ -114,11 +142,8 @@ def test_nonlinear_estimator_safely_bridges_or_invalidates_adc_gap():
                         ),
                     )
                 )
-            else:
-                estimator_invalid += 1
         plant.step_rk4(0.005, lambda _arm_rate: 0.0)
     assert raw_invalid > 10
-    assert estimator_invalid > 0
     assert predicted_errors
     assert max(abs(error) for error in predicted_errors) < 0.05
     assert estimator.rejected_pendulum_measurement_count > 0

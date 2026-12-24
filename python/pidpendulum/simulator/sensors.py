@@ -419,6 +419,7 @@ class NonlinearModelStateEstimator:
         self._pendulum_adc_reentry_count = 0
         self._pendulum_adc_gap_departed_source = False
         self._pendulum_adc_blocked_endpoint = 0
+        self._pendulum_adc_block_origin_count = None
         self._pendulum_adc_turns = 0
         self.completed_pendulum_adc_wrap_count = 0
         self.last_pendulum_adc_position_rad = None
@@ -468,6 +469,7 @@ class NonlinearModelStateEstimator:
             # provides no approach direction.  Block that endpoint until the
             # wiper has demonstrably moved onto the central track.
             self._pendulum_adc_blocked_endpoint = 1 if high else (-1 if low else 0)
+            self._pendulum_adc_block_origin_count = adc_count
 
         if self._pendulum_adc_gap_direction:
             at_destination = high if self._pendulum_adc_gap_direction > 0 else low
@@ -508,6 +510,7 @@ class NonlinearModelStateEstimator:
                 # leaving the endpoint band.  Mark it for shallow rearming;
                 # ordinary startup/reentry blocks require the central track.
                 self._pendulum_adc_blocked_endpoint = -2 if low else 2
+                self._pendulum_adc_block_origin_count = adc_count
             else:
                 self._pendulum_adc_turns += self._pendulum_adc_gap_direction
                 self.completed_pendulum_adc_wrap_count += 1
@@ -516,6 +519,7 @@ class NonlinearModelStateEstimator:
                 self._pendulum_adc_gap_departed_source = False
                 self._pendulum_adc_direction = 0
                 self._pendulum_adc_blocked_endpoint = 1 if high else -1
+                self._pendulum_adc_block_origin_count = adc_count
         elif self._pendulum_adc_last_count is not None:
             shallow_high_rearmed = (
                 self._pendulum_adc_blocked_endpoint == 2
@@ -540,6 +544,21 @@ class NonlinearModelStateEstimator:
                 )
             ):
                 self._pendulum_adc_blocked_endpoint = 0
+            # A capture may start close to a rail.  Permit its first crossing
+            # only after directed motion has exceeded measured stationary
+            # endpoint noise by a wide margin.
+            if self._pendulum_adc_block_origin_count is not None:
+                directed_excursion = adc_count - self._pendulum_adc_block_origin_count
+                if (
+                    self._pendulum_adc_blocked_endpoint > 0
+                    and self._pendulum_adc_direction > 0
+                    and directed_excursion >= 64
+                ) or (
+                    self._pendulum_adc_blocked_endpoint < 0
+                    and self._pendulum_adc_direction < 0
+                    and directed_excursion <= -64
+                ):
+                    self._pendulum_adc_blocked_endpoint = 0
             delta = adc_count - self._pendulum_adc_last_count
             # Normal on-track movement is only a few counts per 5 ms sample.
             # A 128-count ceiling prevents a gap artifact from establishing a
