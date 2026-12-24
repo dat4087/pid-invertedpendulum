@@ -152,6 +152,13 @@ public:
             has_validity(sample.validity, Validity::arm_encoder);
         const bool pendulum_read =
             has_validity(sample.validity, Validity::pendulum_adc);
+        const std::uint16_t maximum_adc = static_cast<std::uint16_t>(
+            (std::uint64_t {1} << config_.adc_bits) - 1U);
+        const bool pendulum_at_endpoint =
+            sample.pendulum_adc_count <=
+                config_.pendulum_cyclic_endpoint_band_counts ||
+            sample.pendulum_adc_count >=
+                maximum_adc - config_.pendulum_cyclic_endpoint_band_counts;
         const double arm = decode_arm(sample.arm_encoder_count);
         double pendulum_branch = 0.0;
         const bool pendulum_cyclic_valid = pendulum_read &&
@@ -186,7 +193,14 @@ public:
             }
             if (pendulum_measured && pendulum_prediction_valid_) {
                 const double pendulum = pendulum_branch;
-                const double innovation = pendulum - state_[1];
+                // The ADC decoder carries an explicit turn count, but a gap
+                // reversal can temporarily select the adjacent equivalent
+                // branch. Gate the physical angular residual modulo 2*pi so a
+                // correct post-gap sample is not rejected merely for differing
+                // by one revolution from model prediction. The state itself
+                // remains continuous because correction adds this small error
+                // to the existing unwrapped estimate.
+                const double innovation = wrapped_error(pendulum, state_[1]);
                 const double innovation_std = std::sqrt(std::max(
                     0.0, covariance_[index(1, 1)] +
                              config_.measurement_covariance_diagonal[1]));
@@ -198,17 +212,25 @@ public:
                 if (std::abs(innovation) <= gate) {
                     correct_scalar(
                         1, pendulum,
-                        config_.measurement_covariance_diagonal[1], false);
+                        config_.measurement_covariance_diagonal[1], true);
                     last_pendulum_measurement_accepted_ = true;
                     consecutive_pendulum_rejection_count_ = 0;
                 } else {
                     ++rejected_pendulum_measurement_count_;
-                    ++consecutive_pendulum_rejection_count_;
-                    if (consecutive_pendulum_rejection_count_ >=
-                        config_.maximum_consecutive_pendulum_rejections) {
-                        pendulum_prediction_valid_ = false;
-                        reacquisition_count_ = 0;
-                        reacquisition_elapsed_s_ = 0.0;
+                    // A rail-band code can be either real endpoint motion or
+                    // the floating wiper. A consistent code remains useful,
+                    // but an inconsistent one supplies no evidence that the
+                    // model is wrong and therefore cannot consume the
+                    // consecutive-rejection budget. Central-track conflicts
+                    // retain the ordinary fail-closed behavior.
+                    if (!pendulum_at_endpoint) {
+                        ++consecutive_pendulum_rejection_count_;
+                        if (consecutive_pendulum_rejection_count_ >=
+                            config_.maximum_consecutive_pendulum_rejections) {
+                            pendulum_prediction_valid_ = false;
+                            reacquisition_count_ = 0;
+                            reacquisition_elapsed_s_ = 0.0;
+                        }
                     }
                 }
             } else if (pendulum_measured) {

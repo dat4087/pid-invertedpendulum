@@ -2731,6 +2731,39 @@ applied-authority violations. The shadow run qualifies deterministic wiring of
 estimator-to-controller intent; a stationary mechanism cannot exercise the
 simulated swing-up/capture trajectory.
 
+A subsequent explicitly bounded powered candidate composes the same native
+hybrid controller and estimator with the real M1 backend. Its separately
+versioned first-test profile limits swing-up to 20% duty, balance to 40%, the
+armed interval to 9 seconds, and estimated pendulum rate to 27 rad/s. The first
+physical run produced 0.97 seconds of controlled oscillation before a
+`sensor_invalid` shutdown. The fault exposed a cyclic-state representation
+error: near the ADC electrical gap, a valid decoded angle can differ from the
+model prediction by an integer revolution even though the two physical angles
+are close. Innovation gating must therefore use
+`wrapped_error(measurement, prediction)`, while the estimator correction adds
+that local angular error to its continuous state. Direct subtraction is not a
+valid innovation for this circular measurement.
+
+Replaying all 195 physical samples through the corrected native estimator
+produces no invalid samples or reacquisition and preserves a valid prediction
+through the observed wrap. Native and Python implementations use the same
+wrapped rule, and a regression fixture reproduces the adjacent-branch case.
+The powered result remains a first diagnostic run, not evidence that the
+simulated capture trajectory has been achieved.
+
+The next same-authority run continued farther into the electrical endpoint
+region and showed a distinct issue. Rail-band measurements with large
+innovations were correctly refused as corrections, but incorrectly counted as
+20 consecutive contradictions, although a floating wiper provides no such
+evidence. Endpoint measurements now have asymmetric admission: a plausible
+measurement may correct the state, while an implausible one becomes
+prediction-only and does not consume the consecutive-rejection budget.
+Implausible central-track measurements retain the fail-closed counter. This is
+necessary to preserve both physical-gap propagation and simulated unmodeled
+reversal recovery; suppressing every endpoint measurement caused persistent
+state error in the latter. Corrected replay keeps all 216 powered samples valid
+with one completed wrap and a maximum central-track rejection burst of one.
+
 The
 release-rate case is only an impulse-like initial condition. Time-localized
 external torque, continuous scheduler jitter, repeated capture attempts,

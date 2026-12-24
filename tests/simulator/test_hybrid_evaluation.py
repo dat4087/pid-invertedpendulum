@@ -3,6 +3,7 @@
 import math
 
 import numpy as np
+import pytest
 from pidpendulum.contracts import ControllerMode
 from pidpendulum.simulator.balance_evaluation import load_upright_observer_config
 from pidpendulum.simulator.hybrid_evaluation import (
@@ -51,6 +52,23 @@ def test_versioned_nominal_hybrid_swings_up_captures_and_balances():
     assert summary.first_capture_time_s < 4.0
     assert pendulum_span < 2.0 * math.pi
     assert arm_span < 0.35 * 2.0 * math.pi
+
+
+def test_first_powered_envelope_captures_with_reduced_swing_authority():
+    """Qualify the exact 20% swing/40% balance split before hardware use."""
+    config = load_hybrid_config("config/hybrid/hybrid_first_powered.yaml")
+    observer = load_upright_observer_config("config/balance/upright_observer.yaml")
+    summary, result, modes = run_hybrid_evaluation(
+        config,
+        observer,
+        controller_implementation="native",
+    )
+    assert summary.accepted
+    assert summary.balance_entry_time_s == pytest.approx(6.495)
+    assert summary.peak_abs_pendulum_velocity_rad_s < 27.0
+    assert summary.peak_abs_duty == pytest.approx(0.4)
+    assert modes[-1] is ControllerMode.BALANCE
+    assert "native-swing-up-balance-hybrid" in result.controller_id
 
 
 def test_hybrid_config_rejects_capture_hysteresis_reversal():

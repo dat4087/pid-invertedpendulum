@@ -171,6 +171,36 @@ violations. Symbol inspection also confirmed the executable has no `rc_motor`
 reference. This qualifies observation and intent only; it does not grant motor
 authority or reproduce a simulated swing-up while the mechanism remains still.
 
+## First bounded powered hybrid candidate
+
+`pidpendulum_first_powered_hybrid_runtime` is a deliberately separate
+motor-capable composition for the first physical hybrid trial. Its controller
+profile is recorded in `config/hybrid/hybrid_first_powered.yaml`: 20% maximum
+swing-up duty, 40% maximum balance duty, a 27 rad/s pendulum-rate guard, and a
+9-second armed deadline. It is not a general-purpose run target and its limits
+must not be raised based only on simulation.
+
+The first run ended safely after 0.97 seconds with `sensor_invalid`. It reached
+20% duty and produced brief arm/pendulum oscillation; it did not trip the speed
+guard. Analysis found that the estimator had used direct subtraction for a
+cyclic pendulum-angle innovation. An equivalent decoded branch across the ADC
+gap then appeared to be almost one revolution away. The estimator now gates
+the shortest wrapped angular difference, with matching native/Python behavior
+and a regression test derived from the run. Offline replay of all 195 samples
+is valid after that correction. A second run must retain the same envelope so
+that it validates the correction independently of any authority change.
+
+That repeat used the same envelope and reached 216 armed samples before another
+safe `sensor_invalid` stop. The cyclic branch was correct, but inconsistent ADC
+codes 0--41 inside the endpoint band consumed the general innovation-rejection
+budget. The estimator now permits consistent endpoint corrections while
+treating inconsistent endpoint codes as electrically ambiguous prediction-only
+observations. Central-track contradictions still use the 20-sample invalidity
+threshold. Replay of the repeat log after this refinement has zero invalid
+samples, one wrap, and a maximum consecutive central-track rejection count of
+one. This correction is regression-tested in both native and Python paths; it
+does not authorize a higher powered envelope.
+
 ## Supervised motor-STANDBY runtime
 
 `pidpendulum_supervised_motor_standby_runtime` adds the real M1 backend beneath

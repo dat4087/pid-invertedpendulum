@@ -99,4 +99,16 @@ inline SwingUpBalanceController nominal_hybrid_shadow_controller() noexcept
                                     nominal_hybrid_supervisor_config());
 }
 
+/// Construct the first powered-test profile qualified in nominal simulation.
+inline SwingUpBalanceController first_powered_hybrid_controller() noexcept
+{
+    CaptureAwareSwingUpConfig swing = nominal_hybrid_swing_config();
+    // The characterized nominal simulation captures at about 6.50 s with this
+    // cap and remains below the 27 rad/s boundary. Intermediate 0.25--0.35 caps
+    // approach the boundary without capture and are therefore not allowlisted.
+    swing.maximum_duty = 0.20;
+    return SwingUpBalanceController(swing, nominal_hybrid_balance_config(),
+                                    nominal_hybrid_supervisor_config());
+}
+
 } // namespace pidpendulum

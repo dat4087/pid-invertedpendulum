@@ -82,7 +82,9 @@ void upper_track_samples_restore_expired_pendulum_prediction()
     NonlinearStateEstimator estimator;
     estimator.update(sample(1, 2000), 0.005);
     for (std::uint64_t sequence = 2; sequence <= 21; ++sequence) {
-        estimator.update(sample(sequence, 3933), 0.005);
+        // Use a contradictory central-track code. Rail-band disagreement is
+        // intentionally ambiguous and cannot prove prediction invalidity.
+        estimator.update(sample(sequence, 3000), 0.005);
     }
     assert(!estimator.pendulum_prediction_valid());
     EstimatedState recovered {};
@@ -106,7 +108,7 @@ void reacquisition_rejects_prediction_discontinuity()
     NonlinearStateEstimator estimator;
     estimator.update(sample(1, 2000), 0.005);
     for (std::uint64_t sequence = 2; sequence <= 27; ++sequence) {
-        estimator.update(sample(sequence, 3933), 0.005);
+        estimator.update(sample(sequence, 3000), 0.005);
     }
     assert(!estimator.pendulum_prediction_valid());
     assert(estimator.pendulum_reacquisition_progress() == 0);
@@ -133,6 +135,62 @@ void reacquisition_rejects_implausible_rate()
     assert(estimator.completed_pendulum_reacquisition_count() == 0);
 }
 
+// A reversal after entering the electrical gap may make the cyclic decoder's
+// selected branch differ from model prediction by one full turn. Innovation is
+// physical angular error, so it must remain modulo 2*pi instead of timing out a
+// still-useful prediction solely because of that representation choice.
+void adjacent_cyclic_branch_uses_wrapped_innovation()
+{
+    NonlinearStateEstimatorConfig config {};
+    config.minimum_pendulum_innovation_gate_rad = 0.30;
+    NonlinearStateEstimator estimator(config);
+    const std::uint16_t adc_counts[] = {
+        3941, 3960, 3980, 4000, 4020, 4040, 4060, 4080, 4094, 4095,
+        3325, 3451, 3402, 4, 2, 4, 0, 1, 2, 0, 4, 1, 5, 8, 12, 17,
+        3266, 3301, 4094, 4095, 4062, 4082, 4094, 4090, 4084, 4069,
+        4051, 4034, 4017, 3995, 3981, 3960, 3941, 3922, 3902,
+    };
+    std::uint64_t sequence = 1;
+    for (const std::uint16_t adc : adc_counts) {
+        const EstimatedState estimate = estimator.update(
+            sample(sequence++, adc), 0.005);
+        assert(std::abs(estimator.last_pendulum_innovation_rad()) <=
+               std::acos(-1.0));
+        assert(has_validity(estimate.validity, Validity::pendulum_position));
+    }
+    assert(estimator.pendulum_prediction_valid());
+    assert(estimator.completed_pendulum_adc_wrap_count() >= 1U);
+}
+
+/// Keep ambiguous powered-run endpoint dwell out of consecutive fault counts.
+void powered_gap_endpoint_dwell_preserves_prediction()
+{
+    NonlinearStateEstimatorConfig config {};
+    NonlinearStateEstimator estimator(config);
+    const std::uint16_t approach[] = {
+        3761, 3774, 3787, 3800, 3817, 3834, 3876, 3886, 3906,
+        3924, 3944, 3939,
+    };
+    std::uint64_t sequence = 1;
+    for (const std::uint16_t adc : approach) {
+        estimator.update(sample(sequence++, adc), 0.005);
+    }
+    const std::uint16_t gap_and_endpoint_dwell[] = {
+        3986, 4000, 4022, 4040, 4057, 4078, 4094, 4094, 4088,
+        4093, 3341, 3339, 10,   0,    0,    2,    0,    0,
+        8,    15,   21,   27,   36,   38,   41,
+    };
+    for (const std::uint16_t adc : gap_and_endpoint_dwell) {
+        const EstimatedState estimate =
+            estimator.update(sample(sequence++, adc), 0.005);
+        assert(estimator.pendulum_prediction_valid());
+        assert(has_validity(estimate.validity, Validity::pendulum_position));
+    }
+    // Only the two non-endpoint floating codes may consume consecutive
+    // rejection budget; sustained 0--41 rail dwell must not do so.
+    assert(estimator.consecutive_pendulum_rejection_count() <= 2U);
+}
+
 } // namespace
 
 /// Run allocation-free estimator smoke tests on every native target platform.
@@ -144,5 +202,7 @@ int main()
     upper_track_samples_restore_expired_pendulum_prediction();
     reacquisition_rejects_prediction_discontinuity();
     reacquisition_rejects_implausible_rate();
+    adjacent_cyclic_branch_uses_wrapped_innovation();
+    powered_gap_endpoint_dwell_preserves_prediction();
     return 0;
 }

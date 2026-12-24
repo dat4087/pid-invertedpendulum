@@ -137,6 +137,21 @@ void test_nominal_hybrid_shadow_profile_starts_without_authority_assumptions()
     assert(!controller.aborted());
 }
 
+// The first powered profile changes only swing-up authority; its 10 duty/s
+// slew still produces 0.05 on the first 5 ms release and never exceeds 0.20.
+void test_first_powered_profile_has_reviewed_swing_authority()
+{
+    SwingUpBalanceController controller = first_powered_hybrid_controller();
+    Action action = controller.step(state(0.0, 0.0, 0.0, 0.0), 0.005);
+    assert(std::abs(action.duty - 0.05) < 1e-12);
+    for (int tick = 0; tick < 20; ++tick) {
+        action = controller.step(state(0.0, 0.0, 0.0, 0.0), 0.005);
+        assert(std::abs(action.duty) <= 0.20);
+    }
+    assert(controller.mode() == ControllerMode::swing_up);
+    assert(!controller.aborted());
+}
+
 } // namespace
 
 /// Run native hybrid-controller tests without a target-side test framework.
@@ -146,5 +161,6 @@ int main()
     test_hybrid_capture_dwell_and_balance_handoff();
     test_hybrid_capture_loss_and_invalid_rate_fail_closed();
     test_nominal_hybrid_shadow_profile_starts_without_authority_assumptions();
+    test_first_powered_profile_has_reviewed_swing_authority();
     return 0;
 }

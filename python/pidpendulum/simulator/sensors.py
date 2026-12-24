@@ -804,7 +804,11 @@ class NonlinearModelStateEstimator:
                 )
             if pendulum_measured and self.pendulum_prediction_valid:
                 pendulum = pendulum_branch
-                innovation = pendulum - self._state[1]
+                # Preserve the continuous predicted branch while comparing an
+                # electrically equivalent post-gap measurement modulo 2*pi.
+                # A gap reversal may attach the decoder to an adjacent turn;
+                # that representation difference is not a physical residual.
+                innovation = self._wrapped_error(pendulum, self._state[1])
                 innovation_std = math.sqrt(
                     max(
                         0.0,
@@ -819,19 +823,30 @@ class NonlinearModelStateEstimator:
                 self.last_pendulum_innovation_gate_rad = gate
                 if abs(innovation) <= gate:
                     self._correct_scalar(
-                        1, pendulum, self._measurement_covariance[1], angular=False
+                        1, pendulum, self._measurement_covariance[1], angular=True
                     )
                     self.last_pendulum_measurement_accepted = True
                     self.consecutive_pendulum_rejection_count = 0
                 else:
                     self.rejected_pendulum_measurement_count += 1
-                    self.consecutive_pendulum_rejection_count += 1
-                    if self.consecutive_pendulum_rejection_count >= (
-                        self.maximum_consecutive_pendulum_rejections
-                    ):
-                        self.pendulum_prediction_valid = False
-                        self._reacquisition_positions.clear()
-                        self._reacquisition_elapsed_s = 0.0
+                    maximum = (1 << self.parameters.adc_bits) - 1
+                    endpoint = self.pendulum_cyclic_endpoint_band_counts
+                    at_endpoint = (
+                        sample.pendulum_adc_count <= endpoint
+                        or sample.pendulum_adc_count >= maximum - endpoint
+                    )
+                    # Rail-band disagreement may be the floating wiper rather
+                    # than a bad prediction. Ignore it for consecutive-fault
+                    # accounting while preserving ordinary central-track
+                    # invalidation and accepting plausible endpoint samples.
+                    if not at_endpoint:
+                        self.consecutive_pendulum_rejection_count += 1
+                        if self.consecutive_pendulum_rejection_count >= (
+                            self.maximum_consecutive_pendulum_rejections
+                        ):
+                            self.pendulum_prediction_valid = False
+                            self._reacquisition_positions.clear()
+                            self._reacquisition_elapsed_s = 0.0
             elif pendulum_measured:
                 if self._try_pendulum_reacquisition(sample, pendulum_branch, elapsed_s):
                     self.last_pendulum_measurement_accepted = True

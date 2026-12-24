@@ -1072,3 +1072,47 @@ Before upright stabilization or powered swing-up, the repository must contain:
 Simulation success cannot promote a hardware parameter. Hardware measurements
 cannot silently change controller authority. Both require reviewed, versioned
 configuration changes and complete regression checks.
+
+### 10.1 First bounded powered hybrid attempt
+
+The first powered swing-up attempt used the versioned
+`config/hybrid/hybrid_first_powered.yaml` envelope: 20% maximum swing-up duty,
+40% maximum balance duty, a 27 rad/s estimated-pendulum-rate guard, and a
+9-second armed deadline. The operator observed brief arm and pendulum
+oscillation before the runtime safely returned to STANDBY. The captured run
+ended after 195 samples (0.97 s), reached 20% duty, moved the arm 0.343 rad
+(19.6 degrees), reached 2.24 rad/s arm rate and 8.61 rad/s estimated pendulum
+rate, and observed a 7.68--8.47 V battery range.
+
+The shutdown was `sensor_invalid`, not an overspeed or deadline event. During
+an ADC-track-gap reversal, the cyclic decoder selected an equivalent pendulum
+angle branch separated from the prediction by one revolution. The estimator
+had compared those continuous representations directly, creating a false
+approximately 2-pi innovation and eventually reaching the 20-rejection
+invalidity threshold. Both native and Python estimators now gate pendulum
+innovation with the shortest wrapped angular error while retaining a
+continuous corrected state. Exact native replay of the captured samples after
+the correction reports zero invalid samples, one ordinary wrap, no
+reacquisition, and a valid final prediction. An empirical adjacent-branch unit
+test prevents regression.
+
+This result qualifies the diagnosis and software correction; it does not yet
+qualify swing-up or capture. Repeat the same authority envelope before raising
+duty, duration, or speed limits, and analyze its JSONL record before changing
+the profile.
+
+The repeat retained that envelope and ran for 216 armed samples (1.11 s), with
+0.569 rad arm travel, 2.24 rad/s peak arm rate, 11.72 rad/s peak estimated
+pendulum rate, and a 7.67--8.66 V battery range. It exposed the remaining
+qualification gap: inconsistent codes in the 256-count endpoint bands still
+consumed the ordinary consecutive-innovation-rejection budget. Codes 0--41
+during the physical gap therefore produced a second `sensor_invalid` stop.
+
+Endpoint codes can represent either real near-endpoint motion or the floating
+wiper. The refined estimator accepts them when consistent, preserving the
+previously qualified reversal recovery, but treats an inconsistent endpoint
+code as electrically ambiguous: it is rejected as a correction without
+advancing the consecutive central-track rejection counter. Replaying the 216
+powered samples with this rule yields zero invalid samples, one completed wrap,
+and at most one consecutive central-track rejection. Contradictory codes on
+the central track still invalidate after the existing 20-sample bound.
