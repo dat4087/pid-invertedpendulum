@@ -164,6 +164,12 @@ env = { PYTHONPATH = "python:build/host/python" }
 depends-on = ["build-host"]
 description = "Replay supervised Blue sensor-runtime telemetry on the Mac"
 
+[tasks.hybrid-shadow-replay]
+cmd = "python -m pidpendulum.hybrid_shadow_replay"
+env = { PYTHONPATH = "python:build/host/python" }
+depends-on = ["build-host"]
+description = "Verify native hybrid shadow intent and applied STANDBY"
+
 [tasks.free-decay-robustness]
 cmd = "python -m pidpendulum.simulator.free_decay_robustness"
 env = { PYTHONPATH = "python:build/host/python" }

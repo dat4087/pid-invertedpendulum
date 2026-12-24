@@ -185,6 +185,19 @@ void test_output_limiter_rejects_nonfinite_or_invalid_time()
            BridgeMode::standby);
 }
 
+// A shadow runtime must retain requested intent in RuntimeEngine telemetry but
+// independently guarantee that its final backend-facing action is STANDBY.
+void test_standby_output_limiter_removes_all_authority()
+{
+    StandbyOutputLimiter limiter;
+    Action drive {};
+    drive.bridge_mode = BridgeMode::drive;
+    drive.duty = -0.8;
+    const Action result = limiter.apply_limits(drive, 0.005);
+    assert(result.bridge_mode == BridgeMode::standby);
+    assert(result.duty == 0.0);
+}
+
 // Disabled output is invariant, while manual reset must erase both its enable
 // state and stored duty so a new experiment cannot inherit old operator intent.
 void test_disabled_and_manual_controllers_reset_safe()
@@ -258,6 +271,7 @@ int main()
     test_safety_supervisor_latches_pendulum_overspeed();
     test_output_limiter_clamps_then_slews_and_resets_on_safe_mode();
     test_output_limiter_rejects_nonfinite_or_invalid_time();
+    test_standby_output_limiter_removes_all_authority();
     test_disabled_and_manual_controllers_reset_safe();
     test_bounded_pulse_completes_once_and_requires_safe_reset();
     test_bounded_pulse_aborts_on_overspeed_or_invalid_configuration();

@@ -1,5 +1,6 @@
 #include <pidpendulum/arm_position_excitation.hpp>
 #include <pidpendulum/encoder_anchored_estimator.hpp>
+#include <pidpendulum/hybrid_controller_profiles.hpp>
 #include <pidpendulum/characterization_log.hpp>
 #include <pidpendulum/posix_runtime.hpp>
 #include <pidpendulum/process_runtime.hpp>
@@ -11,6 +12,7 @@
 #include <pidpendulum/supervised_experiment_profiles.hpp>
 
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
+    defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME) ||                           \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME) ||                           \
     defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
 #include <pidpendulum/characterization_backend.hpp>
@@ -86,6 +88,7 @@ Options parse_options(const int argc, char* argv[])
             options.runtime.require_realtime = true;
         } else if (argument == "--controller" && index + 1 < argc) {
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
+    defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME) ||                           \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME) ||                           \
     defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
             throw std::runtime_error(
@@ -194,7 +197,8 @@ public:
     }
 };
 
-#if defined(PIDPENDULUM_SENSOR_RUNTIME)
+#if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
+    defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
 /// Read-only backend that rejects every action except zero-duty STANDBY.
 class SensorOnlyBackend final : public Backend {
 public:
@@ -321,6 +325,7 @@ void publish_telemetry(SupervisorTelemetryExchange& exchange,
                        const bool configured,
                        const RealtimeSetupStatus& realtime,
                        const ArmPositionExcitationController* excitation,
+                       const SwingUpBalanceController* hybrid,
                        const bool estimator_primed_override = false) noexcept
 {
     SupervisorTelemetry telemetry {};
@@ -350,6 +355,15 @@ void publish_telemetry(SupervisorTelemetryExchange& exchange,
         telemetry.target_arm_velocity_rad_s =
             excitation->target_velocity_rad_s();
     }
+    if (hybrid != nullptr) {
+        // Reuse the generic phase/terminal fields in PDP/1 without extending
+        // its bounded wire format merely for shadow-controller diagnostics.
+        telemetry.recipe_complete =
+            hybrid->mode() == ControllerMode::balance;
+        telemetry.recipe_aborted = hybrid->aborted();
+        telemetry.controller_phase =
+            static_cast<std::uint8_t>(hybrid->mode());
+    }
     exchange.publish(telemetry);
 }
 
@@ -365,6 +379,7 @@ int run(const Options& options)
 
     PosixMonotonicClock clock;
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
+    defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME) ||                           \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME) ||                           \
     defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
     constexpr const char* e1_position_path =
@@ -399,9 +414,9 @@ int run(const Options& options)
     DryRunEstimator estimator;
     const NonlinearStateEstimator* diagnostic_estimator = nullptr;
 #endif
-    // The dry-run build uses this bounded pulse for lifecycle coverage. Both
-    // hardware builds select DisabledController below, so this object can never
-    // contribute actuator intent in either E1/AI0 qualification stage.
+    // The dry-run build uses this bounded pulse for lifecycle coverage. No
+    // hardware target selects it, so it cannot contribute actuator intent to
+    // a sensor, shadow-controller, or motor qualification composition.
     BoundedPulseController controller(
         BoundedPulseConfig {0.05, 0.1, 5.0, BridgeMode::standby});
     ArmPositionExcitationConfig excitation_config =
@@ -421,7 +436,11 @@ int run(const Options& options)
     }
 #endif
     ArmPositionExcitationController excitation_controller(excitation_config);
-#if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
+    SwingUpBalanceController hybrid_shadow_controller =
+        nominal_hybrid_shadow_controller();
+#if defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
+    Controller& selected_controller = hybrid_shadow_controller;
+#elif defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
     Controller& selected_controller = disabled_controller;
 #elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
@@ -432,7 +451,11 @@ int run(const Options& options)
                                : static_cast<Controller&>(controller);
 #endif
     StateSafetySupervisor safety(SafetyPolicy {
-#if defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
+#if defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
+        // Swing-up tolerates a positions-only warm-up sample. Capture still
+        // requires both rate-validity bits inside the controller itself.
+        Validity::arm_position | Validity::pendulum_position,
+#elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
         // This bounded controller consumes only encoder-anchored arm state.
         // Pendulum raw/estimated channels remain logged, but a temporary
         // innovation rejection cannot invalidate otherwise safe arm control.
@@ -443,7 +466,9 @@ int run(const Options& options)
 #endif
         options.runtime.fault_bridge_mode,
         options.runtime.maximum_pendulum_velocity_rad_s});
-#if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
+#if defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
+    StandbyOutputLimiter limiter;
+#elif defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
     DutyOutputLimiter limiter(OutputLimits {0.0, 0.0});
 #elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
@@ -480,6 +505,8 @@ int run(const Options& options)
                 "supervised-motor-standby-v1",
 #elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
                 excitation_recipe_id,
+#elif defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
+                "native-hybrid-sensor-shadow-v1",
 #elif defined(PIDPENDULUM_SENSOR_RUNTIME)
                 "supervised-sensor-estimator-v1",
 #else
@@ -592,10 +619,18 @@ int run(const Options& options)
         publish_telemetry(
             telemetry, result, mode, lease, configured, realtime,
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
+    defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME) ||                           \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
-            nullptr, nonlinear_estimator.initialized());
+            nullptr,
+#if defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
+            &hybrid_shadow_controller,
 #else
-            options.arm_excitation ? &excitation_controller : nullptr);
+            nullptr,
+#endif
+            nonlinear_estimator.initialized());
+#else
+            options.arm_excitation ? &excitation_controller : nullptr,
+            nullptr);
 #endif
         if (log_thread.joinable()) {
             CharacterizationLogRecord record {};
@@ -609,12 +644,23 @@ int run(const Options& options)
             record.applied_action = result.runtime.applied_action;
             record.configured = configured;
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
+    defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME) ||                           \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
             record.estimator_primed = nonlinear_estimator.initialized();
             record.recipe_complete = false;
-            record.recipe_aborted = false;
+            record.recipe_aborted =
+#if defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
+                hybrid_shadow_controller.aborted();
+#else
+                false;
+#endif
             record.elapsed_drive_s = 0.0;
-            record.controller_phase = 0U;
+            record.controller_phase =
+#if defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
+                static_cast<std::uint8_t>(hybrid_shadow_controller.mode());
+#else
+                0U;
+#endif
             record.target_arm_position_rad = 0.0;
             record.target_arm_velocity_rad_s = 0.0;
 #else
@@ -699,6 +745,8 @@ int run(const Options& options)
     std::cout << "MOTOR_STANDBY_RUNTIME_STOPPED ticks=" << completed_ticks
 #elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
     std::cout << "MOTOR_EXCURSION_RUNTIME_STOPPED ticks=" << completed_ticks
+#elif defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
+    std::cout << "HYBRID_SHADOW_RUNTIME_STOPPED ticks=" << completed_ticks
 #elif defined(PIDPENDULUM_SENSOR_RUNTIME)
     std::cout << "SENSOR_RUNTIME_STOPPED ticks=" << completed_ticks
 #else
@@ -724,6 +772,9 @@ int main(int argc, char* argv[])
                   << '\n';
 #elif defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
         std::cerr << "pidpendulum_motor_excursion_runtime: " << error.what()
+                  << '\n';
+#elif defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
+        std::cerr << "pidpendulum_hybrid_shadow_runtime: " << error.what()
                   << '\n';
 #elif defined(PIDPENDULUM_SENSOR_RUNTIME)
         std::cerr << "pidpendulum_sensor_runtime: " << error.what() << '\n';

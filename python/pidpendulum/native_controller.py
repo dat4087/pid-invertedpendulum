@@ -464,6 +464,14 @@ class NativeSwingUpBalanceController:
         )
         self.mode_history = []
 
+    @classmethod
+    def nominal_shadow(cls):
+        """Construct the exact immutable profile compiled into the Blue daemon."""
+        instance = cls.__new__(cls)
+        instance._controller = _native.SwingUpBalanceController.nominal_shadow()
+        instance.mode_history = []
+        return instance
+
     @property
     def mode(self):
         """Return the native mode selected after the latest release."""

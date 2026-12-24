@@ -63,8 +63,9 @@ records returned modes for analysis. Fixed-state replay checks the energy law
 against its Python reference, while native unit tests cover hysteresis, dwell,
 handoff, capture loss, invalid rates, and sticky faults.
 
-The complete native controller is still not selected by any Blue daemon target
-and grants no hardware authority merely by compiling on the board.
+The complete native controller is selected only by the Blue sensor-shadow
+target. That executable links no motor backend and forces final STANDBY, so the
+controller grants no hardware authority merely by compiling or evaluating.
 The native runtime nevertheless enforces the independent 27 rad/s pendulum-rate
 envelope before its limiter/backend, so a future controller cannot bypass that
 boundary merely by omitting its own check.

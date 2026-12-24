@@ -1,5 +1,6 @@
 #include <pidpendulum/arm_position_excitation.hpp>
 #include <pidpendulum/balance_controller.hpp>
+#include <pidpendulum/hybrid_controller_profiles.hpp>
 #include <pidpendulum/nonlinear_state_estimator.hpp>
 #include <pidpendulum/swing_up_controller.hpp>
 
@@ -511,6 +512,8 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
              py::arg("capture_exit_pendulum_rate_rad_s"),
              py::arg("capture_exit_arm_rate_rad_s"),
              py::arg("capture_dwell_ticks"))
+        .def_static("nominal_shadow", &nominal_hybrid_shadow_controller,
+                    "Construct the exact fixed Blue shadow profile.")
         .def("reset", &SwingUpBalanceController::reset,
              "Reset native swing-up, capture, and balance state.")
         .def("step", &step_controller<SwingUpBalanceController>,

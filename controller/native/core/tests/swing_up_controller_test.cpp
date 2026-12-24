@@ -1,4 +1,5 @@
 #include <pidpendulum/swing_up_controller.hpp>
+#include <pidpendulum/hybrid_controller_profiles.hpp>
 
 // Allocation-free energy shaping and hybrid transition contract tests.
 
@@ -124,6 +125,18 @@ void test_hybrid_capture_loss_and_invalid_rate_fail_closed()
     assert(controller.aborted());
 }
 
+// The deployment shadow profile must remain constructible and begin with the
+// nominal 10 duty/s slew applied to its versioned 0.06 startup request.
+void test_nominal_hybrid_shadow_profile_starts_without_authority_assumptions()
+{
+    SwingUpBalanceController controller = nominal_hybrid_shadow_controller();
+    const Action action = controller.step(state(0.0, 0.0, 0.0, 0.0), 0.005);
+    assert(controller.mode() == ControllerMode::swing_up);
+    assert(action.bridge_mode == BridgeMode::drive);
+    assert(std::abs(action.duty - 0.05) < 1e-12);
+    assert(!controller.aborted());
+}
+
 } // namespace
 
 /// Run native hybrid-controller tests without a target-side test framework.
@@ -132,5 +145,6 @@ int main()
     test_capture_aware_energy_shaping_and_speed_abort();
     test_hybrid_capture_dwell_and_balance_handoff();
     test_hybrid_capture_loss_and_invalid_rate_fail_closed();
+    test_nominal_hybrid_shadow_profile_starts_without_authority_assumptions();
     return 0;
 }

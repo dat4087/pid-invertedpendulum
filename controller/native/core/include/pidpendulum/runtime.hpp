@@ -330,6 +330,21 @@ private:
     bool previous_was_drive_ = false;
 };
 
+/// Preserve upstream requested-action telemetry while forcing final STANDBY.
+class StandbyOutputLimiter final : public OutputLimiter {
+public:
+    /// This stateless limiter has no output history to clear.
+    void reset() noexcept override { }
+
+    // Shadow-controller runtimes use this as the final independent authority
+    // barrier. Controller and safety intent remains visible in earlier runtime
+    // pipeline fields, but no bridge mode or duty can reach the backend.
+    Action apply_limits(const Action&, double) noexcept override
+    {
+        return safe_action();
+    }
+};
+
 /// Controller implementation that requests STANDBY for every input.
 class DisabledController final : public Controller {
 public:

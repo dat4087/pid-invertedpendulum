@@ -133,6 +133,44 @@ fault, and revokes authority until an explicit safe reset. This protection is
 present in the sensor and motor-STANDBY compositions even though their
 `DisabledController` and zero-authority limiter already prevent motor drive.
 
+## Native hybrid sensor-shadow runtime
+
+`pidpendulum_hybrid_sensor_shadow_runtime` runs the complete native energy
+shaper, SWING_UP/CAPTURE/BALANCE supervisor, and observer/LQR against live
+E1/AI0 estimator state without creating or linking a motor backend. Its final
+`StandbyOutputLimiter` independently converts every controller request to
+zero-duty STANDBY, and the sensor-only backend rejects any other applied action.
+Requested duty and controller mode remain visible in STATUS and JSONL for
+qualification of the exact deployable code path.
+
+Build and start it on Blue:
+
+```sh
+CMAKE_BUILD_PARALLEL_LEVEL=1 cmake --build build \
+  --target pidpendulum_hybrid_sensor_shadow_runtime
+build/hardware/beaglebone_blue/runtime/\
+pidpendulum_hybrid_sensor_shadow_runtime \
+  --config config/runtime/blue_dry_run.yaml \
+  --lock /tmp/pidpendulum-hybrid-shadow.lock \
+  --socket /tmp/pidpendulum-hybrid-shadow.sock \
+  --log hybrid-shadow.jsonl
+```
+
+Use the ordinary persistent `pidpendulum.blue_supervisor` client to CONFIGURE,
+START, renew the lease, STOP, and SHUTDOWN. After copying the log to the Mac,
+verify exact requested-action/mode replay and the applied-output invariant:
+
+```sh
+pixi run hybrid-shadow-replay hybrid-shadow.jsonl
+```
+
+The first ARM-native run contained 418 armed 200 Hz samples in one lease
+segment. Mac replay found zero requested-action mismatches, zero mode
+mismatches, exactly zero maximum duty error, and zero applied-authority
+violations. Symbol inspection also confirmed the executable has no `rc_motor`
+reference. This qualifies observation and intent only; it does not grant motor
+authority or reproduce a simulated swing-up while the mechanism remains still.
+
 ## Supervised motor-STANDBY runtime
 
 `pidpendulum_supervised_motor_standby_runtime` adds the real M1 backend beneath

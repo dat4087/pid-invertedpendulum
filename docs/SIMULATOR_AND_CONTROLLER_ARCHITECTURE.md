@@ -2712,12 +2712,24 @@ simulation uses the complete native composition rather than only its balance
 child.
 
 This makes the controller deployable code, but it does not authorize a powered
-swing-up: no Blue daemon selects it. The active Blue targets continue to select
+swing-up: the only Blue daemon that selects it is the sensor-only shadow target
+described below. Motor-capable Blue targets continue to select
 `DisabledController` or bounded characterization controllers. Independently,
 the Blue runtime configures 27 rad/s as a native safety-supervisor boundary.
 That check runs after controller evaluation and before the output
 limiter/backend, substitutes STANDBY at either signed boundary, latches a
 distinct `limit_exceeded` fault, and requires an explicit safe reset.
+
+The first deployment composition is therefore a sensor-only shadow daemon, not
+a motor runtime. It evaluates the complete native hybrid controller from live
+E1/AI0 estimator state and records requested action and mode. A dedicated final
+`StandbyOutputLimiter` always substitutes zero-duty STANDBY, the executable has
+no `rc_motor` symbol, and its sensor-only backend independently rejects any
+other applied action. Replay of 418 armed Blue samples through the identical
+fixed native profile on the Mac produced zero duty or mode differences and zero
+applied-authority violations. The shadow run qualifies deterministic wiring of
+estimator-to-controller intent; a stationary mechanism cannot exercise the
+simulated swing-up/capture trajectory.
 
 The
 release-rate case is only an impulse-like initial condition. Time-localized
