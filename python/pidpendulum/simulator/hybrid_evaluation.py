@@ -305,44 +305,49 @@ def _build_controller(
         "maximum_duty": config.balance_maximum_duty,
         "maximum_duty_rate_per_s": config.balance_maximum_duty_rate_per_s,
     }
+    swing_settings = {
+        "pendulum_mass_kg": plant_parameters.pendulum_mass_kg,
+        "pendulum_com_m": plant_parameters.pendulum_com_m,
+        "pendulum_inertia_kg_m2": plant_parameters.pendulum_pivot_inertia_kg_m2,
+        "gravity_m_s2": plant_parameters.gravity_m_s2,
+        "energy_gain": config.swing_energy_gain,
+        "arm_position_gain": config.swing_arm_position_gain,
+        "arm_velocity_gain": config.swing_arm_velocity_gain,
+        "maximum_duty": config.swing_maximum_duty,
+        "maximum_duty_rate_per_s": config.swing_maximum_duty_rate_per_s,
+        "startup_duty": config.startup_duty,
+        "startup_rate_threshold_rad_s": config.startup_rate_threshold_rad_s,
+        "maximum_arm_velocity_rad_s": config.maximum_arm_velocity_rad_s,
+        "maximum_pendulum_velocity_rad_s": (config.maximum_pendulum_velocity_rad_s),
+        "far_target_energy_scale": config.far_target_energy_scale,
+        "near_target_energy_scale": config.near_target_energy_scale,
+        "energy_transition_angle_rad": config.energy_transition_angle_rad,
+    }
+    hybrid_settings = {
+        "capture_entry_angle_rad": config.capture_entry_angle_rad,
+        "capture_entry_pendulum_rate_rad_s": (config.capture_entry_pendulum_rate_rad_s),
+        "capture_entry_arm_rate_rad_s": config.capture_entry_arm_rate_rad_s,
+        "capture_exit_angle_rad": config.capture_exit_angle_rad,
+        "capture_exit_pendulum_rate_rad_s": (config.capture_exit_pendulum_rate_rad_s),
+        "capture_exit_arm_rate_rad_s": config.capture_exit_arm_rate_rad_s,
+        "capture_dwell_ticks": config.capture_dwell_ticks,
+    }
     if controller_implementation == "python":
-        balance = ObserverLqrBalanceController(**balance_settings)
-    elif controller_implementation == "native":
-        from pidpendulum.native_controller import NativeObserverLqrBalanceController
+        return SwingUpBalanceController(
+            swing_up=CaptureAwareSwingUpController(**swing_settings),
+            balance=ObserverLqrBalanceController(**balance_settings),
+            controller_id="hybrid-sim-python-balance-v1",
+            **hybrid_settings,
+        )
+    if controller_implementation == "native":
+        from pidpendulum.native_controller import NativeSwingUpBalanceController
 
-        balance = NativeObserverLqrBalanceController(**balance_settings)
-    else:
-        raise ValueError("hybrid balance implementation must be 'python' or 'native'")
-    swing = CaptureAwareSwingUpController(
-        pendulum_mass_kg=plant_parameters.pendulum_mass_kg,
-        pendulum_com_m=plant_parameters.pendulum_com_m,
-        pendulum_inertia_kg_m2=plant_parameters.pendulum_pivot_inertia_kg_m2,
-        gravity_m_s2=plant_parameters.gravity_m_s2,
-        energy_gain=config.swing_energy_gain,
-        arm_position_gain=config.swing_arm_position_gain,
-        arm_velocity_gain=config.swing_arm_velocity_gain,
-        maximum_duty=config.swing_maximum_duty,
-        maximum_duty_rate_per_s=config.swing_maximum_duty_rate_per_s,
-        startup_duty=config.startup_duty,
-        startup_rate_threshold_rad_s=config.startup_rate_threshold_rad_s,
-        maximum_arm_velocity_rad_s=config.maximum_arm_velocity_rad_s,
-        maximum_pendulum_velocity_rad_s=(config.maximum_pendulum_velocity_rad_s),
-        far_target_energy_scale=config.far_target_energy_scale,
-        near_target_energy_scale=config.near_target_energy_scale,
-        energy_transition_angle_rad=config.energy_transition_angle_rad,
-    )
-    return SwingUpBalanceController(
-        swing_up=swing,
-        balance=balance,
-        capture_entry_angle_rad=config.capture_entry_angle_rad,
-        capture_entry_pendulum_rate_rad_s=(config.capture_entry_pendulum_rate_rad_s),
-        capture_entry_arm_rate_rad_s=config.capture_entry_arm_rate_rad_s,
-        capture_exit_angle_rad=config.capture_exit_angle_rad,
-        capture_exit_pendulum_rate_rad_s=config.capture_exit_pendulum_rate_rad_s,
-        capture_exit_arm_rate_rad_s=config.capture_exit_arm_rate_rad_s,
-        capture_dwell_ticks=config.capture_dwell_ticks,
-        controller_id=f"hybrid-sim-{controller_implementation}-balance-v1",
-    )
+        return NativeSwingUpBalanceController(
+            swing_settings=swing_settings,
+            balance_settings=balance_settings,
+            **hybrid_settings,
+        )
+    raise ValueError("hybrid implementation must be 'python' or 'native'")
 
 
 def run_hybrid_evaluation(

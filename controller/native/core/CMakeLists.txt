@@ -75,4 +75,16 @@ if(BUILD_TESTING)
     NAME controller_arm_position_excitation_test
     COMMAND controller_arm_position_excitation_test
   )
+
+  add_executable(
+    controller_swing_up_test
+    tests/swing_up_controller_test.cpp
+  )
+  target_link_libraries(
+    controller_swing_up_test PRIVATE pidpendulum_controller_core
+  )
+  add_test(
+    NAME controller_swing_up_test
+    COMMAND controller_swing_up_test
+  )
 endif()

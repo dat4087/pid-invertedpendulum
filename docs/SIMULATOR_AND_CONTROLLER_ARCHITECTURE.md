@@ -2665,14 +2665,16 @@ supervisor in FAULT. The nominal trajectory peaks at 26.27 rad/s in plant truth;
 its largest true rate while the simulated ADC is invalid in the cyclic dead zone
 is 24.75 rad/s. Before capture, the pendulum spans 0.879 revolution and the arm
 spans 0.310 revolution; the
-previous tuning spanned about 11 and 2.19 revolutions respectively. Both Python and native C++
-observer/LQR children meet the versioned nominal acceptance test.
+previous tuning spanned about 11 and 2.19 revolutions respectively. Both the
+Python reference composition and the complete native C++ energy-shaper,
+mode-supervisor, and observer/LQR composition meet the versioned nominal
+acceptance test.
 
 The first fixed-controller hybrid robustness sweep is versioned in
 `config/hybrid_robustness/hybrid_robustness.yaml`. It perturbs plant, drive,
 sensor, delay, and release assumptions without redesigning the nominal
-controller. With the retuned characterized nonlinear model, the native balance
-implementation and the 27 rad/s swing-up guard accept 8 of 17 cases:
+controller. With the retuned characterized nonlinear model, the native hybrid
+implementation and the 27 rad/s swing-up guard accept 9 of 17 cases:
 
 | Case group | Accepted | Result |
 |---|---:|---|
@@ -2681,27 +2683,41 @@ implementation and the 27 rad/s swing-up guard accept 8 of 17 cases:
 | Pendulum mass ±15% | 1/2 | Low passes; high aborts on estimated speed |
 | Friction 0.5×/2× | 2/2 | Both enter and remain in BALANCE |
 | Weak drive, 6.5 V bus | 0/1 | Aborts on speed before capture |
-| Noise, wide dead zone, dropout | 1/3 | Dropout passes; noise aborts on speed; wide dead zone reaches BALANCE but fails acceptance |
+| Noise, wide dead zone, dropout | 2/3 | Wide dead zone and dropout pass; noise aborts on speed |
 | Observation delay 5/10 ms | 1/2 | 5 ms aborts on speed; 10 ms passes this deterministic case |
 | Release-state disturbance | 1/1 | BALANCE |
 | Combined adverse assumptions | 1/1 | BALANCE at 6.77 s in this deterministic case |
 
 This is sensitivity analysis, not a probability-of-success statement. The
+wide-dead-zone case is close to the one-degree final-error gate: the complete
+native trajectory ends at 0.0121 rad and passes, while the prior mixed
+Python-swing/native-balance trajectory ended at 0.0220 rad and failed. Their
+peak and transition metrics agree closely, so this changed classification is
+floating-point trajectory sensitivity, not evidence of greater physical
+robustness.
+
+The
 guard uses the controller's estimated pendulum rate, so a case can cross the
 configured boundary even when its peak plant-truth rate is slightly below
 27 rad/s. Cases which cross it now terminate in an explicit latched FAULT rather
 than continuing an unqualified high-speed trajectory. Rates at or above
 30 rad/s remain outside the cyclic ADC decoder's qualified range.
 
-The energy swing-up and hybrid mode supervisor described here remain
-simulation-only and do not authorize a powered swing-up. The Blue runtime now
-also configures 27 rad/s as an independent native safety-supervisor boundary.
-That allocation-free check runs after controller evaluation and before the
-output limiter/backend, substitutes STANDBY at either signed boundary, latches a
-distinct `limit_exceeded` fault, and requires an explicit safe reset. It is
-present in the motor-disabled and motor-STANDBY compositions, providing a
-deployable enforcement layer without granting swing-up authority. A native
-swing-up law and mode supervisor are still required before a physical test.
+The energy shaper and hybrid mode supervisor now also exist as allocation-free
+C++ in `swing_up_controller.hpp`. Native unit tests cover signed pumping, exact
+speed-bound aborts, capture dwell, balance handoff, capture loss, missing rate
+validity, and sticky FAULT. A 500-sample fixed-state replay compares the native
+energy law with its Python reference, and the ordinary nominal nonlinear
+simulation uses the complete native composition rather than only its balance
+child.
+
+This makes the controller deployable code, but it does not authorize a powered
+swing-up: no Blue daemon selects it. The active Blue targets continue to select
+`DisabledController` or bounded characterization controllers. Independently,
+the Blue runtime configures 27 rad/s as a native safety-supervisor boundary.
+That check runs after controller evaluation and before the output
+limiter/backend, substitutes STANDBY at either signed boundary, latches a
+distinct `limit_exceeded` fault, and requires an explicit safe reset.
 
 The
 release-rate case is only an impulse-like initial condition. Time-localized

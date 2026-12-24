@@ -1,6 +1,7 @@
 #include <pidpendulum/arm_position_excitation.hpp>
 #include <pidpendulum/balance_controller.hpp>
 #include <pidpendulum/nonlinear_state_estimator.hpp>
+#include <pidpendulum/swing_up_controller.hpp>
 
 // Host-only pybind11 boundary for calling deployable native controllers from
 // deterministic Python simulation. Python objects and allocation remain on
@@ -144,6 +145,118 @@ ObserverLqrBalanceController make_observer_lqr(
     config.maximum_pendulum_velocity_rad_s =
         maximum_pendulum_velocity_rad_s;
     return ObserverLqrBalanceController(config);
+}
+
+/// Construct the native signed-energy shaper from host configuration scalars.
+CaptureAwareSwingUpController make_capture_aware_swing_up(
+    const double pendulum_mass_kg, const double pendulum_com_m,
+    const double pendulum_inertia_kg_m2, const double gravity_m_s2,
+    const double energy_gain, const double arm_position_gain,
+    const double arm_velocity_gain, const double maximum_duty,
+    const double maximum_duty_rate_per_s, const double startup_duty,
+    const double startup_rate_threshold_rad_s,
+    const double maximum_arm_velocity_rad_s,
+    const double maximum_pendulum_velocity_rad_s,
+    const double far_target_energy_scale,
+    const double near_target_energy_scale,
+    const double energy_transition_angle_rad)
+{
+    CaptureAwareSwingUpConfig config {};
+    config.pendulum_mass_kg = pendulum_mass_kg;
+    config.pendulum_com_m = pendulum_com_m;
+    config.pendulum_inertia_kg_m2 = pendulum_inertia_kg_m2;
+    config.gravity_m_s2 = gravity_m_s2;
+    config.energy_gain = energy_gain;
+    config.arm_position_gain = arm_position_gain;
+    config.arm_velocity_gain = arm_velocity_gain;
+    config.maximum_duty = maximum_duty;
+    config.maximum_duty_rate_per_s = maximum_duty_rate_per_s;
+    config.startup_duty = startup_duty;
+    config.startup_rate_threshold_rad_s = startup_rate_threshold_rad_s;
+    config.maximum_arm_velocity_rad_s = maximum_arm_velocity_rad_s;
+    config.maximum_pendulum_velocity_rad_s =
+        maximum_pendulum_velocity_rad_s;
+    config.far_target_energy_scale = far_target_energy_scale;
+    config.near_target_energy_scale = near_target_energy_scale;
+    config.energy_transition_angle_rad = energy_transition_angle_rad;
+    return CaptureAwareSwingUpController(config);
+}
+
+/// Construct the complete native hybrid controller from immutable host inputs.
+SwingUpBalanceController make_swing_up_balance(
+    const double pendulum_mass_kg, const double pendulum_com_m,
+    const double pendulum_inertia_kg_m2, const double gravity_m_s2,
+    const double energy_gain, const double arm_position_gain,
+    const double arm_velocity_gain, const double swing_maximum_duty,
+    const double swing_maximum_duty_rate_per_s, const double startup_duty,
+    const double startup_rate_threshold_rad_s,
+    const double maximum_arm_velocity_rad_s,
+    const double maximum_pendulum_velocity_rad_s,
+    const double far_target_energy_scale,
+    const double near_target_energy_scale,
+    const double energy_transition_angle_rad, const py::sequence& discrete_a,
+    const py::sequence& discrete_b_voltage,
+    const py::sequence& correction_gain, const py::sequence& gain_voltage,
+    const double sample_period_s, const double bus_voltage_v,
+    const double balance_maximum_duty,
+    const double balance_maximum_duty_rate_per_s,
+    const double exit_upright_error_rad,
+    const double balance_maximum_arm_velocity_rad_s,
+    const double balance_maximum_pendulum_velocity_rad_s,
+    const double capture_entry_angle_rad,
+    const double capture_entry_pendulum_rate_rad_s,
+    const double capture_entry_arm_rate_rad_s,
+    const double capture_exit_angle_rad,
+    const double capture_exit_pendulum_rate_rad_s,
+    const double capture_exit_arm_rate_rad_s,
+    const std::size_t capture_dwell_ticks)
+{
+    CaptureAwareSwingUpConfig swing {};
+    swing.pendulum_mass_kg = pendulum_mass_kg;
+    swing.pendulum_com_m = pendulum_com_m;
+    swing.pendulum_inertia_kg_m2 = pendulum_inertia_kg_m2;
+    swing.gravity_m_s2 = gravity_m_s2;
+    swing.energy_gain = energy_gain;
+    swing.arm_position_gain = arm_position_gain;
+    swing.arm_velocity_gain = arm_velocity_gain;
+    swing.maximum_duty = swing_maximum_duty;
+    swing.maximum_duty_rate_per_s = swing_maximum_duty_rate_per_s;
+    swing.startup_duty = startup_duty;
+    swing.startup_rate_threshold_rad_s = startup_rate_threshold_rad_s;
+    swing.maximum_arm_velocity_rad_s = maximum_arm_velocity_rad_s;
+    swing.maximum_pendulum_velocity_rad_s = maximum_pendulum_velocity_rad_s;
+    swing.far_target_energy_scale = far_target_energy_scale;
+    swing.near_target_energy_scale = near_target_energy_scale;
+    swing.energy_transition_angle_rad = energy_transition_angle_rad;
+
+    ObserverLqrBalanceConfig balance {};
+    balance.discrete_a = fixed_array<16>(discrete_a, "discrete_a");
+    balance.discrete_b_voltage =
+        fixed_array<4>(discrete_b_voltage, "discrete_b_voltage");
+    balance.correction_gain =
+        fixed_array<8>(correction_gain, "correction_gain");
+    balance.gain_voltage = fixed_array<4>(gain_voltage, "gain_voltage");
+    balance.sample_period_s = sample_period_s;
+    balance.bus_voltage_v = bus_voltage_v;
+    balance.maximum_duty = balance_maximum_duty;
+    balance.maximum_duty_rate_per_s = balance_maximum_duty_rate_per_s;
+    balance.exit_upright_error_rad = exit_upright_error_rad;
+    balance.maximum_arm_velocity_rad_s =
+        balance_maximum_arm_velocity_rad_s;
+    balance.maximum_pendulum_velocity_rad_s =
+        balance_maximum_pendulum_velocity_rad_s;
+
+    SwingUpBalanceConfig hybrid {};
+    hybrid.capture_entry_angle_rad = capture_entry_angle_rad;
+    hybrid.capture_entry_pendulum_rate_rad_s =
+        capture_entry_pendulum_rate_rad_s;
+    hybrid.capture_entry_arm_rate_rad_s = capture_entry_arm_rate_rad_s;
+    hybrid.capture_exit_angle_rad = capture_exit_angle_rad;
+    hybrid.capture_exit_pendulum_rate_rad_s =
+        capture_exit_pendulum_rate_rad_s;
+    hybrid.capture_exit_arm_rate_rad_s = capture_exit_arm_rate_rad_s;
+    hybrid.capture_dwell_ticks = capture_dwell_ticks;
+    return SwingUpBalanceController(swing, balance, hybrid);
 }
 
 /// Construct the deployable arm excitation from primitive host configuration.
@@ -341,4 +454,75 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
         .def_property_readonly("requested_voltage_v",
                                &ObserverLqrBalanceController::requested_voltage_v)
         .def_property_readonly("estimated_state", &observer_estimate);
+
+    py::class_<CaptureAwareSwingUpController>(
+        module, "CaptureAwareSwingUpController")
+        .def(py::init(&make_capture_aware_swing_up),
+             py::arg("pendulum_mass_kg") = 0.154,
+             py::arg("pendulum_com_m") = 0.065,
+             py::arg("pendulum_inertia_kg_m2") = 0.00106,
+             py::arg("gravity_m_s2") = 9.80665,
+             py::arg("energy_gain") = 1.0,
+             py::arg("arm_position_gain") = 0.04,
+             py::arg("arm_velocity_gain") = 0.01,
+             py::arg("maximum_duty") = 0.25,
+             py::arg("maximum_duty_rate_per_s") = 2.0,
+             py::arg("startup_duty") = 0.04,
+             py::arg("startup_rate_threshold_rad_s") = 0.05,
+             py::arg("maximum_arm_velocity_rad_s") = 15.0,
+             py::arg("maximum_pendulum_velocity_rad_s") = 27.0,
+             py::arg("far_target_energy_scale") = 1.5,
+             py::arg("near_target_energy_scale") = 1.0,
+             py::arg("energy_transition_angle_rad") = 0.5235987755982988)
+        .def("reset", &CaptureAwareSwingUpController::reset,
+             "Clear native swing-up duty history and abort latch.")
+        .def("step", &step_controller<CaptureAwareSwingUpController>,
+             "Evaluate one native signed-energy swing-up release.")
+        .def_property_readonly("aborted",
+                               &CaptureAwareSwingUpController::aborted);
+
+    py::class_<SwingUpBalanceController>(module,
+                                         "SwingUpBalanceController")
+        .def(py::init(&make_swing_up_balance),
+             py::arg("pendulum_mass_kg"), py::arg("pendulum_com_m"),
+             py::arg("pendulum_inertia_kg_m2"), py::arg("gravity_m_s2"),
+             py::arg("energy_gain"), py::arg("arm_position_gain"),
+             py::arg("arm_velocity_gain"), py::arg("swing_maximum_duty"),
+             py::arg("swing_maximum_duty_rate_per_s"),
+             py::arg("startup_duty"),
+             py::arg("startup_rate_threshold_rad_s"),
+             py::arg("maximum_arm_velocity_rad_s"),
+             py::arg("maximum_pendulum_velocity_rad_s"),
+             py::arg("far_target_energy_scale"),
+             py::arg("near_target_energy_scale"),
+             py::arg("energy_transition_angle_rad"),
+             py::arg("discrete_a"), py::arg("discrete_b_voltage"),
+             py::arg("correction_gain"), py::arg("gain_voltage"),
+             py::arg("sample_period_s"), py::arg("bus_voltage_v"),
+             py::arg("balance_maximum_duty"),
+             py::arg("balance_maximum_duty_rate_per_s"),
+             py::arg("exit_upright_error_rad"),
+             py::arg("balance_maximum_arm_velocity_rad_s"),
+             py::arg("balance_maximum_pendulum_velocity_rad_s"),
+             py::arg("capture_entry_angle_rad"),
+             py::arg("capture_entry_pendulum_rate_rad_s"),
+             py::arg("capture_entry_arm_rate_rad_s"),
+             py::arg("capture_exit_angle_rad"),
+             py::arg("capture_exit_pendulum_rate_rad_s"),
+             py::arg("capture_exit_arm_rate_rad_s"),
+             py::arg("capture_dwell_ticks"))
+        .def("reset", &SwingUpBalanceController::reset,
+             "Reset native swing-up, capture, and balance state.")
+        .def("step", &step_controller<SwingUpBalanceController>,
+             "Evaluate one complete native hybrid-controller release.")
+        .def_property_readonly("mode", [](const SwingUpBalanceController& item) {
+            return static_cast<std::uint8_t>(item.mode());
+        })
+        .def_property_readonly("aborted", &SwingUpBalanceController::aborted)
+        .def_property_readonly(
+            "first_capture_timestamp_ns",
+            &SwingUpBalanceController::first_capture_timestamp_ns)
+        .def_property_readonly(
+            "balance_entry_timestamp_ns",
+            &SwingUpBalanceController::balance_entry_timestamp_ns);
 }

@@ -8,10 +8,20 @@ controllers directly and never embeds Python in its real-time process.
 
 import math
 
-from pidpendulum.contracts import Action, BridgeMode, EstimatedState, Fault, Validity
+from pidpendulum.contracts import (
+    Action,
+    BridgeMode,
+    ControllerMode,
+    EstimatedState,
+    Fault,
+    Validity,
+)
 
 _DEFAULT_EXIT_UPRIGHT_ERROR_RAD = math.radians(25.0)
 _DEFAULT_ARM_EXCURSION_RAD = math.radians(15.0)
+_DEFAULT_ENERGY_TRANSITION_ANGLE_RAD = math.radians(30.0)
+_DEFAULT_CAPTURE_ENTRY_ANGLE_RAD = math.radians(15.0)
+_DEFAULT_CAPTURE_EXIT_ANGLE_RAD = math.radians(20.0)
 
 try:
     import _pidpendulum_native_controller as _native
@@ -331,3 +341,158 @@ class NativeObserverLqrBalanceController:
     def step(self, state, dt_s):
         """Evaluate one allocation-free native observer/LQR release."""
         return _step_native(self._controller, state, dt_s)
+
+
+class NativeCaptureAwareSwingUpController:
+    """Simulator adapter for the allocation-free native energy shaper."""
+
+    controller_id = "native-capture-aware-swing-up-v1"
+
+    def __init__(
+        self,
+        pendulum_mass_kg=0.154,
+        pendulum_com_m=0.065,
+        pendulum_inertia_kg_m2=0.00106,
+        gravity_m_s2=9.80665,
+        energy_gain=1.0,
+        arm_position_gain=0.04,
+        arm_velocity_gain=0.01,
+        maximum_duty=0.25,
+        maximum_duty_rate_per_s=2.0,
+        startup_duty=0.04,
+        startup_rate_threshold_rad_s=0.05,
+        maximum_arm_velocity_rad_s=15.0,
+        maximum_pendulum_velocity_rad_s=27.0,
+        far_target_energy_scale=1.5,
+        near_target_energy_scale=1.0,
+        energy_transition_angle_rad=_DEFAULT_ENERGY_TRANSITION_ANGLE_RAD,
+    ):
+        """Copy physical, energy-shaping, authority, and speed settings to C++."""
+        self._controller = _native.CaptureAwareSwingUpController(
+            pendulum_mass_kg,
+            pendulum_com_m,
+            pendulum_inertia_kg_m2,
+            gravity_m_s2,
+            energy_gain,
+            arm_position_gain,
+            arm_velocity_gain,
+            maximum_duty,
+            maximum_duty_rate_per_s,
+            startup_duty,
+            startup_rate_threshold_rad_s,
+            maximum_arm_velocity_rad_s,
+            maximum_pendulum_velocity_rad_s,
+            far_target_energy_scale,
+            near_target_energy_scale,
+            energy_transition_angle_rad,
+        )
+
+    @property
+    def aborted(self):
+        """Return whether native input or speed checks latched terminal output."""
+        return self._controller.aborted
+
+    def reset(self):
+        """Clear native slew history and the terminal abort latch."""
+        self._controller.reset()
+
+    def step(self, state, dt_s):
+        """Evaluate one native signed-energy release from an SI estimate."""
+        return _step_native(self._controller, state, dt_s)
+
+
+class NativeSwingUpBalanceController:
+    """Adapter for the complete native swing-up/capture/balance controller.
+
+    The adapter records mode history for simulator result bundles, but all
+    control equations, transitions, dwell counting, child resets, and terminal
+    fault decisions execute in the allocation-free C++ object.
+    """
+
+    controller_id = "native-swing-up-balance-hybrid-v1"
+
+    def __init__(
+        self,
+        swing_settings,
+        balance_settings,
+        capture_entry_angle_rad=_DEFAULT_CAPTURE_ENTRY_ANGLE_RAD,
+        capture_entry_pendulum_rate_rad_s=1.0,
+        capture_entry_arm_rate_rad_s=5.0,
+        capture_exit_angle_rad=_DEFAULT_CAPTURE_EXIT_ANGLE_RAD,
+        capture_exit_pendulum_rate_rad_s=1.5,
+        capture_exit_arm_rate_rad_s=7.0,
+        capture_dwell_ticks=3,
+    ):
+        """Copy both child designs and hybrid hysteresis into native storage."""
+        self._controller = _native.SwingUpBalanceController(
+            swing_settings["pendulum_mass_kg"],
+            swing_settings["pendulum_com_m"],
+            swing_settings["pendulum_inertia_kg_m2"],
+            swing_settings["gravity_m_s2"],
+            swing_settings["energy_gain"],
+            swing_settings["arm_position_gain"],
+            swing_settings["arm_velocity_gain"],
+            swing_settings["maximum_duty"],
+            swing_settings["maximum_duty_rate_per_s"],
+            swing_settings["startup_duty"],
+            swing_settings["startup_rate_threshold_rad_s"],
+            swing_settings["maximum_arm_velocity_rad_s"],
+            swing_settings["maximum_pendulum_velocity_rad_s"],
+            swing_settings["far_target_energy_scale"],
+            swing_settings["near_target_energy_scale"],
+            swing_settings["energy_transition_angle_rad"],
+            _flatten_matrix(balance_settings["discrete_a"]),
+            _flatten_matrix(balance_settings["discrete_b_voltage"]),
+            _flatten_matrix(balance_settings["correction_gain"]),
+            tuple(balance_settings["gain_voltage"]),
+            balance_settings.get("sample_period_s", 0.005),
+            balance_settings.get("bus_voltage_v", 7.4),
+            balance_settings.get("maximum_duty", 0.4),
+            balance_settings.get("maximum_duty_rate_per_s", 20.0),
+            balance_settings.get(
+                "exit_upright_error_rad", _DEFAULT_EXIT_UPRIGHT_ERROR_RAD
+            ),
+            balance_settings.get("maximum_arm_velocity_rad_s", 15.0),
+            balance_settings.get("maximum_pendulum_velocity_rad_s", 15.0),
+            capture_entry_angle_rad,
+            capture_entry_pendulum_rate_rad_s,
+            capture_entry_arm_rate_rad_s,
+            capture_exit_angle_rad,
+            capture_exit_pendulum_rate_rad_s,
+            capture_exit_arm_rate_rad_s,
+            capture_dwell_ticks,
+        )
+        self.mode_history = []
+
+    @property
+    def mode(self):
+        """Return the native mode selected after the latest release."""
+        return ControllerMode(self._controller.mode)
+
+    @property
+    def aborted(self):
+        """Return whether native hybrid supervision entered sticky FAULT."""
+        return self._controller.aborted
+
+    @property
+    def first_capture_time_s(self):
+        """Return first native CAPTURE time, or None before capture."""
+        timestamp = self._controller.first_capture_timestamp_ns
+        return None if timestamp < 0 else timestamp * 1e-9
+
+    @property
+    def balance_entry_time_s(self):
+        """Return first native BALANCE time, or None before handoff."""
+        timestamp = self._controller.balance_entry_timestamp_ns
+        return None if timestamp < 0 else timestamp * 1e-9
+
+    def reset(self):
+        """Reset both native children, the mode machine, and host diagnostics."""
+        self._controller.reset()
+        self.mode_history = []
+
+    def step(self, state, dt_s):
+        """Evaluate one fully native hybrid release and record its chosen mode."""
+        action = _step_native(self._controller, state, dt_s)
+        self.mode_history.append(self.mode)
+        return action

@@ -56,10 +56,15 @@ authority by its presence in the build.
 After `pixi run build-host`, host simulation and visualization select the C++
 implementation with `controller_implementation="native"` or the animation
 option `--controller native`. Python continues to own the nonlinear plant,
-sensors, metrics, and rendering; only observer/LQR feedback crosses into C++.
-The nominal hybrid swing-up evaluation can also select this native balance
-child, but its energy-shaping law and SWING_UP/CAPTURE/BALANCE supervisor remain
-Python-only simulation code. They are not yet deployable by the Blue daemon.
+sensors, metrics, and rendering. The native selection now executes the signed
+energy shaper, SWING_UP/CAPTURE/BALANCE supervisor, capture dwell, and
+observer/LQR child together in C++; Python only copies fixed configuration and
+records returned modes for analysis. Fixed-state replay checks the energy law
+against its Python reference, while native unit tests cover hysteresis, dwell,
+handoff, capture loss, invalid rates, and sticky faults.
+
+The complete native controller is still not selected by any Blue daemon target
+and grants no hardware authority merely by compiling on the board.
 The native runtime nevertheless enforces the independent 27 rad/s pendulum-rate
 envelope before its limiter/backend, so a future controller cannot bypass that
 boundary merely by omitting its own check.

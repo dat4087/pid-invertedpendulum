@@ -6,6 +6,7 @@ import pytest
 from pidpendulum.contracts import BridgeMode, EstimatedState, Validity
 from pidpendulum.native_controller import (
     NativeArmPositionExcitationController,
+    NativeCaptureAwareSwingUpController,
     NativeDisabledController,
     NativeManualController,
     NativeObserverLqrBalanceController,
@@ -22,7 +23,10 @@ from pidpendulum.simulator.balance_evaluation import (
     meets_balance_acceptance,
     simulate_balance_case,
 )
-from pidpendulum.simulator.controllers import ObserverLqrBalanceController
+from pidpendulum.simulator.controllers import (
+    CaptureAwareSwingUpController,
+    ObserverLqrBalanceController,
+)
 from pidpendulum.simulator.hybrid_evaluation import (
     load_hybrid_config,
     run_hybrid_evaluation,
@@ -79,6 +83,46 @@ def test_native_manual_controller_matches_native_reset_and_time_semantics():
     assert controller.step(_state(), 0.0).bridge_mode is BridgeMode.STANDBY
     controller.reset()
     assert controller.step(_state(), 0.005).bridge_mode is BridgeMode.STANDBY
+
+
+def test_native_capture_aware_swing_up_matches_python_fixed_state_replay():
+    """Compare every duty and terminal state without involving plant divergence."""
+    settings = {
+        "energy_gain": 5.0,
+        "arm_position_gain": 0.007,
+        "arm_velocity_gain": 0.011,
+        "maximum_duty": 0.4,
+        "maximum_duty_rate_per_s": 10.0,
+        "startup_duty": 0.08,
+        "startup_rate_threshold_rad_s": 0.03,
+        "far_target_energy_scale": 1.6,
+        "near_target_energy_scale": 0.95,
+    }
+    python_controller = CaptureAwareSwingUpController(**settings)
+    native_controller = NativeCaptureAwareSwingUpController(**settings)
+
+    for tick in range(500):
+        state = EstimatedState(
+            validity=COMPLETE_STATE,
+            timestamp_ns=tick * 5_000_000,
+            arm_position_rad=0.4 * math.sin(0.013 * tick),
+            pendulum_position_rad=2.7 * math.sin(0.021 * tick),
+            arm_velocity_rad_s=1.04 * math.cos(0.013 * tick),
+            pendulum_velocity_rad_s=11.34 * math.cos(0.021 * tick),
+        )
+        python_action = python_controller.step(state, 0.005)
+        native_action = native_controller.step(state, 0.005)
+        assert native_action.bridge_mode is python_action.bridge_mode
+        assert native_action.duty == pytest.approx(python_action.duty, abs=1e-14)
+        assert native_controller.aborted is python_controller.aborted
+
+    overspeed = EstimatedState(
+        validity=COMPLETE_STATE,
+        pendulum_velocity_rad_s=-27.0,
+    )
+    assert python_controller.step(overspeed, 0.005).bridge_mode is BridgeMode.STANDBY
+    assert native_controller.step(overspeed, 0.005).bridge_mode is BridgeMode.STANDBY
+    assert python_controller.aborted and native_controller.aborted
 
 
 def test_native_arm_excitation_binding_reaches_return_and_hold_phases():
@@ -262,13 +306,7 @@ def test_native_selector_meets_same_nonlinear_noisy_acceptance_gate():
 
 
 def test_native_balance_controller_completes_nominal_hybrid_handoff():
-    """Exercise swing-up/capture through the deployable C++ balance boundary.
-
-    Swing-up and supervisory mode transitions remain simulation-only Python in
-    this phase. This integration test specifically proves that capture can hand
-    the ordinary quantized position stream to the native observer/LQR binding,
-    and that the complete nominal run satisfies the versioned acceptance gate.
-    """
+    """Run the complete native swing-up, capture, observer, and LQR composition."""
     config = load_hybrid_config("config/hybrid/hybrid_nominal.yaml")
     observer = load_upright_observer_config("config/balance/upright_observer.yaml")
     summary, result, modes = run_hybrid_evaluation(
@@ -282,4 +320,4 @@ def test_native_balance_controller_completes_nominal_hybrid_handoff():
     assert not summary.aborted
     assert summary.balance_entry_time_s is not None
     assert modes[-1].name == "BALANCE"
-    assert "hybrid-sim-native-balance" in result.controller_id
+    assert "native-swing-up-balance-hybrid" in result.controller_id
