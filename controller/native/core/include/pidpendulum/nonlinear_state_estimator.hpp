@@ -458,7 +458,7 @@ private:
                 pendulum_adc_reentry_count_ = 0;
                 pendulum_adc_gap_departed_source_ = false;
                 pendulum_adc_direction_ = 0;
-                pendulum_adc_blocked_endpoint_ = high ? 1 : -1;
+                pendulum_adc_blocked_endpoint_ = high ? 2 : -2;
                 pendulum_adc_block_origin_count_ = count;
             }
         } else if (pendulum_adc_has_last_count_) {

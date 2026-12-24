@@ -518,7 +518,10 @@ class NonlinearModelStateEstimator:
                 self._pendulum_adc_reentry_count = 0
                 self._pendulum_adc_gap_departed_source = False
                 self._pendulum_adc_direction = 0
-                self._pendulum_adc_blocked_endpoint = 1 if high else -1
+                # A confirmed destination may legitimately reverse again soon
+                # after leaving the gap.  Use the shallow rearm threshold;
+                # stationary endpoint noise remains far below this excursion.
+                self._pendulum_adc_blocked_endpoint = 2 if high else -2
                 self._pendulum_adc_block_origin_count = adc_count
         elif self._pendulum_adc_last_count is not None:
             shallow_high_rearmed = (

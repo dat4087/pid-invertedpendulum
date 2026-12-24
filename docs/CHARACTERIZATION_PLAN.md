@@ -281,6 +281,17 @@ jump. A 0.1 s endpoint window is used for this capture because acquisition and
 operator motion began together; future cues must start acquisition first and
 preserve the documented 3 s stationary hold.
 
+The attended `cyclic-reversal-001` capture then exercised a completed
+high-to-low crossing, its immediate low-to-high return, and five shallower gap
+entries with reversals. It exposed an overly conservative post-crossing rearm:
+the first crossing counted but the return did not because the excursion toward
+5 o'clock remained below the former 512-count central-track threshold. A
+confirmed destination now uses a 128-count away-from-rail rearm threshold,
+still well beyond endpoint noise. Replay identifies exactly two completed
+crossings at 12.935 s and 14.915 s, net turn count zero, zero additional wraps
+from the shallow reversals, zero pi-sized cyclic steps, and identical starting
+and ending continuous angle.
+
 The calibration profile must store the raw-to-wrapped-angle mapping, polarity,
 valid sectors, dead-zone hysteresis, noise model, maximum trustworthy angular
 rate, and reset behavior. During an invalid sector the estimator may propagate

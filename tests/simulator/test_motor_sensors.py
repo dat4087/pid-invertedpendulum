@@ -102,6 +102,43 @@ def test_cyclic_adc_front_end_recognizes_reverse_wrap_when_started_near_high_rai
     assert positions[-1] < positions[0]
 
 
+def test_cyclic_adc_front_end_counts_immediate_return_after_completed_crossing():
+    """Rearm after a small valid-track excursion and count the return crossing."""
+    estimator = NonlinearModelStateEstimator()
+    for count in (
+        3938,
+        3970,
+        4010,
+        4050,
+        4094,
+        2500,
+        1000,
+        2,
+        1,
+        0,
+        2,
+        0,
+        1,
+        80,
+        160,
+        240,
+        160,
+        80,
+        20,
+        1200,
+        2800,
+        4090,
+        4091,
+        4092,
+        4093,
+        4094,
+        4095,
+    ):
+        estimator._decode_cyclic_pendulum(count)
+    assert estimator.completed_pendulum_adc_wrap_count == 2
+    assert estimator._pendulum_adc_turns == 0
+
+
 def test_nonlinear_estimator_safely_bridges_or_invalidates_adc_gap():
     """Never expose an inaccurate pendulum state while withholding gap codes."""
     sensors = SensorModel()
