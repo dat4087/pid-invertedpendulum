@@ -63,9 +63,12 @@ struct NonlinearStateEstimatorConfig {
     // Empirical downward data is stable through approximately count 4035;
     // reserve only the 32-count electrical endpoint region for gap rejection.
     std::uint16_t pendulum_reacquisition_endpoint_guard_counts = 32;
-    std::uint16_t pendulum_cyclic_approach_counts = 32;
+    std::uint16_t pendulum_cyclic_approach_counts = 128;
+    std::uint16_t pendulum_cyclic_slow_approach_counts = 32;
+    std::uint16_t pendulum_cyclic_fast_delta_counts = 32;
     std::uint16_t pendulum_cyclic_endpoint_band_counts = 256;
-    std::uint16_t pendulum_cyclic_reentry_samples = 6;
+    std::uint16_t pendulum_cyclic_reentry_samples = 3;
+    std::uint16_t pendulum_cyclic_reversal_samples = 6;
 };
 
 /// Predict and correct the canonical arm/pendulum position/rate state.
@@ -383,7 +386,13 @@ private:
                c.pendulum_cyclic_approach_counts > 0U &&
                c.pendulum_cyclic_approach_counts <=
                    c.pendulum_cyclic_endpoint_band_counts &&
+               c.pendulum_cyclic_slow_approach_counts > 0U &&
+               c.pendulum_cyclic_slow_approach_counts <=
+                   c.pendulum_cyclic_approach_counts &&
+               c.pendulum_cyclic_fast_delta_counts >= 2U &&
                c.pendulum_cyclic_reentry_samples >= 2U &&
+               c.pendulum_cyclic_reversal_samples >=
+                   c.pendulum_cyclic_reentry_samples &&
                nonnegative(c.arm_viscous_friction_n_m_s) &&
                nonnegative(c.pendulum_viscous_friction_n_m_s) &&
                nonnegative(c.pendulum_coulomb_friction_n_m);
@@ -415,11 +424,8 @@ private:
         const std::int32_t maximum =
             static_cast<std::int32_t>((std::uint64_t {1} << config_.adc_bits) - 1U);
         const std::int32_t band = config_.pendulum_cyclic_endpoint_band_counts;
-        const std::int32_t approach = config_.pendulum_cyclic_approach_counts;
         const bool low = count <= band;
         const bool high = count >= maximum - band;
-        const bool low_approach = count <= approach;
-        const bool high_approach = count >= maximum - approach;
         if (!pendulum_adc_has_last_count_) {
             pendulum_adc_blocked_endpoint_ = high ? 1 : (low ? -1 : 0);
             pendulum_adc_block_origin_count_ = count;
@@ -440,8 +446,10 @@ private:
             pendulum_adc_reentry_count_ =
                 destination || (source && pendulum_adc_gap_departed_source_)
                     ? pendulum_adc_reentry_count_ + 1U : 0U;
-            if (pendulum_adc_reentry_count_ <
-                config_.pendulum_cyclic_reentry_samples) {
+            const std::uint16_t required_samples = source
+                ? config_.pendulum_cyclic_reversal_samples
+                : config_.pendulum_cyclic_reentry_samples;
+            if (pendulum_adc_reentry_count_ < required_samples) {
                 return false;
             }
             if (source) {
@@ -462,6 +470,17 @@ private:
                 pendulum_adc_block_origin_count_ = count;
             }
         } else if (pendulum_adc_has_last_count_) {
+            const std::int32_t delta = static_cast<std::int32_t>(count) -
+                                       static_cast<std::int32_t>(pendulum_adc_last_count_);
+            if (std::abs(delta) >= 2 && std::abs(delta) <= 128) {
+                pendulum_adc_direction_ = delta > 0 ? 1 : -1;
+            }
+            const std::int32_t approach =
+                std::abs(delta) >= config_.pendulum_cyclic_fast_delta_counts
+                    ? config_.pendulum_cyclic_approach_counts
+                    : config_.pendulum_cyclic_slow_approach_counts;
+            const bool low_approach = count <= approach;
+            const bool high_approach = count >= maximum - approach;
             if (pendulum_adc_blocked_endpoint_ == 2 &&
                 count < maximum - band / 2) {
                 pendulum_adc_blocked_endpoint_ = 0;
@@ -473,11 +492,6 @@ private:
                 pendulum_adc_blocked_endpoint_ = 0;
             } else if (pendulum_adc_blocked_endpoint_ == -1 && count > 2 * band) {
                 pendulum_adc_blocked_endpoint_ = 0;
-            }
-            const std::int32_t delta = static_cast<std::int32_t>(count) -
-                                       static_cast<std::int32_t>(pendulum_adc_last_count_);
-            if (std::abs(delta) >= 2 && std::abs(delta) <= 128) {
-                pendulum_adc_direction_ = delta > 0 ? 1 : -1;
             }
             const std::int32_t directed_excursion =
                 static_cast<std::int32_t>(count) -

@@ -304,9 +304,12 @@ class NonlinearModelStateEstimator:
         maximum_pendulum_reacquisition_prediction_error_rad=0.5,
         maximum_pendulum_reacquisition_rate_rad_s=15.0,
         pendulum_reacquisition_endpoint_guard_counts=32,
-        pendulum_cyclic_approach_counts=32,
+        pendulum_cyclic_approach_counts=128,
+        pendulum_cyclic_slow_approach_counts=32,
+        pendulum_cyclic_fast_delta_counts=32,
         pendulum_cyclic_endpoint_band_counts=256,
-        pendulum_cyclic_reentry_samples=6,
+        pendulum_cyclic_reentry_samples=3,
+        pendulum_cyclic_reversal_samples=6,
     ):
         self.parameters = sensor_parameters or SensorParameters()
         self.plant_parameters = plant_parameters or MechanicalParameters()
@@ -381,13 +384,28 @@ class NonlinearModelStateEstimator:
             <= pendulum_cyclic_endpoint_band_counts
         ):
             raise ValueError("cyclic approach threshold exceeds endpoint band")
+        if (
+            not 0
+            < pendulum_cyclic_slow_approach_counts
+            <= pendulum_cyclic_approach_counts
+        ):
+            raise ValueError("cyclic slow approach threshold exceeds fast threshold")
+        if pendulum_cyclic_fast_delta_counts < 2:
+            raise ValueError("cyclic fast-motion threshold is too small")
         if pendulum_cyclic_reentry_samples < 2:
             raise ValueError("cyclic reentry requires at least two samples")
+        if pendulum_cyclic_reversal_samples < pendulum_cyclic_reentry_samples:
+            raise ValueError("cyclic reversal evidence must not be weaker than reentry")
         self.pendulum_cyclic_endpoint_band_counts = int(
             pendulum_cyclic_endpoint_band_counts
         )
         self.pendulum_cyclic_approach_counts = int(pendulum_cyclic_approach_counts)
+        self.pendulum_cyclic_slow_approach_counts = int(
+            pendulum_cyclic_slow_approach_counts
+        )
+        self.pendulum_cyclic_fast_delta_counts = int(pendulum_cyclic_fast_delta_counts)
         self.pendulum_cyclic_reentry_samples = int(pendulum_cyclic_reentry_samples)
+        self.pendulum_cyclic_reversal_samples = int(pendulum_cyclic_reversal_samples)
         self._plant = ReducedFurutaPlant(self.plant_parameters)
         self._motor = QuasiStaticMotor(self.motor_parameters)
         self.reset()
@@ -458,11 +476,8 @@ class NonlinearModelStateEstimator:
         p = self.parameters
         maximum = (1 << p.adc_bits) - 1
         band = self.pendulum_cyclic_endpoint_band_counts
-        approach = self.pendulum_cyclic_approach_counts
         low = adc_count <= band
         high = adc_count >= maximum - band
-        low_approach = adc_count <= approach
-        high_approach = adc_count >= maximum - approach
 
         if self._pendulum_adc_last_count is None:
             # Starting at an endpoint (the normal hanging-down calibration)
@@ -495,7 +510,12 @@ class NonlinearModelStateEstimator:
                 or (at_source and self._pendulum_adc_gap_departed_source)
                 else 0
             )
-            if self._pendulum_adc_reentry_count < self.pendulum_cyclic_reentry_samples:
+            required_samples = (
+                self.pendulum_cyclic_reversal_samples
+                if at_source
+                else self.pendulum_cyclic_reentry_samples
+            )
+            if self._pendulum_adc_reentry_count < required_samples:
                 self.last_pendulum_adc_position_rad = None
                 return None
             if at_source:
@@ -524,6 +544,19 @@ class NonlinearModelStateEstimator:
                 self._pendulum_adc_blocked_endpoint = 2 if high else -2
                 self._pendulum_adc_block_origin_count = adc_count
         elif self._pendulum_adc_last_count is not None:
+            delta = adc_count - self._pendulum_adc_last_count
+            # Establish direction before evaluating startup excursion. At the
+            # nominal swing-up rate there may be only one pre-gap sample in the
+            # endpoint band, so deferring this update loses the crossing.
+            if 2 <= abs(delta) <= 128:
+                self._pendulum_adc_direction = 1 if delta > 0 else -1
+            approach = (
+                self.pendulum_cyclic_approach_counts
+                if abs(delta) >= self.pendulum_cyclic_fast_delta_counts
+                else self.pendulum_cyclic_slow_approach_counts
+            )
+            low_approach = adc_count <= approach
+            high_approach = adc_count >= maximum - approach
             shallow_high_rearmed = (
                 self._pendulum_adc_blocked_endpoint == 2
                 and adc_count < maximum - band // 2
@@ -562,12 +595,9 @@ class NonlinearModelStateEstimator:
                     and directed_excursion <= -64
                 ):
                     self._pendulum_adc_blocked_endpoint = 0
-            delta = adc_count - self._pendulum_adc_last_count
             # Normal on-track movement is only a few counts per 5 ms sample.
             # A 128-count ceiling prevents a gap artifact from establishing a
             # false direction while still allowing fast physical rotation.
-            if 2 <= abs(delta) <= 128:
-                self._pendulum_adc_direction = 1 if delta > 0 else -1
             if (
                 low_approach
                 and self._pendulum_adc_direction < 0

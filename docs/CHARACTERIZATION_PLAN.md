@@ -292,6 +292,20 @@ crossings at 12.935 s and 14.915 s, net turn count zero, zero additional wraps
 from the shallow reversals, zero pi-sized cyclic steps, and identical starting
 and ending continuous angle.
 
+High-speed replay qualification follows from the finalized hybrid trajectory.
+The nominal simulation peaks at 26.27 rad/s globally and 24.75 rad/s while the
+simulated wiper is in its electrical gap. At 200 Hz, six consecutive endpoint
+samples cannot be assumed at those rates. The cyclic front end therefore uses
+a rate-sensitive approach band: 32 counts for slow motion and 128 counts when
+the observed step is at least 32 counts. A completed crossing requires three
+destination samples, while the more ambiguous return-to-source decision still
+requires six samples. Synthetic floating-gap traversals at +/-26.5 rad/s pass
+in both the Python reference and allocation-free native implementation. Both
+physical five-turn captures also retain their exact signed wrap counts and
+cyclic continuity. The present evidence qualifies the nominal modeled gap
+speed, but does not establish reliable decoding at 30 rad/s or above; that is
+an explicit commissioning limit rather than an extrapolated capability.
+
 The calibration profile must store the raw-to-wrapped-angle mapping, polarity,
 valid sectors, dead-zone hysteresis, noise model, maximum trustworthy angular
 rate, and reset behavior. During an invalid sector the estimator may propagate

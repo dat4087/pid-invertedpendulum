@@ -1,6 +1,7 @@
 """Python/native parity for nonlinear prediction, gating, and gap reversal."""
 
 import dataclasses
+import math
 
 import numpy as np
 import pytest
@@ -13,6 +14,37 @@ from pidpendulum.simulator.sensors import (
     NonlinearModelStateEstimator,
     SensorModel,
 )
+
+
+@pytest.mark.parametrize("direction", (-1, 1))
+def test_native_cyclic_front_end_matches_python_at_nominal_peak_rate(direction):
+    """Require native/Python wrap parity at a 26.5 rad/s gap traversal."""
+    sensors = SensorModel()
+    python_estimator = NonlinearModelStateEstimator()
+    native_estimator = NativeNonlinearStateEstimator()
+    speed_rad_s = 26.5
+    dt_s = 0.005
+    sample_count = math.ceil((2.0 * math.pi + 0.5) / (speed_rad_s * dt_s))
+    for index in range(sample_count):
+        angle = direction * speed_rad_s * index * dt_s
+        sample = dataclasses.replace(
+            sensors.sample(
+                PlantState(
+                    pendulum_position_rad=angle,
+                    pendulum_velocity_rad_s=direction * speed_rad_s,
+                ),
+                index + 1,
+                index * 5_000_000,
+                7.4,
+            ),
+            validity=Validity.ARM_ENCODER
+            | Validity.PENDULUM_ADC
+            | Validity.BATTERY_VOLTAGE,
+        )
+        python_estimator.update(sample, dt_s)
+        native_estimator.update(sample, dt_s)
+    assert python_estimator.completed_pendulum_adc_wrap_count == 1
+    assert native_estimator.completed_pendulum_adc_wrap_count == 1
 
 
 def test_native_nonlinear_estimator_matches_python_through_forced_gap_reversal():

@@ -139,6 +139,30 @@ def test_cyclic_adc_front_end_counts_immediate_return_after_completed_crossing()
     assert estimator._pendulum_adc_turns == 0
 
 
+@pytest.mark.parametrize("direction", (-1, 1))
+def test_cyclic_adc_front_end_tracks_nominal_high_speed_crossing(direction):
+    """Resolve both crossing directions at the simulated 26.5 rad/s peak rate."""
+    sensors = SensorModel()
+    estimator = NonlinearModelStateEstimator()
+    speed_rad_s = 26.5
+    dt_s = 0.005
+    sample_count = math.ceil((2.0 * math.pi + 0.5) / (speed_rad_s * dt_s))
+    for index in range(sample_count):
+        angle = direction * speed_rad_s * index * dt_s
+        sample = sensors.sample(
+            PlantState(
+                pendulum_position_rad=angle,
+                pendulum_velocity_rad_s=direction * speed_rad_s,
+            ),
+            index + 1,
+            index * 5_000_000,
+            7.4,
+        )
+        estimator._decode_cyclic_pendulum(sample.pendulum_adc_count)
+    assert estimator.completed_pendulum_adc_wrap_count == 1
+    assert estimator._pendulum_adc_turns == direction
+
+
 def test_nonlinear_estimator_safely_bridges_or_invalidates_adc_gap():
     """Never expose an inaccurate pendulum state while withholding gap codes."""
     sensors = SensorModel()
