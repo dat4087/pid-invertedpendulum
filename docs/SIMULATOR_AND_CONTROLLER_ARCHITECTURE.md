@@ -2764,6 +2764,29 @@ reversal recovery; suppressing every endpoint measurement caused persistent
 state error in the latter. Corrected replay keeps all 216 powered samples valid
 with one completed wrap and a maximum central-track rejection burst of one.
 
+A later powered reversal remained entirely on the high-end branch but revealed
+the next model boundary: the real pendulum slowed while prediction accelerated,
+so the first central-track samples were already about 0.48 rad apart. Waiting
+for 20 central contradictions before ordinary reacquisition is safe but makes
+the controller unavailable exactly when leaving the electrical gap. The
+estimator therefore has a proactive endpoint-reanchor path. Six consecutive
+bounded steps must move at least 32 ADC counts away from one rail, imply no more
+than 15 rad/s, and remain within 0.5 rad of prediction. Only then are pendulum
+position and rate reset from the measured sequence with cross-covariance
+cleared. Exact physical-log replay performs one such reanchor and keeps all 108
+armed samples valid. Native/Python parity and unmodeled-reversal tests retain
+the ordinary 20-sample central-track invalidation behavior.
+
+With this estimator, the unchanged 20% physical candidate completed all 1,800
+armed releases without a fault or skipped release. Three endpoint reanchors
+kept prediction valid; the longest rejection burst was five samples. However,
+the hybrid supervisor remained in SWING_UP for all nine seconds and pendulum
+excursion saturated near plus/minus 1.53 rad from downward rather than reaching
+the upright capture region. The nominal simulated 20% capture is therefore not
+reproduced by the characterized hardware. Subsequent work must compare logged
+command/phase/energy timing against replay and refine plant or drive assumptions
+before treating increased duty as the primary remedy.
+
 The
 release-rate case is only an impulse-like initial condition. Time-localized
 external torque, continuous scheduler jitter, repeated capture attempts,

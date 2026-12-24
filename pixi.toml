@@ -206,3 +206,7 @@ description = "Build and dry-run-test the 200 Hz control-loop hello world withou
 cmd = "bash tools/remote_control_loop_demo.sh"
 depends-on = ["remote-build"]
 description = "Run the real LED backend under Python supervision on the BeagleBone"
+
+[tasks.remote-powered-hybrid]
+cmd = "bash tools/remote_powered_hybrid_test.sh"
+description = "Run a disarmed powered-hybrid lifecycle smoke test; pass --execute to energize"

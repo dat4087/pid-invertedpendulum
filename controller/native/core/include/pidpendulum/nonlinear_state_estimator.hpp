@@ -69,6 +69,8 @@ struct NonlinearStateEstimatorConfig {
     std::uint16_t pendulum_cyclic_endpoint_band_counts = 256;
     std::uint16_t pendulum_cyclic_reentry_samples = 3;
     std::uint16_t pendulum_cyclic_reversal_samples = 6;
+    std::uint16_t pendulum_endpoint_reanchor_samples = 6;
+    std::uint16_t pendulum_endpoint_reanchor_excursion_counts = 32;
 };
 
 /// Predict and correct the canonical arm/pendulum position/rate state.
@@ -96,6 +98,8 @@ public:
         reacquisition_count_ = 0;
         completed_reacquisition_count_ = 0;
         reacquisition_elapsed_s_ = 0.0;
+        endpoint_reanchor_count_ = 0;
+        endpoint_reanchor_elapsed_s_ = 0.0;
         pendulum_adc_has_last_count_ = false;
         pendulum_adc_last_count_ = 0;
         pendulum_adc_direction_ = 0;
@@ -215,6 +219,7 @@ public:
                         config_.measurement_covariance_diagonal[1], true);
                     last_pendulum_measurement_accepted_ = true;
                     consecutive_pendulum_rejection_count_ = 0;
+                    reset_endpoint_reanchor();
                 } else {
                     ++rejected_pendulum_measurement_count_;
                     // A rail-band code can be either real endpoint motion or
@@ -223,7 +228,12 @@ public:
                     // model is wrong and therefore cannot consume the
                     // consecutive-rejection budget. Central-track conflicts
                     // retain the ordinary fail-closed behavior.
-                    if (!pendulum_at_endpoint) {
+                    if (pendulum_at_endpoint &&
+                        try_endpoint_reanchor(sample.pendulum_adc_count,
+                                              pendulum, elapsed_s)) {
+                        last_pendulum_measurement_accepted_ = true;
+                    } else if (!pendulum_at_endpoint) {
+                        reset_endpoint_reanchor();
                         ++consecutive_pendulum_rejection_count_;
                         if (consecutive_pendulum_rejection_count_ >=
                             config_.maximum_consecutive_pendulum_rejections) {
@@ -234,6 +244,7 @@ public:
                     }
                 }
             } else if (pendulum_measured) {
+                reset_endpoint_reanchor();
                 if (try_pendulum_reacquisition(sample.pendulum_adc_count,
                                                 pendulum_branch, elapsed_s)) {
                     last_pendulum_measurement_accepted_ = true;
@@ -241,6 +252,8 @@ public:
                     ++rejected_pendulum_measurement_count_;
                     ++consecutive_pendulum_rejection_count_;
                 }
+            } else {
+                reset_endpoint_reanchor();
             }
         }
 
@@ -415,6 +428,11 @@ private:
                c.pendulum_cyclic_reentry_samples >= 2U &&
                c.pendulum_cyclic_reversal_samples >=
                    c.pendulum_cyclic_reentry_samples &&
+               c.pendulum_endpoint_reanchor_samples >= 2U &&
+               c.pendulum_endpoint_reanchor_samples <= 6U &&
+               c.pendulum_endpoint_reanchor_excursion_counts > 0U &&
+               c.pendulum_endpoint_reanchor_excursion_counts <=
+                   c.pendulum_cyclic_endpoint_band_counts &&
                nonnegative(c.arm_viscous_friction_n_m_s) &&
                nonnegative(c.pendulum_viscous_friction_n_m_s) &&
                nonnegative(c.pendulum_coulomb_friction_n_m);
@@ -552,6 +570,94 @@ private:
     {
         return std::atan2(std::sin(value - reference),
                           std::cos(value - reference));
+    }
+
+    /// Reset the short coherent endpoint-motion candidate window.
+    void reset_endpoint_reanchor() noexcept
+    {
+        endpoint_reanchor_count_ = 0U;
+        endpoint_reanchor_elapsed_s_ = 0.0;
+    }
+
+    /// Reanchor position/rate after coherent motion away from one ADC rail.
+    bool try_endpoint_reanchor(const std::uint16_t adc_count,
+                               const double branch,
+                               const double dt_s) noexcept
+    {
+        const std::uint16_t maximum = static_cast<std::uint16_t>(
+            (std::uint64_t {1} << config_.adc_bits) - 1U);
+        const std::uint16_t band =
+            config_.pendulum_cyclic_endpoint_band_counts;
+        const bool endpoint = adc_count <= band || adc_count >= maximum - band;
+        if (!endpoint) {
+            reset_endpoint_reanchor();
+            return false;
+        }
+        // Attach the electrical branch to the nearest representation of the
+        // continuous predicted state before computing motion across samples.
+        const double position =
+            state_[1] + wrapped_error(branch, state_[1]);
+        if (std::abs(position - state_[1]) >
+            config_.maximum_pendulum_reacquisition_prediction_error_rad) {
+            reset_endpoint_reanchor();
+            return false;
+        }
+        if (endpoint_reanchor_count_ > 0U &&
+            std::abs(position -
+                     endpoint_reanchor_positions_[endpoint_reanchor_count_ - 1U]) >
+                config_.maximum_pendulum_reacquisition_step_rad) {
+            reset_endpoint_reanchor();
+        }
+        if (endpoint_reanchor_count_ > 0U) {
+            endpoint_reanchor_elapsed_s_ += dt_s;
+        }
+        endpoint_reanchor_positions_[endpoint_reanchor_count_] = position;
+        endpoint_reanchor_counts_[endpoint_reanchor_count_] = adc_count;
+        ++endpoint_reanchor_count_;
+        if (endpoint_reanchor_count_ <
+            config_.pendulum_endpoint_reanchor_samples) {
+            return false;
+        }
+        const std::int32_t count_excursion =
+            static_cast<std::int32_t>(adc_count) -
+            static_cast<std::int32_t>(endpoint_reanchor_counts_[0]);
+        const bool departed_high =
+            endpoint_reanchor_counts_[0] >= maximum - band &&
+            count_excursion <= -static_cast<std::int32_t>(
+                config_.pendulum_endpoint_reanchor_excursion_counts);
+        const bool departed_low = endpoint_reanchor_counts_[0] <= band &&
+            count_excursion >= static_cast<std::int32_t>(
+                config_.pendulum_endpoint_reanchor_excursion_counts);
+        const double recovered_rate =
+            (position - endpoint_reanchor_positions_[0]) /
+            endpoint_reanchor_elapsed_s_;
+        if ((!departed_high && !departed_low) ||
+            std::abs(recovered_rate) >
+                config_.maximum_pendulum_reacquisition_rate_rad_s) {
+            // Slide the window forward. Stationary rail noise can never meet
+            // the directed excursion requirement, while real track departure
+            // gets another bounded opportunity on the next samples.
+            endpoint_reanchor_positions_[0] = position;
+            endpoint_reanchor_counts_[0] = adc_count;
+            endpoint_reanchor_count_ = 1U;
+            endpoint_reanchor_elapsed_s_ = 0.0;
+            return false;
+        }
+        state_[1] = position;
+        state_[3] = recovered_rate;
+        for (const std::size_t axis : {std::size_t {1}, std::size_t {3}}) {
+            for (std::size_t other = 0; other < 4; ++other) {
+                covariance_[index(axis, other)] = 0.0;
+                covariance_[index(other, axis)] = 0.0;
+            }
+        }
+        covariance_[index(1, 1)] =
+            config_.measurement_covariance_diagonal[1];
+        covariance_[index(3, 3)] = 1.0;
+        consecutive_pendulum_rejection_count_ = 0;
+        ++completed_reacquisition_count_;
+        reset_endpoint_reanchor();
+        return true;
     }
 
     /// Reinitialize pendulum state from a bounded non-rail measurement sequence.
@@ -811,6 +917,10 @@ private:
     std::size_t reacquisition_count_ = 0;
     std::uint64_t completed_reacquisition_count_ = 0;
     double reacquisition_elapsed_s_ = 0.0;
+    std::array<double, 6> endpoint_reanchor_positions_ {};
+    std::array<std::uint16_t, 6> endpoint_reanchor_counts_ {};
+    std::size_t endpoint_reanchor_count_ = 0;
+    double endpoint_reanchor_elapsed_s_ = 0.0;
     double last_pendulum_innovation_rad_ = 0.0;
     double last_pendulum_innovation_gate_rad_ = 0.0;
     std::int64_t previous_timestamp_ns_ = 0;

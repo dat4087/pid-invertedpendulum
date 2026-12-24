@@ -310,6 +310,8 @@ class NonlinearModelStateEstimator:
         pendulum_cyclic_endpoint_band_counts=256,
         pendulum_cyclic_reentry_samples=3,
         pendulum_cyclic_reversal_samples=6,
+        pendulum_endpoint_reanchor_samples=6,
+        pendulum_endpoint_reanchor_excursion_counts=32,
     ):
         self.parameters = sensor_parameters or SensorParameters()
         self.plant_parameters = plant_parameters or MechanicalParameters()
@@ -396,6 +398,14 @@ class NonlinearModelStateEstimator:
             raise ValueError("cyclic reentry requires at least two samples")
         if pendulum_cyclic_reversal_samples < pendulum_cyclic_reentry_samples:
             raise ValueError("cyclic reversal evidence must not be weaker than reentry")
+        if not 2 <= pendulum_endpoint_reanchor_samples <= 6:
+            raise ValueError("endpoint reanchor samples must be in [2, 6]")
+        if not (
+            0
+            < pendulum_endpoint_reanchor_excursion_counts
+            <= pendulum_cyclic_endpoint_band_counts
+        ):
+            raise ValueError("endpoint reanchor excursion is outside endpoint band")
         self.pendulum_cyclic_endpoint_band_counts = int(
             pendulum_cyclic_endpoint_band_counts
         )
@@ -406,6 +416,12 @@ class NonlinearModelStateEstimator:
         self.pendulum_cyclic_fast_delta_counts = int(pendulum_cyclic_fast_delta_counts)
         self.pendulum_cyclic_reentry_samples = int(pendulum_cyclic_reentry_samples)
         self.pendulum_cyclic_reversal_samples = int(pendulum_cyclic_reversal_samples)
+        self.pendulum_endpoint_reanchor_samples = int(
+            pendulum_endpoint_reanchor_samples
+        )
+        self.pendulum_endpoint_reanchor_excursion_counts = int(
+            pendulum_endpoint_reanchor_excursion_counts
+        )
         self._plant = ReducedFurutaPlant(self.plant_parameters)
         self._motor = QuasiStaticMotor(self.motor_parameters)
         self.reset()
@@ -427,6 +443,9 @@ class NonlinearModelStateEstimator:
         self.completed_pendulum_reacquisition_count = 0
         self._reacquisition_positions = []
         self._reacquisition_elapsed_s = 0.0
+        self._endpoint_reanchor_positions = []
+        self._endpoint_reanchor_counts = []
+        self._endpoint_reanchor_elapsed_s = 0.0
         # The potentiometer has no trustworthy codes while its wiper traverses
         # the electrical gap.  Keep cyclic topology here, ahead of Kalman
         # correction: the mechanical predictor must not be asked to guess which
@@ -674,6 +693,72 @@ class NonlinearModelStateEstimator:
             residual @ self._covariance @ residual.T + np.outer(gain, gain) * variance
         )
 
+    def _reset_endpoint_reanchor(self):
+        """Clear the coherent motion-away-from-rail candidate window."""
+        self._endpoint_reanchor_positions.clear()
+        self._endpoint_reanchor_counts.clear()
+        self._endpoint_reanchor_elapsed_s = 0.0
+
+    def _try_endpoint_reanchor(self, sample, branch, elapsed_s):
+        """Reanchor state from coherent motion away from one ADC endpoint."""
+        maximum = (1 << self.parameters.adc_bits) - 1
+        band = self.pendulum_cyclic_endpoint_band_counts
+        count = sample.pendulum_adc_count
+        if not (count <= band or count >= maximum - band):
+            self._reset_endpoint_reanchor()
+            return False
+        position = self._state[1] + self._wrapped_error(branch, self._state[1])
+        if (
+            abs(position - self._state[1])
+            > self.maximum_pendulum_reacquisition_prediction_error_rad
+        ):
+            self._reset_endpoint_reanchor()
+            return False
+        if self._endpoint_reanchor_positions and (
+            abs(position - self._endpoint_reanchor_positions[-1])
+            > self.maximum_pendulum_reacquisition_step_rad
+        ):
+            self._reset_endpoint_reanchor()
+        if self._endpoint_reanchor_positions:
+            self._endpoint_reanchor_elapsed_s += elapsed_s
+        self._endpoint_reanchor_positions.append(position)
+        self._endpoint_reanchor_counts.append(count)
+        if (
+            len(self._endpoint_reanchor_positions)
+            < self.pendulum_endpoint_reanchor_samples
+        ):
+            return False
+        count_excursion = count - self._endpoint_reanchor_counts[0]
+        departed_high = (
+            self._endpoint_reanchor_counts[0] >= maximum - band
+            and count_excursion <= -self.pendulum_endpoint_reanchor_excursion_counts
+        )
+        departed_low = (
+            self._endpoint_reanchor_counts[0] <= band
+            and count_excursion >= self.pendulum_endpoint_reanchor_excursion_counts
+        )
+        recovered_rate = (
+            position - self._endpoint_reanchor_positions[0]
+        ) / self._endpoint_reanchor_elapsed_s
+        if (not departed_high and not departed_low) or abs(
+            recovered_rate
+        ) > self.maximum_pendulum_reacquisition_rate_rad_s:
+            self._endpoint_reanchor_positions = [position]
+            self._endpoint_reanchor_counts = [count]
+            self._endpoint_reanchor_elapsed_s = 0.0
+            return False
+        self._state[1] = position
+        self._state[3] = recovered_rate
+        for axis in (1, 3):
+            self._covariance[axis, :] = 0.0
+            self._covariance[:, axis] = 0.0
+        self._covariance[1, 1] = self._measurement_covariance[1]
+        self._covariance[3, 3] = 1.0
+        self.consecutive_pendulum_rejection_count = 0
+        self.completed_pendulum_reacquisition_count += 1
+        self._reset_endpoint_reanchor()
+        return True
+
     def _try_pendulum_reacquisition(self, sample, branch, elapsed_s):
         """Reinitialize from a short non-rail sequence after prediction expires."""
         guard = self.pendulum_reacquisition_endpoint_guard_counts
@@ -827,6 +912,7 @@ class NonlinearModelStateEstimator:
                     )
                     self.last_pendulum_measurement_accepted = True
                     self.consecutive_pendulum_rejection_count = 0
+                    self._reset_endpoint_reanchor()
                 else:
                     self.rejected_pendulum_measurement_count += 1
                     maximum = (1 << self.parameters.adc_bits) - 1
@@ -839,7 +925,12 @@ class NonlinearModelStateEstimator:
                     # than a bad prediction. Ignore it for consecutive-fault
                     # accounting while preserving ordinary central-track
                     # invalidation and accepting plausible endpoint samples.
-                    if not at_endpoint:
+                    if at_endpoint and self._try_endpoint_reanchor(
+                        sample, pendulum, elapsed_s
+                    ):
+                        self.last_pendulum_measurement_accepted = True
+                    elif not at_endpoint:
+                        self._reset_endpoint_reanchor()
                         self.consecutive_pendulum_rejection_count += 1
                         if self.consecutive_pendulum_rejection_count >= (
                             self.maximum_consecutive_pendulum_rejections
@@ -848,11 +939,14 @@ class NonlinearModelStateEstimator:
                             self._reacquisition_positions.clear()
                             self._reacquisition_elapsed_s = 0.0
             elif pendulum_measured:
+                self._reset_endpoint_reanchor()
                 if self._try_pendulum_reacquisition(sample, pendulum_branch, elapsed_s):
                     self.last_pendulum_measurement_accepted = True
                 else:
                     self.rejected_pendulum_measurement_count += 1
                     self.consecutive_pendulum_rejection_count += 1
+            else:
+                self._reset_endpoint_reanchor()
 
         validity = Validity.NONE
         if arm_valid:

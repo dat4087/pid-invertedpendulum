@@ -201,6 +201,50 @@ samples, one wrap, and a maximum consecutive central-track rejection count of
 one. This correction is regression-tested in both native and Python paths; it
 does not authorize a higher powered envelope.
 
+The first run through the automated lifecycle reached 108 armed samples before
+a central-track `sensor_invalid` stop. This was not another floating-wiper
+classification error: after reversing near the high rail, real motion was
+about 0.48 rad behind open-loop prediction when the ADC returned to the central
+track. A proactive endpoint reanchor now requires six coherent samples and at
+least 32 counts of directed motion toward the track before resetting pendulum
+position/rate. Exact replay performs one reanchor and keeps all captured
+samples valid; random or stationary rail readings cannot satisfy admission.
+
+The unchanged repeat with endpoint reanchoring completed the entire nine-second
+deadline: 1,800 armed samples, zero faults, zero skipped releases, and three
+controlled reanchors. It remained in SWING_UP and reached only about plus/minus
+88 degrees from downward, so neither CAPTURE nor BALANCE was exercised. This
+qualifies the bounded runtime and estimator at 20% authority, not successful
+swing-up. Preserve the log and investigate physical-versus-simulated energy
+transfer before raising authority.
+
+### Reproducible remote lifecycle
+
+Use the repository runner instead of composing supervisor commands manually.
+The default command starts the native daemon, verifies CONFIGURE and DISARMED,
+requests shutdown, retrieves the complete JSONL log, and never requests motor
+authority:
+
+```sh
+pixi run remote-powered-hybrid
+```
+
+After the fixed profile has been reviewed and the mechanism is prepared, the
+explicit form runs exactly one powered lifecycle:
+
+```sh
+pixi run remote-powered-hybrid --execute
+```
+
+The Mac wrapper sounds the system cue before SSH execution. The Blue-local
+runner then provides an independent three-second countdown, starts generation
+1, renews its lease locally every 40 ms, recognizes the exact
+`ARMED_MANUAL` state, and requests STOP plus SHUTDOWN. The native executable
+retains the 20%/40% authority limits, 27 rad/s rate boundary, and nine-second
+armed deadline. Logs are copied to `build/first-powered/` with UTC timestamps.
+If IPC fails, the runner first attempts STOP, waits beyond the lease period,
+then requests shutdown before using process termination as a last resort.
+
 ## Supervised motor-STANDBY runtime
 
 `pidpendulum_supervised_motor_standby_runtime` adds the real M1 backend beneath

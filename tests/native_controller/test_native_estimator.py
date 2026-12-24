@@ -266,3 +266,176 @@ def test_native_estimator_reacquires_from_stable_upper_track_counts():
         )
     assert python_estimator.last_pendulum_measurement_accepted
     assert python_estimator.pendulum_prediction_valid
+
+
+def test_native_endpoint_reanchor_matches_first_powered_departure_trace():
+    """Reanchor rate from coherent rail departure before central-track faulting."""
+    mechanical, _profile_id = load_balance_plant_profile(
+        "config/plant/restrained_decay_v1.yaml"
+    )
+    python_estimator = NonlinearModelStateEstimator(plant_parameters=mechanical)
+    native_estimator = NativeNonlinearStateEstimator()
+    # This ADC sequence is the complete armed trace from the first automated
+    # powered repeat. It approaches the high rail, reverses there, and departs
+    # toward the central track much more slowly than open-loop prediction.
+    adc_sequence = [
+        3940,
+        3940,
+        3940,
+        3940,
+        3943,
+        3941,
+        3940,
+        3943,
+        3942,
+        3943,
+        3944,
+        3945,
+        3945,
+        3947,
+        3947,
+        3948,
+        3949,
+        3952,
+        3953,
+        3954,
+        3956,
+        3957,
+        3960,
+        3954,
+        3966,
+        3969,
+        3972,
+        3975,
+        3977,
+        3981,
+        3985,
+        3987,
+        3988,
+        3993,
+        3995,
+        3998,
+        4002,
+        4005,
+        4013,
+        4013,
+        4013,
+        4017,
+        4014,
+        4020,
+        4022,
+        4025,
+        4006,
+        4026,
+        4028,
+        4025,
+        4030,
+        4030,
+        4030,
+        4031,
+        4029,
+        4032,
+        4030,
+        4030,
+        4030,
+        4029,
+        4015,
+        4022,
+        4025,
+        4022,
+        4019,
+        4019,
+        4004,
+        4013,
+        4007,
+        4004,
+        3995,
+        3995,
+        3984,
+        3960,
+        3978,
+        3975,
+        3956,
+        3950,
+        3946,
+        3938,
+        3929,
+        3921,
+        3912,
+        3902,
+        3894,
+        3884,
+        3877,
+        3868,
+        3859,
+        3830,
+        3827,
+        3834,
+        3822,
+        3821,
+        3813,
+        3809,
+        3803,
+        3707,
+        3794,
+        3790,
+        3785,
+        3780,
+        3774,
+        3773,
+        3772,
+        3769,
+        3768,
+        3755,
+        3766,
+    ]
+    maximum_rejections = 0
+    for sequence, adc_count in enumerate(adc_sequence, start=1):
+        sample = RawSample(
+            validity=Validity.ARM_ENCODER | Validity.PENDULUM_ADC,
+            sequence=sequence,
+            timestamp_ns=sequence * 5_000_000,
+            pendulum_adc_count=adc_count,
+        )
+        python_state = python_estimator.update(sample, 0.005)
+        native_state = native_estimator.update(sample, 0.005)
+        assert native_state.validity == python_state.validity
+        assert native_state.pendulum_position_rad == pytest.approx(
+            python_state.pendulum_position_rad, abs=2e-8
+        )
+        assert native_state.pendulum_velocity_rad_s == pytest.approx(
+            python_state.pendulum_velocity_rad_s, abs=2e-8
+        )
+        assert native_estimator.consecutive_pendulum_rejection_count == (
+            python_estimator.consecutive_pendulum_rejection_count
+        )
+        maximum_rejections = max(
+            maximum_rejections,
+            python_estimator.consecutive_pendulum_rejection_count,
+        )
+        if sequence == 1:
+            duty = 0.05
+        elif sequence == 2:
+            duty = 0.05985399558886011
+        elif sequence == 3:
+            duty = 0.10985399558886011
+        elif sequence == 4:
+            duty = 0.1598539955888601
+        elif sequence == 47 or sequence == 60:
+            duty = 0.15
+        elif sequence <= 59:
+            duty = 0.2
+        elif sequence <= 66:
+            duty = 0.1 - 0.05 * (sequence - 61)
+        else:
+            duty = -0.2
+        drive = Action(bridge_mode=BridgeMode.DRIVE, duty=duty)
+        python_estimator.observe_applied_action(drive)
+        native_estimator.observe_applied_action(drive)
+    assert python_estimator.completed_pendulum_reacquisition_count == 1
+    assert native_estimator.completed_pendulum_reacquisition_count == 1
+    assert python_estimator.pendulum_prediction_valid
+    # This compact fixture omits the captured arm motion, so its later model
+    # residual is larger than exact full-log replay. It must nevertheless stay
+    # below the 20-sample invalidation boundary after the endpoint reanchor.
+    assert maximum_rejections < 20

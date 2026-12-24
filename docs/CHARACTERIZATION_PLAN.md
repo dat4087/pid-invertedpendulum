@@ -1116,3 +1116,30 @@ advancing the consecutive central-track rejection counter. Replaying the 216
 powered samples with this rule yields zero invalid samples, one completed wrap,
 and at most one consecutive central-track rejection. Contradictory codes on
 the central track still invalidate after the existing 20-sample bound.
+
+The first automated-runner repeat then armed for 108 samples (0.54 s), reached
+20% duty, moved the arm 0.257 rad, and observed 5.43 rad/s peak estimated
+pendulum rate. The endpoint policy worked, but the physical pendulum departed
+the high rail more slowly than open-loop prediction. Once count 3830 entered
+the central track, the approximately 0.48 rad disagreement correctly consumed
+the 20-sample central-track budget and stopped the run.
+
+The estimator now permits proactive endpoint reanchoring only after six
+coherent samples move at least 32 ADC counts toward the track, remain within
+the existing step/rate bounds, and stay within 0.5 rad of prediction. It resets
+pendulum position/rate covariance from that measured motion before ordinary
+central-track gating resumes. Stationary rail noise and random gap codes cannot
+meet the directed-excursion condition. Exact replay of all 108 powered samples
+performs one reanchor, remains valid, and reduces the maximum central-track
+rejection burst from 20 to one.
+
+The same 20% envelope then completed its full nine-second armed deadline with
+1,800 samples, zero faults, zero skipped releases, three endpoint reanchors,
+and a maximum five-sample rejection burst. Peak arm and estimated pendulum
+rates were 5.27 and 19.54 rad/s; battery telemetry covered 7.18--8.73 V. The
+controller remained in SWING_UP throughout. Pendulum motion reached about
+plus/minus 1.53 rad (plus/minus 88 degrees) from hanging down, never entered
+CAPTURE, and therefore did not exercise BALANCE. This physically validates the
+reanchor behavior and complete bounded lifecycle, but contradicts the nominal
+simulation's predicted 20% capture. Analyze energy-transfer/model mismatch
+before changing the hardware authority envelope.
