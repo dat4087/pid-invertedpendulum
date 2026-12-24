@@ -19,6 +19,8 @@ startup_rate_threshold_rad_s: 0.03
 swing_arm_position_gain: 0.0
 swing_arm_velocity_gain: 0.005
 maximum_arm_velocity_rad_s: 15.0
+# Stay below the cyclic ADC decoder's explicitly unqualified 30 rad/s region.
+maximum_pendulum_velocity_rad_s: 27.0
 capture_entry_angle_rad: 0.2617993877991494
 capture_entry_pendulum_rate_rad_s: 1.0
 capture_entry_arm_rate_rad_s: 5.0

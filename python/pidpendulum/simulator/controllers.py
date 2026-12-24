@@ -95,6 +95,7 @@ class EnergySwingUpController:
     capture_angle_rad: float = math.radians(15.0)
     capture_rate_rad_s: float = 3.0
     maximum_arm_velocity_rad_s: float = 15.0
+    maximum_pendulum_velocity_rad_s: float = 27.0
     controller_id: str = "energy-swing-up-sim-v1"
 
     def __post_init__(self):
@@ -110,6 +111,7 @@ class EnergySwingUpController:
             self.capture_angle_rad,
             self.capture_rate_rad_s,
             self.maximum_arm_velocity_rad_s,
+            self.maximum_pendulum_velocity_rad_s,
         )
         if any(not math.isfinite(value) or value <= 0.0 for value in positive):
             raise ValueError("swing-up physical and limit parameters must be positive")
@@ -166,6 +168,8 @@ class EnergySwingUpController:
         if state.validity & required_positions != required_positions:
             self.aborted = True
         if abs(state.arm_velocity_rad_s) >= self.maximum_arm_velocity_rad_s:
+            self.aborted = True
+        if abs(state.pendulum_velocity_rad_s) >= self.maximum_pendulum_velocity_rad_s:
             self.aborted = True
         upright_error = self._upright_error(state.pendulum_position_rad)
         if (
@@ -254,6 +258,8 @@ class CaptureAwareSwingUpController(EnergySwingUpController):
             any(not math.isfinite(value) for value in values)
             or state.validity & required_positions != required_positions
             or abs(state.arm_velocity_rad_s) >= self.maximum_arm_velocity_rad_s
+            or abs(state.pendulum_velocity_rad_s)
+            >= self.maximum_pendulum_velocity_rad_s
         ):
             self.aborted = True
         if self.aborted:

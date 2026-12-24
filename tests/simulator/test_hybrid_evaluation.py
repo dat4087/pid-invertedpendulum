@@ -28,6 +28,10 @@ def test_versioned_nominal_hybrid_swings_up_captures_and_balances():
     assert summary.balance_duration_s >= config.minimum_balance_duration_s
     assert summary.final_upright_error_rad < math.radians(1.0)
     assert summary.peak_abs_modeled_current_a < 1.0
+    assert (
+        summary.peak_abs_pendulum_velocity_rad_s
+        < config.maximum_pendulum_velocity_rad_s
+    )
     assert ControllerMode.SWING_UP in modes
     assert ControllerMode.CAPTURE in modes
     assert modes[-1] is ControllerMode.BALANCE

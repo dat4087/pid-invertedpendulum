@@ -51,6 +51,12 @@ def test_swing_up_capture_and_overspeed_are_safe_latched_terminal_states():
     overspeed = _state(arm_velocity_rad_s=controller.maximum_arm_velocity_rad_s)
     assert controller.step(overspeed, 0.005).bridge_mode is BridgeMode.STANDBY
     assert controller.aborted
+    controller.reset()
+    pendulum_overspeed = _state(
+        pendulum_velocity_rad_s=controller.maximum_pendulum_velocity_rad_s
+    )
+    assert controller.step(pendulum_overspeed, 0.005).bridge_mode is BridgeMode.STANDBY
+    assert controller.aborted
 
 
 def test_swing_up_does_not_abort_or_reject_capture_for_accumulated_arm_angle():

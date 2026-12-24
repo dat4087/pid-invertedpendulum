@@ -60,6 +60,7 @@ class HybridEvaluationConfig:
     swing_arm_position_gain: float = 0.0
     swing_arm_velocity_gain: float = 0.0
     maximum_arm_velocity_rad_s: float = 15.0
+    maximum_pendulum_velocity_rad_s: float = 27.0
     capture_entry_angle_rad: float = math.radians(15.0)
     capture_entry_pendulum_rate_rad_s: float = 1.0
     capture_entry_arm_rate_rad_s: float = 5.0
@@ -98,6 +99,7 @@ class HybridEvaluationConfig:
             self.startup_duty,
             self.startup_rate_threshold_rad_s,
             self.maximum_arm_velocity_rad_s,
+            self.maximum_pendulum_velocity_rad_s,
             self.capture_entry_angle_rad,
             self.capture_entry_pendulum_rate_rad_s,
             self.capture_entry_arm_rate_rad_s,
@@ -324,6 +326,7 @@ def _build_controller(
         startup_duty=config.startup_duty,
         startup_rate_threshold_rad_s=config.startup_rate_threshold_rad_s,
         maximum_arm_velocity_rad_s=config.maximum_arm_velocity_rad_s,
+        maximum_pendulum_velocity_rad_s=(config.maximum_pendulum_velocity_rad_s),
         far_target_energy_scale=config.far_target_energy_scale,
         near_target_energy_scale=config.near_target_energy_scale,
         energy_transition_angle_rad=config.energy_transition_angle_rad,

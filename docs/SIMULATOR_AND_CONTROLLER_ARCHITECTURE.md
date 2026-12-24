@@ -2659,8 +2659,12 @@ automatic capture.
 From nominal downward rest, the characterized model first enters CAPTURE at
 about 3.170 s and BALANCE at about 3.180 s, remains in BALANCE through 15 s,
 and ends with approximately $3.85\times10^{-3}$ rad upright error. Peak modeled
-current is about 0.779 A. Before capture, the pendulum spans 0.879 revolution
-and the arm spans 0.310 revolution; the
+current is about 0.779 A. The swing-up controller now has a configured 27 rad/s
+pendulum-rate limit. Crossing that limit commands STANDBY and latches the hybrid
+supervisor in FAULT. The nominal trajectory peaks at 26.27 rad/s in plant truth;
+its largest true rate while the simulated ADC is invalid in the cyclic dead zone
+is 24.75 rad/s. Before capture, the pendulum spans 0.879 revolution and the arm
+spans 0.310 revolution; the
 previous tuning spanned about 11 and 2.19 revolutions respectively. Both Python and native C++
 observer/LQR children meet the versioned nominal acceptance test.
 
@@ -2668,21 +2672,34 @@ The first fixed-controller hybrid robustness sweep is versioned in
 `config/hybrid_robustness/hybrid_robustness.yaml`. It perturbs plant, drive,
 sensor, delay, and release assumptions without redesigning the nominal
 controller. With the retuned characterized nonlinear model, the native balance
-implementation accepts 10 of 17 cases:
+implementation and the 27 rad/s swing-up guard accept 8 of 17 cases:
 
 | Case group | Accepted | Result |
 |---|---:|---|
-| Nominal, arm inertia ±20% | 2/3 | High arm inertia never captures |
-| Pendulum inertia ±20% | 0/2 | Neither case captures |
-| Pendulum mass ±15% | 1/2 | Low passes; high never captures |
+| Nominal, arm inertia ±20% | 1/3 | Nominal passes; low aborts on speed; high never captures |
+| Pendulum inertia ±20% | 0/2 | Low aborts on speed; high never captures |
+| Pendulum mass ±15% | 1/2 | Low passes; high aborts on estimated speed |
 | Friction 0.5×/2× | 2/2 | Both enter and remain in BALANCE |
-| Weak drive, 6.5 V bus | 0/1 | Never captures |
-| Noise, wide dead zone, dropout | 2/3 | Four-count noise prevents capture |
-| Observation delay 5/10 ms | 1/2 | 5 ms fails; 10 ms passes this deterministic case |
+| Weak drive, 6.5 V bus | 0/1 | Aborts on speed before capture |
+| Noise, wide dead zone, dropout | 1/3 | Dropout passes; noise aborts on speed; wide dead zone reaches BALANCE but fails acceptance |
+| Observation delay 5/10 ms | 1/2 | 5 ms aborts on speed; 10 ms passes this deterministic case |
 | Release-state disturbance | 1/1 | BALANCE |
 | Combined adverse assumptions | 1/1 | BALANCE at 6.77 s in this deterministic case |
 
 This is sensitivity analysis, not a probability-of-success statement. The
+guard uses the controller's estimated pendulum rate, so a case can cross the
+configured boundary even when its peak plant-truth rate is slightly below
+27 rad/s. Cases which cross it now terminate in an explicit latched FAULT rather
+than continuing an unqualified high-speed trajectory. Rates at or above
+30 rad/s remain outside the cyclic ADC decoder's qualified range.
+
+The energy swing-up and hybrid supervisor described here remain simulation-only.
+The 27 rad/s guard is therefore an evaluation constraint, not yet a deployable
+Blue safety mechanism or authorization for a powered swing-up. A native runtime
+swing-up controller and supervisor must enforce an equivalent bound before such
+a test.
+
+The
 release-rate case is only an impulse-like initial condition. Time-localized
 external torque, continuous scheduler jitter, repeated capture attempts,
 temperature, bus sag, and current regulation remain absent, so the result does
