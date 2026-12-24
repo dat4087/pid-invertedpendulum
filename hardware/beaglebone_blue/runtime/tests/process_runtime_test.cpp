@@ -26,6 +26,7 @@ void test_committed_runtime_profile_loads(const char* path)
     assert(config.lease_duration_ns == 500'000'000);
     assert(config.lease_renewal_period_ns == 100'000'000);
     assert(config.fault_bridge_mode == BridgeMode::standby);
+    assert(config.maximum_pendulum_velocity_rad_s == 27.0);
     assert(config.realtime_priority == 50);
 }
 

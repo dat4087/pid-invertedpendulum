@@ -125,6 +125,14 @@ The first complete lifecycle test exercised ordinary STOP, restart, lease
 expiry, RESET, and SHUTDOWN. A final concise run logged 87 armed samples with
 zero non-STANDBY intent and 2.45e-9 maximum Mac/Blue state difference.
 
+The shared runtime profile also configures a 27 rad/s absolute estimated
+pendulum-rate boundary. The allocation-free native safety supervisor checks it
+after controller evaluation and before the limiter/backend. Reaching either
+signed boundary substitutes STANDBY, records the distinct `limit_exceeded`
+fault, and revokes authority until an explicit safe reset. This protection is
+present in the sensor and motor-STANDBY compositions even though their
+`DisabledController` and zero-authority limiter already prevent motor drive.
+
 ## Supervised motor-STANDBY runtime
 
 `pidpendulum_supervised_motor_standby_runtime` adds the real M1 backend beneath

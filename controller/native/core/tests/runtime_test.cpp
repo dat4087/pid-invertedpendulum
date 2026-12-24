@@ -108,6 +108,34 @@ void test_safety_supervisor_latches_invalid_state_and_upstream_faults()
            BridgeMode::standby);
 }
 
+// The pendulum speed envelope is native safety policy, not a convention left
+// to an individual swing-up controller. Either rotation direction at the exact
+// boundary must revoke output and remain latched across later slow samples.
+void test_safety_supervisor_latches_pendulum_overspeed()
+{
+    StateSafetySupervisor supervisor(
+        SafetyPolicy {complete_state_validity, BridgeMode::standby, 27.0});
+    Action drive {};
+    drive.bridge_mode = BridgeMode::drive;
+    drive.duty = 0.2;
+
+    EstimatedState state = valid_state();
+    state.pendulum_velocity_rad_s = 26.999;
+    assert(supervisor.filter(state, drive).bridge_mode == BridgeMode::drive);
+
+    state.pendulum_velocity_rad_s = -27.0;
+    assert(supervisor.filter(state, drive).bridge_mode == BridgeMode::standby);
+    assert(has_fault(supervisor.latched_faults(), Fault::limit_exceeded));
+
+    supervisor.reset();
+    state.pendulum_velocity_rad_s = 27.0;
+    assert(supervisor.filter(state, drive).bridge_mode == BridgeMode::standby);
+    assert(has_fault(supervisor.latched_faults(), Fault::limit_exceeded));
+
+    state.pendulum_velocity_rad_s = 0.0;
+    assert(supervisor.filter(state, drive).bridge_mode == BridgeMode::standby);
+}
+
 // Verify magnitude and rate limits independently, then prove that leaving DRIVE
 // erases history so re-arming cannot restore stale duty in a single step.
 void test_output_limiter_clamps_then_slews_and_resets_on_safe_mode()
@@ -227,6 +255,7 @@ int main()
     test_mode_manager_fails_closed_and_latches_faults();
     test_failed_boot_requires_explicit_fault_reset();
     test_safety_supervisor_latches_invalid_state_and_upstream_faults();
+    test_safety_supervisor_latches_pendulum_overspeed();
     test_output_limiter_clamps_then_slews_and_resets_on_safe_mode();
     test_output_limiter_rejects_nonfinite_or_invalid_time();
     test_disabled_and_manual_controllers_reset_safe();

@@ -12,6 +12,7 @@
 
 #include <cerrno>
 #include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
@@ -60,6 +61,22 @@ bool parse_u64(const std::string& text, std::uint64_t& result) noexcept
     return parsed.ec == std::errc {} && parsed.ptr == end;
 }
 
+/// Parse one complete finite decimal floating-point token without units.
+bool parse_double(const std::string& text, double& result) noexcept
+{
+    // strtod is used instead of floating-point from_chars because the Blue's
+    // older libstdc++ does not implement the latter consistently. Reject range
+    // errors and require the parser to consume the complete trimmed token.
+    if (text.empty()) {
+        return false;
+    }
+    errno = 0;
+    char* end = nullptr;
+    result = std::strtod(text.c_str(), &end);
+    return errno != ERANGE && end == text.c_str() + text.size() &&
+           std::isfinite(result);
+}
+
 /// Accept only canonical lowercase booleans used by committed profiles.
 bool parse_bool(const std::string& text, bool& result) noexcept
 {
@@ -96,7 +113,7 @@ bool load_runtime_process_config(const std::string& path,
         }
         RuntimeProcessConfig parsed {};
         std::uint32_t fields = 0;
-        constexpr std::uint32_t all_fields = (1U << 15U) - 1U;
+        constexpr std::uint32_t all_fields = (1U << 16U) - 1U;
         std::string line;
         while (std::getline(stream, line)) {
             const std::string content = trim(line);
@@ -152,6 +169,11 @@ bool load_runtime_process_config(const std::string& path,
             } else if (key == "fault_bridge_mode" && value == "brake") {
                 parsed.fault_bridge_mode = BridgeMode::brake;
                 bit = 1U << 8U;
+            } else if (key == "maximum_pendulum_velocity_rad_s" &&
+                       parse_double(
+                           value,
+                           parsed.maximum_pendulum_velocity_rad_s)) {
+                bit = 1U << 15U;
             } else if (key == "require_realtime" &&
                        parse_bool(value, parsed.require_realtime)) {
                 bit = 1U << 9U;
@@ -184,6 +206,8 @@ bool load_runtime_process_config(const std::string& path,
             parsed.lease_renewal_period_ns <= 0 ||
             parsed.lease_renewal_period_ns >= parsed.lease_duration_ns ||
             parsed.socket_path.size() > 100U ||
+            parsed.maximum_pendulum_velocity_rad_s <= 0.0 ||
+            parsed.maximum_pendulum_velocity_rad_s > 27.0 ||
             parsed.realtime_priority < 1 || parsed.realtime_priority > 99 ||
             parsed.maximum_ticks > 1'000'000U) {
             return false;

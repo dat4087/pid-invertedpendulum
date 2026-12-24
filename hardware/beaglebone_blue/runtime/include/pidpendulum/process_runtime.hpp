@@ -33,6 +33,8 @@ struct RuntimeProcessConfig {
     std::string owner_lock_path = "/run/lock/pidpendulum-runtime.lock";
     /// Bridge state requested when safety faults; never hardware-applied here.
     BridgeMode fault_bridge_mode = BridgeMode::standby;
+    /// Absolute estimated pendulum rate that revokes native motor authority.
+    double maximum_pendulum_velocity_rad_s = 27.0;
     /// Fail startup unless every requested realtime facility succeeds.
     bool require_realtime = false;
     /// Request locking current and future process mappings into RAM.

@@ -20,6 +20,8 @@ socket_path: /run/pidpendulum/runtime.sock
 owner_lock_path: /run/pidpendulum/runtime.lock
 # Bridge command requested after a fault; dry-run never applies it to hardware.
 fault_bridge_mode: standby
+# Native safety boundary, below the cyclic ADC decoder's unqualified 30 rad/s.
+maximum_pendulum_velocity_rad_s: 27.0
 # false permits diagnostic best effort; the service overrides this to true.
 require_realtime: false
 # Request mlockall so control-loop memory cannot be paged after startup.

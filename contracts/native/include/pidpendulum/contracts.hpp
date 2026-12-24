@@ -38,6 +38,10 @@ enum class Fault : std::uint32_t {
     backend_error = 1U << 3U,
     supervisor_expired = 1U << 4U,
     capability_missing = 1U << 5U,
+    // A valid finite state crossed a configured physical operating bound.
+    // This differs from sensor_invalid: the measurement may be trustworthy
+    // even though continued actuation is no longer authorized.
+    limit_exceeded = 1U << 6U,
 };
 
 constexpr Fault operator|(const Fault left, const Fault right)

@@ -441,7 +441,8 @@ int run(const Options& options)
         Validity::arm_position | Validity::pendulum_position |
             Validity::arm_velocity | Validity::pendulum_velocity,
 #endif
-        options.runtime.fault_bridge_mode});
+        options.runtime.fault_bridge_mode,
+        options.runtime.maximum_pendulum_velocity_rad_s});
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
     DutyOutputLimiter limiter(OutputLimits {0.0, 0.0});

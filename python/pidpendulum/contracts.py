@@ -39,6 +39,7 @@ class Fault(enum.IntFlag):
     BACKEND_ERROR = 1 << 3
     SUPERVISOR_EXPIRED = 1 << 4
     CAPABILITY_MISSING = 1 << 5
+    LIMIT_EXCEEDED = 1 << 6
 
 
 class BridgeMode(enum.IntEnum):

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 namespace pidpendulum {
 
@@ -137,6 +138,11 @@ struct SafetyPolicy {
         Validity::arm_position | Validity::pendulum_position |
         Validity::arm_velocity | Validity::pendulum_velocity;
     BridgeMode fault_bridge_mode = BridgeMode::standby;
+    // Absolute pendulum-rate boundary enforced independently of the selected
+    // controller. Infinity disables the check for diagnostic compositions that
+    // have not opted into a characterized rate envelope.
+    double maximum_pendulum_velocity_rad_s =
+        std::numeric_limits<double>::infinity();
 };
 
 /// Latch invalid state/schema/upstream faults and substitute a safe action.
@@ -166,6 +172,15 @@ public:
         if (!required_values_are_finite(state, policy_.required_validity)) {
             latch(Fault::sensor_invalid);
         }
+        // Compare only a valid finite velocity. Missing/non-finite state is
+        // already diagnosed above as sensor_invalid; it must not be mislabeled
+        // as a physical overspeed event as well.
+        if (has_validity(state.validity, Validity::pendulum_velocity) &&
+            std::isfinite(state.pendulum_velocity_rad_s) &&
+            std::abs(state.pendulum_velocity_rad_s) >=
+                policy_.maximum_pendulum_velocity_rad_s) {
+            latch(Fault::limit_exceeded);
+        }
         latched_faults_ = latched_faults_ | state.faults;
         if (latched_faults_ != Fault::none) {
             return safe_action(policy_.fault_bridge_mode);
@@ -186,6 +201,13 @@ private:
         // upstream configuration validator should already have done so.
         if (policy.fault_bridge_mode == BridgeMode::drive) {
             policy.fault_bridge_mode = BridgeMode::standby;
+        }
+        if (std::isnan(policy.maximum_pendulum_velocity_rad_s) ||
+            policy.maximum_pendulum_velocity_rad_s <= 0.0) {
+            // Invalid limits fail closed: every finite valid velocity meets a
+            // zero bound, preventing malformed configuration from authorizing
+            // output with an unknown safety envelope.
+            policy.maximum_pendulum_velocity_rad_s = 0.0;
         }
         return policy;
     }

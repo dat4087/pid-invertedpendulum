@@ -16,8 +16,9 @@ The Phase 3 foundation is in `include/pidpendulum/runtime.hpp`:
 - `ModeManager` owns boot, disarmed, armed-manual, fault, and shutdown process
   lifecycle. Faults latch until an explicit authorized reset while safe.
 - `StateSafetySupervisor` verifies schema, required validity, finite state
-  values, and upstream faults. Any failure returns the configured non-DRIVE
-  safe action and remains latched until reset.
+  values, upstream faults, and an optional absolute pendulum-rate boundary. Any
+  failure returns the configured non-DRIVE safe action and remains latched until
+  reset. The Blue profile sets the rate boundary to 27 rad/s.
 - `DutyOutputLimiter` applies the final duty clamp and duty-per-second slew
   limit. Non-DRIVE output resets its history so later arming ramps from zero.
 - `DisabledController` always requests STANDBY.
@@ -59,6 +60,9 @@ sensors, metrics, and rendering; only observer/LQR feedback crosses into C++.
 The nominal hybrid swing-up evaluation can also select this native balance
 child, but its energy-shaping law and SWING_UP/CAPTURE/BALANCE supervisor remain
 Python-only simulation code. They are not yet deployable by the Blue daemon.
+The native runtime nevertheless enforces the independent 27 rad/s pendulum-rate
+envelope before its limiter/backend, so a future controller cannot bypass that
+boundary merely by omitting its own check.
 
 The required native pipeline order is:
 

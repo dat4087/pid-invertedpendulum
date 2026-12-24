@@ -2693,11 +2693,15 @@ configured boundary even when its peak plant-truth rate is slightly below
 than continuing an unqualified high-speed trajectory. Rates at or above
 30 rad/s remain outside the cyclic ADC decoder's qualified range.
 
-The energy swing-up and hybrid supervisor described here remain simulation-only.
-The 27 rad/s guard is therefore an evaluation constraint, not yet a deployable
-Blue safety mechanism or authorization for a powered swing-up. A native runtime
-swing-up controller and supervisor must enforce an equivalent bound before such
-a test.
+The energy swing-up and hybrid mode supervisor described here remain
+simulation-only and do not authorize a powered swing-up. The Blue runtime now
+also configures 27 rad/s as an independent native safety-supervisor boundary.
+That allocation-free check runs after controller evaluation and before the
+output limiter/backend, substitutes STANDBY at either signed boundary, latches a
+distinct `limit_exceeded` fault, and requires an explicit safe reset. It is
+present in the motor-disabled and motor-STANDBY compositions, providing a
+deployable enforcement layer without granting swing-up authority. A native
+swing-up law and mode supervisor are still required before a physical test.
 
 The
 release-rate case is only an impulse-like initial condition. Time-localized
