@@ -259,6 +259,51 @@ void test_bounded_pulse_aborts_on_overspeed_or_invalid_configuration()
     assert(invalid.aborted());
 }
 
+// A compound characterization must keep COAST/BRAKE applied for its complete
+// native-owned interval; a one-tick terminal action cannot measure decay.
+void test_drive_then_terminal_controller_owns_both_timed_phases()
+{
+    DriveThenTerminalController controller(
+        DriveThenTerminalConfig {0.25, 0.010, 0.015, 10.0,
+                                 BridgeMode::brake});
+    const EstimatedState state = valid_state();
+    for (int tick = 0; tick < 2; ++tick) {
+        const Action action = controller.step(state, 0.005);
+        assert(action.bridge_mode == BridgeMode::drive);
+        assert(action.duty == 0.25);
+    }
+    for (int tick = 0; tick < 3; ++tick) {
+        const Action action = controller.step(state, 0.005);
+        assert(action.bridge_mode == BridgeMode::brake);
+        assert(action.duty == 0.0);
+    }
+    assert(controller.step(state, 0.005).bridge_mode == BridgeMode::standby);
+    assert(controller.complete());
+    assert(!controller.aborted());
+    assert(std::abs(controller.elapsed_drive_s() - 0.010) < 1.0e-12);
+    assert(std::abs(controller.elapsed_terminal_s() - 0.015) < 1.0e-12);
+}
+
+// Invalid modes and overspeed must substitute STANDBY and permanently abort;
+// neither failure may enter or resume a powered/terminal phase.
+void test_drive_then_terminal_controller_fails_closed()
+{
+    DriveThenTerminalController invalid(
+        DriveThenTerminalConfig {0.25, 1.0, 1.0, 10.0,
+                                 BridgeMode::standby});
+    assert(invalid.step(valid_state(), 0.005).bridge_mode ==
+           BridgeMode::standby);
+    assert(invalid.aborted());
+
+    DriveThenTerminalController overspeed(
+        DriveThenTerminalConfig {0.25, 1.0, 1.0, 2.0,
+                                 BridgeMode::coast});
+    EstimatedState fast = valid_state();
+    fast.arm_velocity_rad_s = 2.0;
+    assert(overspeed.step(fast, 0.005).bridge_mode == BridgeMode::standby);
+    assert(overspeed.aborted());
+}
+
 } // namespace
 
 // Run every allocation-free unit case without introducing a test framework
@@ -275,5 +320,7 @@ int main()
     test_disabled_and_manual_controllers_reset_safe();
     test_bounded_pulse_completes_once_and_requires_safe_reset();
     test_bounded_pulse_aborts_on_overspeed_or_invalid_configuration();
+    test_drive_then_terminal_controller_owns_both_timed_phases();
+    test_drive_then_terminal_controller_fails_closed();
     return 0;
 }

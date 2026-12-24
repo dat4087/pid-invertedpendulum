@@ -73,6 +73,33 @@ effective arm response with the pendulum attached near its hanging equilibrium.
 It is useful for local prediction and comparison, but it is not a substitute
 for the nonlinear coupled plant model used by swing-up and balance simulation.
 
+`motor_system_id/detached_arm_steady_decay.yaml` defines the follow-up compound
+drive experiment. Its 12 unsigned conditions cross six duty levels with COAST
+and BRAKE; both signs in three deterministic randomized blocks produce 72
+runs. Every native daemon owns a five-second DRIVE plateau and a ten-second
+terminal observation. Python renews the lease and waits for native completion,
+but cannot extend either phase. Generate its immutable plan without hardware:
+
+```sh
+PYTHONPATH=python python -m pidpendulum.motor_system_id \
+  --experiment config/motor_system_id/detached_arm_steady_decay.yaml \
+  --plan-output build/detached-arm-steady-decay-plan.json
+```
+
+After copying a completed run to the Mac, validate and reduce its raw native
+logs with:
+
+```sh
+pixi run steady-decay-analysis \
+  --native-logs results/detached-arm-steady-decay-RUN_ID/native \
+  --output results/detached-arm-steady-decay-RUN_ID/analysis
+```
+
+The analysis reconstructs speed from raw encoder counts rather than consuming
+the runtime estimator's velocity. It writes per-trial CSV evidence, fitted
+lumped COAST/BRAKE coefficients, a Markdown summary, and plots. Results remain
+acceleration-domain ratios because the run contains no current measurement.
+
 `arm_excitation/free_decay_v1.yaml` defines the simulation-only smooth
 out-and-back arm trajectory, position-feedback bounds, return-settling gate,
 and decay acquisition window. Its explicit deployment flag prevents treating

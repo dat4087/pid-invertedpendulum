@@ -7,7 +7,7 @@
   "required": ["schema_version", "experiment_id", "mechanism_configuration", "random_seed", "repetitions", "minimum_settle_s", "settled_window_s", "maximum_settle_s", "block_pause_s", "encoder_settle_counts", "maximum_settled_speed_rad_s", "minimum_battery_voltage_v", "maximum_battery_voltage_v", "conditions"],
   "properties": {
     "schema_version": {"const": 1},
-    "experiment_id": {"enum": ["detached-arm-system-id-v1", "attached-pendulum-system-id-v1", "detached-arm-breakaway-v1"]},
+    "experiment_id": {"enum": ["detached-arm-system-id-v1", "attached-pendulum-system-id-v1", "detached-arm-breakaway-v1", "detached-arm-steady-decay-v1"]},
     "mechanism_configuration": {"enum": ["pendulum_detached", "pendulum_attached"]},
     "random_seed": {"type": "integer"},
     "repetitions": {"enum": [3, 5]},
@@ -17,7 +17,7 @@
     "block_pause_s": {"const": 10.0},
     "encoder_settle_counts": {"const": 2},
     "maximum_settled_speed_rad_s": {"const": 0.05},
-    "maximum_pulse_speed_rad_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 12.0},
+    "maximum_pulse_speed_rad_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 70.0},
     "minimum_battery_voltage_v": {"const": 6.5},
     "maximum_battery_voltage_v": {"const": 8.5},
     "pendulum_down_min_count": {"type": "integer", "minimum": 0, "maximum": 4095},
@@ -33,14 +33,31 @@
         "additionalProperties": false,
         "required": ["condition_id", "duty", "duration_ms"],
         "properties": {
-          "condition_id": {"type": "string", "pattern": "^d[0-9]{3}-t[0-9]{3}$"},
+          "condition_id": {"type": "string", "pattern": "^d[0-9]{3}-t[0-9]{3,4}(-(coast|brake))?$"},
           "duty": {"type": "number", "exclusiveMinimum": 0, "maximum": 0.75},
-          "duration_ms": {"type": "integer", "minimum": 25, "maximum": 500, "multipleOf": 5}
+          "duration_ms": {"type": "integer", "minimum": 25, "maximum": 5000, "multipleOf": 5},
+          "terminal_bridge_mode": {"enum": ["standby", "coast", "brake"]},
+          "terminal_duration_ms": {"type": "integer", "minimum": 0, "maximum": 10000, "multipleOf": 5}
         }
       }
     }
   },
   "allOf": [
+    {
+      "if": {"properties": {"experiment_id": {"const": "detached-arm-steady-decay-v1"}}},
+      "then": {
+        "properties": {
+          "mechanism_configuration": {"const": "pendulum_detached"},
+          "repetitions": {"const": 3},
+          "maximum_pulse_speed_rad_s": {"const": 70.0},
+          "conditions": {
+            "minItems": 12,
+            "maxItems": 12,
+            "items": {"required": ["terminal_bridge_mode", "terminal_duration_ms"]}
+          }
+        }
+      }
+    },
     {
       "if": {"properties": {"experiment_id": {"const": "detached-arm-breakaway-v1"}}},
       "then": {
@@ -53,11 +70,15 @@
         }
       },
       "else": {
+        "if": {"properties": {"experiment_id": {"const": "detached-arm-steady-decay-v1"}}},
+        "then": {},
+        "else": {
         "properties": {
           "repetitions": {"const": 5},
           "conditions": {"minItems": 13, "maxItems": 13}
         },
         "not": {"required": ["maximum_pulse_speed_rad_s"]}
+        }
       }
     },
     {

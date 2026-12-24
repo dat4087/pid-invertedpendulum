@@ -73,7 +73,7 @@ bool load_motor_characterization_recipe(
         }
         MotorCharacterizationRecipe parsed {};
         std::uint32_t fields = 0;
-        constexpr std::uint32_t all_fields = (1U << 12U) - 1U;
+        constexpr std::uint32_t required_fields = (1U << 12U) - 1U;
         std::string line;
         while (std::getline(stream, line)) {
             const std::string content = trim(line);
@@ -118,12 +118,20 @@ bool load_motor_characterization_recipe(
             } else if (key == "maximum_battery_voltage_v" &&
                        parse_double(value, parsed.maximum_battery_voltage_v)) {
                 bit = 1U << 9U;
-            } else if (key == "terminal_bridge_mode" && value == "standby") {
-                parsed.terminal_bridge_mode = BridgeMode::standby;
+            } else if (key == "terminal_bridge_mode" &&
+                       (value == "standby" || value == "coast" ||
+                        value == "brake")) {
+                parsed.terminal_bridge_mode =
+                    value == "coast"   ? BridgeMode::coast
+                    : value == "brake" ? BridgeMode::brake
+                                         : BridgeMode::standby;
                 bit = 1U << 10U;
             } else if (key == "cooldown_ms" &&
                        parse_integer(value, parsed.cooldown_ms)) {
                 bit = 1U << 11U;
+            } else if (key == "terminal_duration_ms" &&
+                       parse_integer(value, parsed.terminal_duration_ms)) {
+                bit = 1U << 12U;
             } else {
                 return false;
             }
@@ -132,7 +140,14 @@ bool load_motor_characterization_recipe(
             }
             fields |= bit;
         }
-        const bool valid = fields == all_fields &&
+        const bool terminal_phase_valid =
+            (parsed.terminal_duration_ms == 0U &&
+             parsed.terminal_bridge_mode == BridgeMode::standby) ||
+            (parsed.terminal_duration_ms >= 1000U &&
+             parsed.terminal_duration_ms <= 20'000U &&
+             (parsed.terminal_bridge_mode == BridgeMode::coast ||
+              parsed.terminal_bridge_mode == BridgeMode::brake));
+        const bool valid = (fields & required_fields) == required_fields &&
                            valid_identifier(parsed.recipe_id) &&
                            parsed.motor_channel == 1 &&
                            parsed.duty != 0.0 &&
@@ -149,7 +164,7 @@ bool load_motor_characterization_recipe(
                            parsed.maximum_battery_voltage_v >
                                parsed.minimum_battery_voltage_v &&
                            parsed.cooldown_ms >= 1000 &&
-                           parsed.cooldown_ms <= 60'000;
+                           parsed.cooldown_ms <= 60'000 && terminal_phase_valid;
         if (!valid) {
             return false;
         }
@@ -275,6 +290,48 @@ bool admits_attended_connected_recipe(
             break;
         }
     }
+    struct AllowedDecayRecipe {
+        const char* id;
+        double duty;
+        BridgeMode mode;
+    };
+    // Exact identities bind every five-second plateau to one ten-second
+    // terminal mode. A similarly named file cannot select a new magnitude,
+    // sign, duration, bridge state, or speed envelope.
+    static constexpr AllowedDecayRecipe decay_recipes[] = {
+        {"m1-decay-d150-t5000-coast-positive-v1", 0.15, BridgeMode::coast},
+        {"m1-decay-d150-t5000-coast-negative-v1", -0.15, BridgeMode::coast},
+        {"m1-decay-d150-t5000-brake-positive-v1", 0.15, BridgeMode::brake},
+        {"m1-decay-d150-t5000-brake-negative-v1", -0.15, BridgeMode::brake},
+        {"m1-decay-d200-t5000-coast-positive-v1", 0.20, BridgeMode::coast},
+        {"m1-decay-d200-t5000-coast-negative-v1", -0.20, BridgeMode::coast},
+        {"m1-decay-d200-t5000-brake-positive-v1", 0.20, BridgeMode::brake},
+        {"m1-decay-d200-t5000-brake-negative-v1", -0.20, BridgeMode::brake},
+        {"m1-decay-d300-t5000-coast-positive-v1", 0.30, BridgeMode::coast},
+        {"m1-decay-d300-t5000-coast-negative-v1", -0.30, BridgeMode::coast},
+        {"m1-decay-d300-t5000-brake-positive-v1", 0.30, BridgeMode::brake},
+        {"m1-decay-d300-t5000-brake-negative-v1", -0.30, BridgeMode::brake},
+        {"m1-decay-d400-t5000-coast-positive-v1", 0.40, BridgeMode::coast},
+        {"m1-decay-d400-t5000-coast-negative-v1", -0.40, BridgeMode::coast},
+        {"m1-decay-d400-t5000-brake-positive-v1", 0.40, BridgeMode::brake},
+        {"m1-decay-d400-t5000-brake-negative-v1", -0.40, BridgeMode::brake},
+        {"m1-decay-d500-t5000-coast-positive-v1", 0.50, BridgeMode::coast},
+        {"m1-decay-d500-t5000-coast-negative-v1", -0.50, BridgeMode::coast},
+        {"m1-decay-d500-t5000-brake-positive-v1", 0.50, BridgeMode::brake},
+        {"m1-decay-d500-t5000-brake-negative-v1", -0.50, BridgeMode::brake},
+        {"m1-decay-d650-t5000-coast-positive-v1", 0.65, BridgeMode::coast},
+        {"m1-decay-d650-t5000-coast-negative-v1", -0.65, BridgeMode::coast},
+        {"m1-decay-d650-t5000-brake-positive-v1", 0.65, BridgeMode::brake},
+        {"m1-decay-d650-t5000-brake-negative-v1", -0.65, BridgeMode::brake},
+    };
+    bool decay_run = false;
+    for (const auto& allowed : decay_recipes) {
+        if (recipe.recipe_id == allowed.id && recipe.duty == allowed.duty &&
+            recipe.terminal_bridge_mode == allowed.mode) {
+            decay_run = true;
+            break;
+        }
+    }
     const bool first_pulse =
         recipe.recipe_id == "m1-first-connected-candidate-v1" &&
         std::abs(recipe.duty) == 0.02 && recipe.duration_ms == 50 &&
@@ -315,6 +372,13 @@ bool admits_attended_connected_recipe(
         recipe.maximum_duty_slew_per_s == 200.0 * std::abs(recipe.duty) &&
         recipe.maximum_abs_arm_speed_rad_s == system_id_maximum_speed_rad_s &&
         recipe.cooldown_ms >= 5'000;
+    const bool decay_bounds =
+        decay_run && recipe.duration_ms == 5'000 &&
+        recipe.terminal_duration_ms == 10'000 &&
+        recipe.maximum_duty == std::abs(recipe.duty) &&
+        recipe.maximum_duty_slew_per_s == 200.0 * std::abs(recipe.duty) &&
+        recipe.maximum_abs_arm_speed_rad_s == 70.0 &&
+        recipe.cooldown_ms >= 5'000;
     const bool arm_position_qualification =
         recipe.recipe_id == "m1-arm-position-qualification-positive-v1" &&
         recipe.duty == 0.001 && recipe.duration_ms == 4'000 &&
@@ -345,13 +409,14 @@ bool admits_attended_connected_recipe(
         recipe.maximum_abs_arm_speed_rad_s == 2.0 &&
         recipe.cooldown_ms >= 10'000;
     return (first_pulse || second_pulse || motion_pulse || reverse_pulse ||
-            sweep_pulse || system_id_bounds || arm_position_qualification ||
+            sweep_pulse || system_id_bounds || decay_bounds || arm_position_qualification ||
             motion_boost_qualification || attached_free_decay_capture ||
             manual_free_decay_capture) &&
            recipe.motor_channel == 1 &&
            std::isfinite(recipe.duty) &&
            ((system_id_pulse && recipe.maximum_abs_arm_speed_rad_s ==
                                     system_id_maximum_speed_rad_s) ||
+            (decay_run && recipe.maximum_abs_arm_speed_rad_s == 70.0) ||
             (sweep_pulse && recipe.maximum_abs_arm_speed_rad_s == 5.0) ||
             arm_position_qualification ||
             motion_boost_qualification ||
@@ -360,12 +425,16 @@ bool admits_attended_connected_recipe(
             ((motion_pulse || reverse_pulse) &&
              recipe.maximum_abs_arm_speed_rad_s == 2.0) ||
             (!(motion_pulse || reverse_pulse || sweep_pulse || system_id_pulse ||
+               decay_run ||
                motion_boost_qualification) &&
              recipe.maximum_abs_arm_speed_rad_s == 1.0)) &&
            recipe.minimum_battery_voltage_v == 6.5 &&
            recipe.maximum_battery_voltage_v == 8.5 &&
-           recipe.terminal_bridge_mode == BridgeMode::standby &&
-           (system_id_pulse || recipe.cooldown_ms >= 10'000);
+           ((decay_run && (recipe.terminal_bridge_mode == BridgeMode::coast ||
+                           recipe.terminal_bridge_mode == BridgeMode::brake)) ||
+            (!decay_run &&
+             recipe.terminal_bridge_mode == BridgeMode::standby)) &&
+           (system_id_pulse || decay_run || recipe.cooldown_ms >= 10'000);
 }
 
 } // namespace pidpendulum

@@ -274,6 +274,41 @@ void test_system_id_maximum_recipe_loads()
     std::remove(path.c_str());
 }
 
+// A steady-decay recipe must preserve the exact five-second powered plateau,
+// ten-second native terminal phase, bridge mode, and speed envelope. Changing
+// any one field must revoke admission even when the identifier is unchanged.
+void test_steady_decay_recipe_is_parsed_and_exactly_bounded()
+{
+    const std::string path = "/tmp/pidpendulum-steady-decay.yaml";
+    std::ofstream output(path);
+    output << "schema_version: 1\n"
+              "recipe_id: m1-decay-d300-t5000-coast-positive-v1\n"
+              "motor_channel: 1\n"
+              "duty: 0.30\n"
+              "duration_ms: 5000\n"
+              "maximum_duty: 0.30\n"
+              "maximum_duty_slew_per_s: 60.0\n"
+              "maximum_abs_arm_speed_rad_s: 70.0\n"
+              "minimum_battery_voltage_v: 6.5\n"
+              "maximum_battery_voltage_v: 8.5\n"
+              "terminal_bridge_mode: coast\n"
+              "terminal_duration_ms: 10000\n"
+              "cooldown_ms: 5000\n";
+    output.close();
+    MotorCharacterizationRecipe recipe;
+    assert(load_motor_characterization_recipe(path, recipe));
+    assert(recipe.terminal_bridge_mode == BridgeMode::coast);
+    assert(recipe.terminal_duration_ms == 10'000U);
+    assert(admits_attended_connected_recipe(recipe));
+
+    recipe.terminal_duration_ms = 9995;
+    assert(!admits_attended_connected_recipe(recipe));
+    recipe.terminal_duration_ms = 10'000;
+    recipe.terminal_bridge_mode = BridgeMode::brake;
+    assert(!admits_attended_connected_recipe(recipe));
+    std::remove(path.c_str());
+}
+
 /// Position-loop qualification authority is fixed by one exact named recipe.
 void test_arm_position_qualification_is_exactly_bounded(const char* path)
 {
@@ -351,6 +386,7 @@ int main(int argc, char* argv[])
     test_system_id_matrix_is_exactly_bounded();
     test_breakaway_matrix_is_exactly_bounded();
     test_system_id_maximum_recipe_loads();
+    test_steady_decay_recipe_is_parsed_and_exactly_bounded();
     test_arm_position_qualification_is_exactly_bounded(argv[10]);
     test_motion_boost_qualification_is_exactly_bounded(argv[11]);
     test_attached_free_decay_capture_is_exactly_bounded(

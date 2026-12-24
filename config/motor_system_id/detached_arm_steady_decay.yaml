@@ -1,0 +1,31 @@
+# Detached-arm steady-speed and decay characterization. Each native one-shot
+# owns a five-second DRIVE plateau and a ten-second COAST or BRAKE interval;
+# Python cannot extend either phase. Both directions and three randomized
+# blocks distinguish repeatable behavior from rotor/gear starting position.
+schema_version: 1
+experiment_id: detached-arm-steady-decay-v1
+mechanism_configuration: pendulum_detached
+random_seed: 4087
+repetitions: 3
+minimum_settle_s: 5.0
+settled_window_s: 1.0
+maximum_settle_s: 20.0
+block_pause_s: 10.0
+encoder_settle_counts: 2
+maximum_settled_speed_rad_s: 0.05
+maximum_pulse_speed_rad_s: 70.0
+minimum_battery_voltage_v: 6.5
+maximum_battery_voltage_v: 8.5
+conditions:
+  - {condition_id: d150-t5000-coast, duty: 0.15, duration_ms: 5000, terminal_bridge_mode: coast, terminal_duration_ms: 10000}
+  - {condition_id: d150-t5000-brake, duty: 0.15, duration_ms: 5000, terminal_bridge_mode: brake, terminal_duration_ms: 10000}
+  - {condition_id: d200-t5000-coast, duty: 0.20, duration_ms: 5000, terminal_bridge_mode: coast, terminal_duration_ms: 10000}
+  - {condition_id: d200-t5000-brake, duty: 0.20, duration_ms: 5000, terminal_bridge_mode: brake, terminal_duration_ms: 10000}
+  - {condition_id: d300-t5000-coast, duty: 0.30, duration_ms: 5000, terminal_bridge_mode: coast, terminal_duration_ms: 10000}
+  - {condition_id: d300-t5000-brake, duty: 0.30, duration_ms: 5000, terminal_bridge_mode: brake, terminal_duration_ms: 10000}
+  - {condition_id: d400-t5000-coast, duty: 0.40, duration_ms: 5000, terminal_bridge_mode: coast, terminal_duration_ms: 10000}
+  - {condition_id: d400-t5000-brake, duty: 0.40, duration_ms: 5000, terminal_bridge_mode: brake, terminal_duration_ms: 10000}
+  - {condition_id: d500-t5000-coast, duty: 0.50, duration_ms: 5000, terminal_bridge_mode: coast, terminal_duration_ms: 10000}
+  - {condition_id: d500-t5000-brake, duty: 0.50, duration_ms: 5000, terminal_bridge_mode: brake, terminal_duration_ms: 10000}
+  - {condition_id: d650-t5000-coast, duty: 0.65, duration_ms: 5000, terminal_bridge_mode: coast, terminal_duration_ms: 10000}
+  - {condition_id: d650-t5000-brake, duty: 0.65, duration_ms: 5000, terminal_bridge_mode: brake, terminal_duration_ms: 10000}

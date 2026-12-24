@@ -120,12 +120,7 @@ def test_equations_match_upright_zero_furuta_reference_coordinates():
         [
             motor_torque
             - parameters.arm_viscous_friction_n_m_s * state[2]
-            - 2.0
-            * pendulum_inertia
-            * sine
-            * cosine
-            * state[2]
-            * q_dot
+            - 2.0 * pendulum_inertia * sine * cosine * state[2] * q_dot
             + coupling * sine * q_dot**2,
             pendulum_inertia * cosine * sine * state[2] ** 2
             + gravity * sine
@@ -133,9 +128,7 @@ def test_equations_match_upright_zero_furuta_reference_coordinates():
         ]
     )
     theta_ddot, q_ddot = np.linalg.solve(reference_mass, reference_rhs)
-    transformed_reference = np.array(
-        [state[2], state[3], theta_ddot, -q_ddot]
-    )
+    transformed_reference = np.array([state[2], state[3], theta_ddot, -q_ddot])
 
     assert plant.derivative(state, motor_torque) == pytest.approx(
         transformed_reference, abs=1e-12

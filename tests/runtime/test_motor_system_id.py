@@ -112,6 +112,53 @@ def test_breakaway_plan_is_randomized_balanced_and_speed_bounded(tmp_path):
     assert recipe["maximum_abs_arm_speed_rad_s"] == 4.0
 
 
+def test_steady_decay_plan_pairs_modes_directions_and_native_timing(tmp_path):
+    """The compound plan must keep every decay phase inside native authority.
+
+    This protects the central experimental requirement: Python may choose the
+    next immutable condition, but cannot time either the five-second plateau or
+    ten-second electrical decay interval from the non-realtime host process.
+    """
+    repository = Path(__file__).parents[2]
+    experiment = load_experiment(
+        repository / "config/motor_system_id/detached_arm_steady_decay.yaml"
+    )
+    plan = build_plan(experiment)
+    assert len(plan) == 72
+    assert experiment.maximum_pulse_speed_rad_s == 70.0
+    for block in range(1, 4):
+        selected = [pulse for pulse in plan if pulse.block == block]
+        assert len(selected) == 24
+        assert {
+            (
+                pulse.condition.duty,
+                pulse.condition.terminal_bridge_mode,
+                pulse.sign,
+            )
+            for pulse in selected
+        } == {
+            (duty, mode, sign)
+            for duty in (0.15, 0.20, 0.30, 0.40, 0.50, 0.65)
+            for mode in ("coast", "brake")
+            for sign in (-1, 1)
+        }
+
+    coast = next(
+        pulse
+        for pulse in plan
+        if pulse.condition.duty == 0.30
+        and pulse.condition.terminal_bridge_mode == "coast"
+        and pulse.sign > 0
+    )
+    recipe_path = tmp_path / "steady-decay.yaml"
+    write_recipe(recipe_path, coast, experiment)
+    recipe = yaml.safe_load(recipe_path.read_text())
+    assert recipe["recipe_id"] == "m1-decay-d300-t5000-coast-positive-v1"
+    assert recipe["duration_ms"] == 5000
+    assert recipe["terminal_bridge_mode"] == "coast"
+    assert recipe["terminal_duration_ms"] == 10_000
+
+
 def test_recovery_selection_cannot_expand_the_reviewed_plan():
     """Single-pulse recovery must select, not synthesize, motor authority."""
     repository = Path(__file__).parents[2]

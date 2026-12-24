@@ -90,6 +90,11 @@ cmd = "python -m pidpendulum.characterization_preview"
 env = { PYTHONPATH = "python" }
 description = "Simulate a bounded motor-characterization recipe without hardware authority"
 
+[tasks.steady-decay-analysis]
+cmd = "python -m pidpendulum.steady_decay_analysis"
+env = { PYTHONPATH = "python" }
+description = "Analyze detached-arm steady-speed and COAST/BRAKE evidence"
+
 [tasks.frequency-response]
 cmd = "python -m pidpendulum.simulator.frequency_response"
 env = { PYTHONPATH = "python" }

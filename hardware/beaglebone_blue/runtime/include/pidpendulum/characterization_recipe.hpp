@@ -19,7 +19,7 @@ struct MotorCharacterizationRecipe {
     std::string recipe_id;
     /// Physical Blue motor channel; this first recipe permits only M1.
     int motor_channel = 1;
-    /// Signed normalized motor command in the closed interval [-0.05, 0.05].
+    /// Signed normalized motor command, independently constrained by admission.
     double duty = 0.0;
     /// Maximum cumulative DRIVE duration in monotonic milliseconds.
     std::uint32_t duration_ms = 0;
@@ -35,6 +35,8 @@ struct MotorCharacterizationRecipe {
     double maximum_battery_voltage_v = 0.0;
     /// Electrical state applied after completion, abort, or disarm.
     BridgeMode terminal_bridge_mode = BridgeMode::standby;
+    /// Native-owned COAST/BRAKE measurement duration; zero means no phase.
+    std::uint32_t terminal_duration_ms = 0;
     /// Minimum delay before CONFIGURE may re-arm the one-shot, in milliseconds.
     std::uint32_t cooldown_ms = 0;
 };

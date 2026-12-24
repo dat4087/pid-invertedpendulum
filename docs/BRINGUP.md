@@ -564,6 +564,40 @@ breakaway; the earlier broad sweep already exercised 5.773 rad/s. Do not use the
 broad 130-pulse profile for this measurement; its condition spacing was meant
 for global dynamic fitting rather than resolving intermittent breakaway.
 
+For steady-speed and electrical-decay characterization, remove the pendulum and
+use `detached_arm_steady_decay.yaml` with the same runner. The 72-run profile
+holds each signed 15%, 20%, 30%, 40%, 50%, and 65% command for five seconds,
+then holds COAST or BRAKE for a native-timed ten seconds. Three deterministic
+randomized blocks provide repeatability. The 70 rad/s native trip is an abort
+ceiling, not a target; it is above the motor's expected output speed so an
+ordinary plateau can be measured without silently clipping the result. The
+mechanism has unlimited arm rotation, but the pendulum must be detached and the
+entire swept volume clear. A typical invocation is:
+
+```sh
+sudo env PYTHONPATH="$PWD/python" python3 -m pidpendulum.motor_system_id \
+  --experiment config/motor_system_id/detached_arm_steady_decay.yaml \
+  --execute \
+  --executable "$PWD/build/hardware/beaglebone_blue/runtime/pidpendulum_runtime_characterize" \
+  --runtime-config "$PWD/config/runtime/blue_dry_run.yaml" \
+  --output "$PWD/results/detached-arm-steady-decay-RUN_ID"
+```
+
+The native controller retains COAST/BRAKE for the complete observation window.
+This required a distinct two-phase controller: the older bounded-pulse path
+issued its terminal mode for one control release and then disarmed to STANDBY,
+which was adequate for pulse settling but could not measure brake-down.
+
+Analyze the copied native logs on the Mac with `pixi run
+steady-decay-analysis --native-logs PATH/native --output PATH/analysis`. The
+tool requires all 72 logs, zero dropped records, exactly 1,000 DRIVE samples
+and 2,000 terminal samples per trial, and successful native completion. It
+derives velocity from timestamped encoder-count regression and deliberately
+does not trust the runtime estimator's velocity as characterization evidence.
+The output contains `analysis.json`, `trials.csv`, `report.md`, and two PNG
+plots. The output directory must not already exist, preventing accidental
+replacement of an earlier reduction.
+
 Battery START admission remains a strict single in-range sample. During an
 active/settling run, the backend tolerates one isolated out-of-range ADC sample
 only after a known-good reading; a second consecutive violation latches a fault

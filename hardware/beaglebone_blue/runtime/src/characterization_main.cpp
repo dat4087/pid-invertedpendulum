@@ -166,8 +166,17 @@ int run(const Options& options)
         options.recipe.recipe_id == "m1-attached-free-decay-medium-v1";
     const bool manual_free_decay =
         options.recipe.recipe_id == "m1-manual-free-decay-10deg-v1";
+    // A nonzero terminal duration is accepted only for an exact native
+    // allowlisted decay recipe. It selects the two-phase controller whose
+    // completion includes the full COAST/BRAKE observation interval.
+    const bool drive_then_decay = options.recipe.terminal_duration_ms > 0U;
     BoundedPulseController controller(
         {options.recipe.duty, options.recipe.duration_ms / 1000.0,
+         options.recipe.maximum_abs_arm_speed_rad_s,
+         options.recipe.terminal_bridge_mode});
+    DriveThenTerminalController decay_controller(
+        {options.recipe.duty, options.recipe.duration_ms / 1000.0,
+         options.recipe.terminal_duration_ms / 1000.0,
          options.recipe.maximum_abs_arm_speed_rad_s,
          options.recipe.terminal_bridge_mode});
     ArmPositionExcitationConfig excitation_config {};
@@ -197,8 +206,10 @@ int run(const Options& options)
         motion_boost_qualification ? 2.0 : 1.0;
     ArmPositionExcitationController excitation_controller(excitation_config);
     Controller& selected_controller =
-        arm_qualification ? static_cast<Controller&>(excitation_controller)
-                          : static_cast<Controller&>(controller);
+        arm_qualification
+            ? static_cast<Controller&>(excitation_controller)
+        : drive_then_decay ? static_cast<Controller&>(decay_controller)
+                           : static_cast<Controller&>(controller);
     StateSafetySupervisor safety(
         {Validity::arm_position | Validity::arm_velocity,
          options.recipe.terminal_bridge_mode});
@@ -378,10 +389,12 @@ int run(const Options& options)
                               ArmExcitationPhase::holding &&
                           excitation_controller.elapsed_s() >=
                               options.recipe.duration_ms / 1000.0
-                    : controller.complete();
+                : drive_then_decay ? decay_controller.complete()
+                                   : controller.complete();
             const bool selected_aborted =
                 arm_qualification ? excitation_controller.aborted()
-                                  : controller.aborted();
+                : drive_then_decay ? decay_controller.aborted()
+                                   : controller.aborted();
             if (selected_complete || selected_aborted ||
                 mode.state() == RuntimeState::fault) {
                 external_recipe_abort =
@@ -427,14 +440,17 @@ int run(const Options& options)
                 ? excitation_controller.phase() == ArmExcitationPhase::holding &&
                       excitation_controller.elapsed_s() >=
                           options.recipe.duration_ms / 1000.0
-                : controller.complete();
+            : drive_then_decay ? decay_controller.complete()
+                               : controller.complete();
         report.recipe_aborted =
             (arm_qualification ? excitation_controller.aborted()
-                               : controller.aborted()) ||
+             : drive_then_decay ? decay_controller.aborted()
+                                : controller.aborted()) ||
             external_recipe_abort;
         report.elapsed_drive_s =
             arm_qualification ? excitation_controller.elapsed_s()
-                              : controller.elapsed_drive_s();
+            : drive_then_decay ? decay_controller.elapsed_drive_s()
+                               : controller.elapsed_drive_s();
         if (arm_qualification) {
             report.controller_phase =
                 static_cast<std::uint8_t>(excitation_controller.phase());
@@ -487,10 +503,12 @@ int run(const Options& options)
                       ? excitation_controller.phase() ==
                                 ArmExcitationPhase::holding &&
                             excitation_controller.elapsed_s() >= 4.0
-                      : controller.complete())
+                  : drive_then_decay ? decay_controller.complete()
+                                     : controller.complete())
               << " aborted="
               << ((arm_qualification ? excitation_controller.aborted()
-                                     : controller.aborted()) ||
+                   : drive_then_decay ? decay_controller.aborted()
+                                      : controller.aborted()) ||
                   external_recipe_abort)
               << " drive_elapsed_ms="
               << (arm_qualification ? excitation_controller.elapsed_s()

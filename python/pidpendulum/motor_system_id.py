@@ -26,11 +26,19 @@ from pidpendulum.blue_supervisor import BlueSupervisorClient, SupervisorProtocol
 
 @dataclasses.dataclass(frozen=True)
 class Condition:
-    """One unsigned duty/duration pair; planning adds both command signs."""
+    """One unsigned DRIVE plateau followed by its native terminal phase.
+
+    Legacy pulse matrices leave ``terminal_duration_ms`` at zero and therefore
+    complete immediately after DRIVE.  The steady-state/decay matrix supplies
+    a nonzero duration so native code, rather than Python timing, owns the full
+    COAST or BRAKE observation interval.
+    """
 
     condition_id: str
     duty: float
     duration_ms: int
+    terminal_bridge_mode: str = "standby"
+    terminal_duration_ms: int = 0
 
 
 @dataclasses.dataclass(frozen=True)
@@ -51,6 +59,8 @@ class Pulse:
     def recipe_id(self):
         """Return the exact ID independently allowlisted by native code."""
         direction = "positive" if self.sign > 0 else "negative"
+        if self.condition.terminal_duration_ms:
+            return f"m1-decay-{self.condition.condition_id}-{direction}-v1"
         return f"m1-sysid-{self.condition.condition_id}-{direction}-v1"
 
 
@@ -109,12 +119,30 @@ BREAKAWAY_CONDITIONS = {
     ("d150-t100", 0.15, 100),
 }
 
+# Six plateaus are each followed by both electrical decay modes. Five seconds
+# is long relative to the fitted 3.68/s powered velocity time constant, while
+# ten seconds retains the slow mechanical tail without relying on IPC timing.
+STEADY_DECAY_CONDITIONS = {
+    (f"d{round(1000 * duty):03d}-t5000-{mode}", duty, 5000, mode, 10_000)
+    for duty in (0.15, 0.20, 0.30, 0.40, 0.50, 0.65)
+    for mode in ("coast", "brake")
+}
+
 
 def load_experiment(path):
     """Load one reviewed v1 experiment and reject authority-expanding edits."""
     document = yaml.safe_load(Path(path).read_text())
     conditions = tuple(Condition(**item) for item in document["conditions"])
-    observed = {(item.condition_id, item.duty, item.duration_ms) for item in conditions}
+    observed = {
+        (
+            item.condition_id,
+            item.duty,
+            item.duration_ms,
+            item.terminal_bridge_mode,
+            item.terminal_duration_ms,
+        )
+        for item in conditions
+    }
     common = {
         "schema_version": 1,
         "minimum_settle_s": 5.0,
@@ -149,11 +177,21 @@ def load_experiment(path):
             4.0,
             BREAKAWAY_CONDITIONS,
         ),
+        "detached-arm-steady-decay-v1": (
+            "pendulum_detached",
+            3,
+            70.0,
+            STEADY_DECAY_CONDITIONS,
+        ),
     }
     identity = identities.get(document.get("experiment_id"))
     if identity is None:
         raise ValueError("unknown experiment identity")
     expected_configuration, repetitions, pulse_speed, expected_conditions = identity
+    expected_conditions = {
+        item if len(item) == 5 else (*item, "standby", 0)
+        for item in expected_conditions
+    }
     if document.get("repetitions") != repetitions:
         raise ValueError("repetition count differs from reviewed v1")
     if document.get("maximum_pulse_speed_rad_s", pulse_speed) != pulse_speed:
@@ -245,9 +283,11 @@ def write_recipe(path, pulse, experiment):
         "maximum_abs_arm_speed_rad_s": experiment.maximum_pulse_speed_rad_s,
         "minimum_battery_voltage_v": experiment.minimum_battery_voltage_v,
         "maximum_battery_voltage_v": experiment.maximum_battery_voltage_v,
-        "terminal_bridge_mode": "standby",
+        "terminal_bridge_mode": pulse.condition.terminal_bridge_mode,
         "cooldown_ms": 5000,
     }
+    if pulse.condition.terminal_duration_ms:
+        recipe["terminal_duration_ms"] = pulse.condition.terminal_duration_ms
     # Debian Buster supplies PyYAML 3.13, which predates the ``sort_keys``
     # option. Native parsing is key-based, so emitted mapping order is irrelevant.
     Path(path).write_text(yaml.safe_dump(recipe, default_flow_style=False))
@@ -308,7 +348,10 @@ def _wait_for_socket(path, process, timeout_s=10.0):
 
 def _wait_for_completion(client, experiment, pulse):
     """Renew authority and return the first completed pulse status."""
-    deadline = time.monotonic() + pulse.condition.duration_ms / 1000.0 + 3.0
+    controlled_duration_s = (
+        pulse.condition.duration_ms + pulse.condition.terminal_duration_ms
+    ) / 1000.0
+    deadline = time.monotonic() + controlled_duration_s + 3.0
     renewal_sequence = 1
     next_renewal = time.monotonic() + 0.1
     while time.monotonic() < deadline:

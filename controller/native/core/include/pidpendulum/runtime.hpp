@@ -492,4 +492,105 @@ private:
     bool aborted_ = false;
 };
 
+/// Immutable timing and authority for DRIVE followed by measured free decay.
+struct DriveThenTerminalConfig {
+    /// Signed normalized DRIVE request during the powered plateau.
+    double duty = 0.0;
+    /// Native-monotonic duration of the powered plateau in seconds.
+    double drive_duration_s = 0.0;
+    /// Native-monotonic duration of the COAST or BRAKE observation in seconds.
+    double terminal_duration_s = 0.0;
+    /// Absolute arm-speed trip threshold enforced throughout both phases.
+    double maximum_abs_arm_speed_rad_s = 0.0;
+    /// Non-DRIVE electrical state held throughout the observation phase.
+    BridgeMode terminal_bridge_mode = BridgeMode::standby;
+};
+
+/// Allocation-free native owner of a powered plateau and terminal decay.
+class DriveThenTerminalController final : public Controller {
+public:
+    /// Validate all immutable phase bounds before any action can be emitted.
+    explicit DriveThenTerminalController(
+        const DriveThenTerminalConfig config) noexcept
+        : config_(config), valid_(valid_config(config))
+    {
+    }
+
+    /// Re-arm both phases from zero only during a disarmed runtime reset.
+    void reset() noexcept override
+    {
+        elapsed_drive_s_ = 0.0;
+        elapsed_terminal_s_ = 0.0;
+        complete_ = false;
+        aborted_ = false;
+    }
+
+    /// Hold each phase for complete control intervals without IPC timing.
+    Action step(const EstimatedState& state, const double dt_s) noexcept override
+    {
+        if (!valid_ || complete_ || aborted_ || !std::isfinite(dt_s) ||
+            dt_s <= 0.0) {
+            if (!valid_ || !std::isfinite(dt_s) || dt_s <= 0.0) {
+                aborted_ = true;
+            }
+            return safe_action();
+        }
+        if (!has_validity(state.validity, Validity::arm_velocity) ||
+            !std::isfinite(state.arm_velocity_rad_s) ||
+            std::abs(state.arm_velocity_rad_s) >=
+                config_.maximum_abs_arm_speed_rad_s) {
+            aborted_ = true;
+            return safe_action();
+        }
+        if (elapsed_drive_s_ + dt_s <=
+            config_.drive_duration_s + 1.0e-12) {
+            Action action {};
+            action.bridge_mode = BridgeMode::drive;
+            action.duty = config_.duty;
+            elapsed_drive_s_ += dt_s;
+            return action;
+        }
+        if (elapsed_terminal_s_ + dt_s <=
+            config_.terminal_duration_s + 1.0e-12) {
+            elapsed_terminal_s_ += dt_s;
+            return safe_action(config_.terminal_bridge_mode);
+        }
+        complete_ = true;
+        return safe_action();
+    }
+
+    /// Report completion of both the DRIVE and terminal measurement phases.
+    bool complete() const noexcept { return complete_; }
+    /// Report invalid configuration, timing, state, or measured overspeed.
+    bool aborted() const noexcept { return aborted_; }
+    /// Return cumulative powered time for status compatibility and auditing.
+    double elapsed_drive_s() const noexcept { return elapsed_drive_s_; }
+    /// Return cumulative native-owned COAST or BRAKE observation time.
+    double elapsed_terminal_s() const noexcept { return elapsed_terminal_s_; }
+
+private:
+    /// Accept only finite positive bounds and an actual decay bridge mode.
+    static bool valid_config(const DriveThenTerminalConfig& config) noexcept
+    {
+        const bool measured_terminal =
+            config.terminal_bridge_mode == BridgeMode::coast ||
+            config.terminal_bridge_mode == BridgeMode::brake;
+        return std::isfinite(config.duty) && config.duty != 0.0 &&
+               std::abs(config.duty) <= 1.0 &&
+               std::isfinite(config.drive_duration_s) &&
+               config.drive_duration_s > 0.0 &&
+               std::isfinite(config.terminal_duration_s) &&
+               config.terminal_duration_s > 0.0 &&
+               std::isfinite(config.maximum_abs_arm_speed_rad_s) &&
+               config.maximum_abs_arm_speed_rad_s > 0.0 && measured_terminal;
+    }
+
+    DriveThenTerminalConfig config_ {};
+    bool valid_ = false;
+    double elapsed_drive_s_ = 0.0;
+    double elapsed_terminal_s_ = 0.0;
+    bool complete_ = false;
+    bool aborted_ = false;
+};
+
 } // namespace pidpendulum

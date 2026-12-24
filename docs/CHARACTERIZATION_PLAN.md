@@ -467,6 +467,59 @@ ideal reduction. At a representative 7.85 V, fitted breakaway duty is about
 error. These ratios validate a detached-arm predictor but do not uniquely
 determine physical torque or effective inertia for the coupled equations.
 
+### 6.1 Steady-speed, coast, and brake follow-up
+
+The next detached-arm experiment reuses the characterized M1/encoder boundary
+but replaces short pulses with a native-owned compound action. Six duty levels
+from 15% through 65%, two command signs, COAST and BRAKE terminal modes, and
+three randomized blocks produce 72 trials. Each trial contains five seconds of
+DRIVE followed by ten seconds in its selected terminal mode. Battery voltage,
+encoder position/rate, requested action, and applied action remain in the same
+200 Hz native log.
+
+This experiment estimates steady speed versus applied bus-voltage duty,
+directional powered loss, long coast decay, and effective electrical braking.
+Comparing COAST and BRAKE after matched nominal plateaus isolates bridge/motor
+braking from mechanical drag. It does not independently identify current,
+motor torque constant, gearbox efficiency, or driven inertia. Those remain a
+lumped relationship until current or known-added-inertia evidence is added.
+
+The committed profile is
+`config/motor_system_id/detached_arm_steady_decay.yaml`. Native admission
+allowlists every sign, duty, duration, terminal mode, and the 70 rad/s abort
+ceiling. The two-phase controller owns both intervals; lease loss, invalid
+state, overspeed, or malformed timing substitutes STANDBY and permanently
+aborts the one-shot.
+
+The 2026-12-24 physical run completed all 72 trials with no aborts, faults, or
+dropped records. Every log contains exactly 1,000 DRIVE samples and 2,000
+native-owned terminal samples. Final-second encoder regression measured
+approximately +18.3 rad/s and -20.6 rad/s at the 65% endpoints. One positive
+15% trial (index 67) did not break away; the other 71 reached a moving plateau.
+This isolated failure at the lowest command is direct evidence of the
+previously observed position-dependent stiction, not a reason to fit a zero
+speed into the continuous moving regime.
+
+For moving trials, steady speed versus bus-voltage duty is highly linear. The
+positive fit is 3.9073 rad/s per V-duty with a -1.5463 rad/s intercept
+(`R2=0.99744`); the negative fit is 4.3843 with a +1.7550 rad/s intercept
+(`R2=0.99595`). The existing short-pulse model implies slopes of 3.8377 and
+4.0899 respectively, so the independent long-plateau evidence differs by only
+1.8% positive and 7.2% negative. This strongly supports the identified drive
+conversion in the moving regime while preserving a distinct low-duty
+breakaway model.
+
+The fitted terminal equation is
+`abs(omega_dot) = decay*abs(omega) + coulomb`. COAST produced positive/negative
+`(decay, coulomb)` pairs of `(0.3813 1/s, 8.5138 rad/s2)` and
+`(0.6770 1/s, 5.3181 rad/s2)`. BRAKE produced `(4.7564, 6.8435)` and
+`(4.2100, 5.5397)`. At 20 rad/s these fits predict 15.00/14.85 rad of COAST
+travel but only 3.39/3.88 rad of BRAKE travel, a 74--77% reduction. The
+terminal trajectory RMSE is 0.07--0.20 rad. These direction-specific results
+supersede the earlier weakly constrained shared COAST decay estimate for
+detached-arm terminal behavior, but they have not yet been propagated into
+the full coupled plant profile.
+
 ## 7. Coupled mechanical characterization
 
 The maintained `attached-pendulum-system-id-v1` profile repeats the exact
