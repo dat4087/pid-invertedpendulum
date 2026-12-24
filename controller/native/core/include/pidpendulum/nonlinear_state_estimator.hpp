@@ -58,9 +58,14 @@ struct NonlinearStateEstimatorConfig {
     std::uint32_t maximum_consecutive_pendulum_rejections = 20;
     std::uint32_t pendulum_reacquisition_samples = 6;
     double maximum_pendulum_reacquisition_step_rad = 0.15;
+    double maximum_pendulum_reacquisition_prediction_error_rad = 0.5;
+    double maximum_pendulum_reacquisition_rate_rad_s = 15.0;
     // Empirical downward data is stable through approximately count 4035;
     // reserve only the 32-count electrical endpoint region for gap rejection.
     std::uint16_t pendulum_reacquisition_endpoint_guard_counts = 32;
+    std::uint16_t pendulum_cyclic_approach_counts = 32;
+    std::uint16_t pendulum_cyclic_endpoint_band_counts = 256;
+    std::uint16_t pendulum_cyclic_reentry_samples = 6;
 };
 
 /// Predict and correct the canonical arm/pendulum position/rate state.
@@ -88,6 +93,15 @@ public:
         reacquisition_count_ = 0;
         completed_reacquisition_count_ = 0;
         reacquisition_elapsed_s_ = 0.0;
+        pendulum_adc_has_last_count_ = false;
+        pendulum_adc_last_count_ = 0;
+        pendulum_adc_direction_ = 0;
+        pendulum_adc_gap_direction_ = 0;
+        pendulum_adc_reentry_count_ = 0;
+        pendulum_adc_gap_departed_source_ = false;
+        pendulum_adc_blocked_endpoint_ = 0;
+        pendulum_adc_turns_ = 0;
+        completed_pendulum_adc_wrap_count_ = 0;
         last_pendulum_innovation_rad_ = 0.0;
         last_pendulum_innovation_gate_rad_ = 0.0;
         previous_timestamp_ns_ = 0;
@@ -135,10 +149,13 @@ public:
         const bool pendulum_read =
             has_validity(sample.validity, Validity::pendulum_adc);
         const double arm = decode_arm(sample.arm_encoder_count);
-        const double pendulum_branch = decode_pendulum(sample.pendulum_adc_count);
+        double pendulum_branch = 0.0;
+        const bool pendulum_cyclic_valid = pendulum_read &&
+            decode_cyclic_pendulum(sample.pendulum_adc_count, pendulum_branch);
+        const bool pendulum_measured = pendulum_read && pendulum_cyclic_valid;
 
         if (!initialized_) {
-            if (!arm_valid || !pendulum_read) {
+            if (!arm_valid || !pendulum_measured) {
                 return output;
             }
             state_ = {arm, pendulum_branch, 0.0, 0.0};
@@ -163,12 +180,9 @@ public:
                                config_.measurement_covariance_diagonal[0],
                                false);
             }
-            if (pendulum_read && pendulum_prediction_valid_) {
-                constexpr double two_pi = 2.0 * pi;
-                const double turns =
-                    std::round((state_[1] - pendulum_branch) / two_pi);
-                const double pendulum = pendulum_branch + turns * two_pi;
-                const double innovation = wrapped_error(pendulum, state_[1]);
+            if (pendulum_measured && pendulum_prediction_valid_) {
+                const double pendulum = pendulum_branch;
+                const double innovation = pendulum - state_[1];
                 const double innovation_std = std::sqrt(std::max(
                     0.0, covariance_[index(1, 1)] +
                              config_.measurement_covariance_diagonal[1]));
@@ -180,7 +194,7 @@ public:
                 if (std::abs(innovation) <= gate) {
                     correct_scalar(
                         1, pendulum,
-                        config_.measurement_covariance_diagonal[1], true);
+                        config_.measurement_covariance_diagonal[1], false);
                     last_pendulum_measurement_accepted_ = true;
                     consecutive_pendulum_rejection_count_ = 0;
                 } else {
@@ -193,7 +207,7 @@ public:
                         reacquisition_elapsed_s_ = 0.0;
                     }
                 }
-            } else if (pendulum_read) {
+            } else if (pendulum_measured) {
                 if (try_pendulum_reacquisition(sample.pendulum_adc_count,
                                                 pendulum_branch, elapsed_s)) {
                     last_pendulum_measurement_accepted_ = true;
@@ -266,6 +280,11 @@ public:
     std::uint64_t completed_pendulum_reacquisition_count() const noexcept
     {
         return completed_reacquisition_count_;
+    }
+    /// Count ADC endpoint-to-endpoint crossings confirmed since reset.
+    std::uint64_t completed_pendulum_adc_wrap_count() const noexcept
+    {
+        return completed_pendulum_adc_wrap_count_;
     }
     /// Expose canonical state for deterministic diagnostics and parity tests.
     const std::array<double, 4>& state() const noexcept { return state_; }
@@ -355,7 +374,15 @@ private:
                c.pendulum_reacquisition_samples >= 2U &&
                c.pendulum_reacquisition_samples <= 6U &&
                positive(c.maximum_pendulum_reacquisition_step_rad) &&
+               positive(c.maximum_pendulum_reacquisition_prediction_error_rad) &&
+               positive(c.maximum_pendulum_reacquisition_rate_rad_s) &&
                c.pendulum_reacquisition_endpoint_guard_counts < maximum_adc / 2U &&
+               c.pendulum_cyclic_endpoint_band_counts > 0U &&
+               c.pendulum_cyclic_endpoint_band_counts < maximum_adc / 2U &&
+               c.pendulum_cyclic_approach_counts > 0U &&
+               c.pendulum_cyclic_approach_counts <=
+                   c.pendulum_cyclic_endpoint_band_counts &&
+               c.pendulum_cyclic_reentry_samples >= 2U &&
                nonnegative(c.arm_viscous_friction_n_m_s) &&
                nonnegative(c.pendulum_viscous_friction_n_m_s) &&
                nonnegative(c.pendulum_coulomb_friction_n_m);
@@ -380,6 +407,96 @@ private:
                 fraction * config_.pendulum_electrical_span_rad);
     }
 
+    /// Reject electrical-gap artifacts and attach an explicit revolution count.
+    bool decode_cyclic_pendulum(const std::uint16_t count,
+                                double& position) noexcept
+    {
+        const std::int32_t maximum =
+            static_cast<std::int32_t>((std::uint64_t {1} << config_.adc_bits) - 1U);
+        const std::int32_t band = config_.pendulum_cyclic_endpoint_band_counts;
+        const std::int32_t approach = config_.pendulum_cyclic_approach_counts;
+        const bool low = count <= band;
+        const bool high = count >= maximum - band;
+        const bool low_approach = count <= approach;
+        const bool high_approach = count >= maximum - approach;
+        if (!pendulum_adc_has_last_count_) {
+            pendulum_adc_blocked_endpoint_ = high ? 1 : (low ? -1 : 0);
+        }
+        if (pendulum_adc_gap_direction_ != 0) {
+            const bool destination = pendulum_adc_gap_direction_ > 0 ? high : low;
+            const bool source = pendulum_adc_gap_direction_ > 0 ? low : high;
+            if (source && !pendulum_adc_gap_departed_source_) {
+                pendulum_adc_last_count_ = count;
+                pendulum_adc_has_last_count_ = true;
+                position = decode_pendulum(count) +
+                           static_cast<double>(pendulum_adc_turns_) * 2.0 * pi;
+                return true;
+            }
+            if (!source) {
+                pendulum_adc_gap_departed_source_ = true;
+            }
+            pendulum_adc_reentry_count_ =
+                destination || (source && pendulum_adc_gap_departed_source_)
+                    ? pendulum_adc_reentry_count_ + 1U : 0U;
+            if (pendulum_adc_reentry_count_ <
+                config_.pendulum_cyclic_reentry_samples) {
+                return false;
+            }
+            if (source) {
+                pendulum_adc_gap_direction_ = 0;
+                pendulum_adc_reentry_count_ = 0;
+                pendulum_adc_gap_departed_source_ = false;
+                pendulum_adc_direction_ = 0;
+                pendulum_adc_blocked_endpoint_ = low ? -2 : 2;
+            } else {
+                pendulum_adc_turns_ += pendulum_adc_gap_direction_;
+                ++completed_pendulum_adc_wrap_count_;
+                pendulum_adc_gap_direction_ = 0;
+                pendulum_adc_reentry_count_ = 0;
+                pendulum_adc_gap_departed_source_ = false;
+                pendulum_adc_direction_ = 0;
+                pendulum_adc_blocked_endpoint_ = high ? 1 : -1;
+            }
+        } else if (pendulum_adc_has_last_count_) {
+            if (pendulum_adc_blocked_endpoint_ == 2 &&
+                count < maximum - band / 2) {
+                pendulum_adc_blocked_endpoint_ = 0;
+            } else if (pendulum_adc_blocked_endpoint_ == -2 &&
+                       count > band / 2) {
+                pendulum_adc_blocked_endpoint_ = 0;
+            } else if (pendulum_adc_blocked_endpoint_ == 1 &&
+                count < maximum - 2 * band) {
+                pendulum_adc_blocked_endpoint_ = 0;
+            } else if (pendulum_adc_blocked_endpoint_ == -1 && count > 2 * band) {
+                pendulum_adc_blocked_endpoint_ = 0;
+            }
+            const std::int32_t delta = static_cast<std::int32_t>(count) -
+                                       static_cast<std::int32_t>(pendulum_adc_last_count_);
+            if (std::abs(delta) >= 2 && std::abs(delta) <= 128) {
+                pendulum_adc_direction_ = delta > 0 ? 1 : -1;
+            }
+            if (low_approach && pendulum_adc_direction_ < 0 &&
+                pendulum_adc_blocked_endpoint_ >= 0) {
+                pendulum_adc_gap_direction_ = 1;
+                pendulum_adc_reentry_count_ = 0;
+                pendulum_adc_gap_departed_source_ = false;
+                return false;
+            }
+            if (high_approach && pendulum_adc_direction_ > 0 &&
+                pendulum_adc_blocked_endpoint_ <= 0) {
+                pendulum_adc_gap_direction_ = -1;
+                pendulum_adc_reentry_count_ = 0;
+                pendulum_adc_gap_departed_source_ = false;
+                return false;
+            }
+        }
+        pendulum_adc_last_count_ = count;
+        pendulum_adc_has_last_count_ = true;
+        position = decode_pendulum(count) +
+                   static_cast<double>(pendulum_adc_turns_) * 2.0 * pi;
+        return true;
+    }
+
     /// Return the shortest angular difference from reference to value.
     static double wrapped_error(const double value,
                                 const double reference) noexcept
@@ -402,12 +519,14 @@ private:
             reacquisition_elapsed_s_ = 0.0;
             return false;
         }
-        const double reference = reacquisition_count_ > 0U
-                                     ? reacquisition_positions_[reacquisition_count_ - 1U]
-                                     : state_[1];
-        const double position =
-            branch + std::round((reference - branch) / (2.0 * pi)) *
-                         2.0 * pi;
+        const double position = branch;
+        if (reacquisition_count_ == 0U &&
+            completed_pendulum_adc_wrap_count_ == 0U &&
+            std::abs(position - state_[1]) >
+                config_.maximum_pendulum_reacquisition_prediction_error_rad) {
+            reacquisition_elapsed_s_ = 0.0;
+            return false;
+        }
         if (reacquisition_count_ > 0U &&
             std::abs(position -
                      reacquisition_positions_[reacquisition_count_ - 1U]) >
@@ -424,9 +543,19 @@ private:
         if (reacquisition_count_ < config_.pendulum_reacquisition_samples) {
             return false;
         }
+        const double recovered_rate =
+            (position - reacquisition_positions_[0]) / reacquisition_elapsed_s_;
+        if (std::abs(recovered_rate) >
+            config_.maximum_pendulum_reacquisition_rate_rad_s) {
+            // Retain the newest plausible position as a fresh continuity
+            // window instead of accepting an impossible recovered velocity.
+            reacquisition_positions_[0] = position;
+            reacquisition_count_ = 1U;
+            reacquisition_elapsed_s_ = 0.0;
+            return false;
+        }
         state_[1] = position;
-        state_[3] = (position - reacquisition_positions_[0]) /
-                    reacquisition_elapsed_s_;
+        state_[3] = recovered_rate;
         for (const std::size_t axis : {std::size_t {1}, std::size_t {3}}) {
             for (std::size_t other = 0; other < 4; ++other) {
                 covariance_[index(axis, other)] = 0.0;
@@ -637,6 +766,15 @@ private:
     double last_pendulum_innovation_gate_rad_ = 0.0;
     std::int64_t previous_timestamp_ns_ = 0;
     bool has_previous_timestamp_ = false;
+    bool pendulum_adc_has_last_count_ = false;
+    std::uint16_t pendulum_adc_last_count_ = 0;
+    std::int32_t pendulum_adc_direction_ = 0;
+    std::int32_t pendulum_adc_gap_direction_ = 0;
+    std::uint16_t pendulum_adc_reentry_count_ = 0;
+    bool pendulum_adc_gap_departed_source_ = false;
+    std::int32_t pendulum_adc_blocked_endpoint_ = 0;
+    std::int64_t pendulum_adc_turns_ = 0;
+    std::uint64_t completed_pendulum_adc_wrap_count_ = 0;
 };
 
 } // namespace pidpendulum

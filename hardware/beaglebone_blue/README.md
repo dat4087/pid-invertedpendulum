@@ -221,6 +221,34 @@ motor backend. Analyze the copied trace on the Mac with `pixi run
 pen009-analysis`. Raw ADC success does not imply that the wiper is on the valid
 track; the floating gap produces rail-held and arbitrary intermediate values.
 
+For a guided monotonic-rotation estimator capture, begin hanging down, hold for
+3 s, turn continuously through five complete revolutions at roughly one turn
+per 4 s, return exactly to down, and hold through the end of 35 s:
+
+```sh
+mkdir -p results/monotonic-rotation-positive-001
+build/hardware/beaglebone_blue/runtime/pidpendulum_estimator_sensor_runtime \
+  --seconds 35 > results/monotonic-rotation-positive-001/raw.jsonl
+sync
+```
+
+Positive estimator motion leaves down toward the measured 9-o'clock landmark;
+negative motion leaves down toward 3 o'clock. Use separate captures and never
+reverse. Copy each log to the Mac and run:
+
+```sh
+pixi run monotonic-rotation-analysis CAPTURE \
+  --sign positive --rotations 5 --output REPORT
+```
+
+Replace both `positive` labels with `negative` for the other direction. The
+command replays raw samples through the current estimator. Primary acceptance
+checks cover the cyclic ADC front end's wrap count, signed continuous angle,
+material opposite steps, and pi-sized branch jumps. Estimator validity,
+velocity sign, and reacquisition remain diagnostics: hand-applied torque is
+absent from the plant model, so EKF behavior is not the topology oracle. Video
+or an attentive counted-turn protocol remains the external monotonicity proof.
+
 The first sensor-capable daemon is
 `pidpendulum_runtime_characterize`. It accepts strict, versioned recipes,
 primes encoder

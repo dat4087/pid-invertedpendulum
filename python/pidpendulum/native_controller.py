@@ -129,6 +129,11 @@ class NativeNonlinearStateEstimator:
         return self._estimator.completed_pendulum_reacquisition_count
 
     @property
+    def completed_pendulum_adc_wrap_count(self):
+        """Return endpoint crossings confirmed by the cyclic ADC front end."""
+        return self._estimator.completed_pendulum_adc_wrap_count
+
+    @property
     def state(self):
         """Return the native canonical state for parity diagnostics."""
         return tuple(self._estimator.state)

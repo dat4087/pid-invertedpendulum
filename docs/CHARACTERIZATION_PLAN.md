@@ -212,6 +212,63 @@ estimator's initialized revolution branch and recover bounded angle/velocity or
 invalidate. Physical validation still requires an independent angle reference;
 raw potentiometer data cannot reveal an absolute revolution offset.
 
+Replaying the current deployable estimator over both original PEN-009 raw
+captures provides a stronger offline check before collecting more data. The
+first 6,000-sample trace remained valid, with 100 rejected corrections and a
+maximum rejection run of 10. The second trace produced 1,047 rejected
+corrections, 275 invalid samples, and 32 completed reacquisitions. None changed
+the internally selected branch by pi radians or more, but five recovery
+position changes exceeded 1 radian and two recovered rates exceeded the
+controller's 15 rad/s envelope, peaking at 21.73 rad/s. The latest estimator
+therefore passes internal branch-continuity checks on this evidence but does
+not yet pass every physical-plausibility check. Because the trace lacks an
+independent angle reference, these events cannot be labeled as correct motion
+or false recovery; conservative rate qualification should be added before
+hardware swing-up commissioning.
+
+The resulting qualification retains the six-sample continuity rule and adds a
+0.5 rad maximum disagreement between the first candidate and propagated state,
+plus a 15 rad/s maximum recovered rate. The bounds retain every recovery in the
+seven prior coupled-excitation logs: the affected -2.5, +3, -4, and incomplete
++5 degree traces still recover in 6--12 samples. On PEN-009 capture 002,
+completed recoveries fall from 32 to 16, no accepted recovered rate exceeds
+15 rad/s, and no internal branch change reaches pi radians. Ambiguous evidence
+now leaves the estimator invalid for longer rather than forcing a weakly
+supported state reset. The remaining absolute-revolution limitation still
+requires independent truth if it must be resolved experimentally.
+
+PEN-007 closes that qualitative-truth gap with two motor-free guided captures.
+Each begins and ends at down with 3 s stationary holds and contains five
+continuously counted revolutions without reversal. Down toward 9 o'clock is
+positive estimator motion; down toward 3 o'clock is negative. The estimator
+capture records raw ADC, unwrapped state, innovation/gate, rejection run,
+prediction validity, reacquisition progress, and completed recovery count at
+200 Hz. `pixi run monotonic-rotation-analysis` requires the cyclic front-end
+change to agree with signed `5 * 2*pi` within 0.5 rad, exactly five confirmed
+wraps, no step of pi or more, and no opposite step beyond 0.06 rad. It retains
+EKF monotonicity and rate metrics as diagnostics. Video or observed turn count
+supplies the monotonic physical premise; the potentiometer cannot supply that
+premise about itself.
+
+The positive five-turn capture `monotonic-rotation-positive-003` disproved the
+assumption that rail exclusion plus nearest-model-branch selection was enough.
+Its raw trace contains five smooth descending track ramps, but every gap also
+contains low-rail samples followed by arbitrary intermediate codes before
+stable high-rail reentry. The former estimator finished only 0.085 rad from
+its starting branch instead of advancing approximately `10*pi` rad.
+
+The ADC front end now owns cyclic topology. A direction-qualified endpoint
+approach enters an explicit gap state; arbitrary codes are withheld from the
+estimator; six consecutive samples at the opposite endpoint confirm a wrap;
+and stable return to the source endpoint confirms an in-gap reversal without
+changing the turn count. Endpoint hysteresis prevents stationary rail noise
+from immediately creating the opposite wrap. Replaying capture 003 recognizes
+exactly five wraps and reconstructs 31.508 rad versus 31.416 rad expected,
+with no opposite cyclic step above 0.06 rad and no step of pi or more. This
+front-end result, rather than EKF behavior under hand-applied torque absent
+from the plant model, is the PEN-007 topology acceptance criterion. A matching
+negative-direction physical capture remains required.
+
 The calibration profile must store the raw-to-wrapped-angle mapping, polarity,
 valid sectors, dead-zone hysteresis, noise model, maximum trustworthy angular
 rate, and reset behavior. During an invalid sector the estimator may propagate

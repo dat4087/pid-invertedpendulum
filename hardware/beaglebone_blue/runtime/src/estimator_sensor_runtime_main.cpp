@@ -32,6 +32,12 @@ struct EstimatorRecord {
     std::array<double, 16> covariance {};
     bool pendulum_measurement_accepted = false;
     std::uint64_t rejected_pendulum_measurement_count = 0;
+    double pendulum_innovation_rad = 0.0;
+    double pendulum_innovation_gate_rad = 0.0;
+    std::uint64_t consecutive_pendulum_rejections = 0;
+    bool pendulum_prediction_valid = false;
+    std::uint64_t pendulum_reacquisition_progress = 0;
+    std::uint64_t completed_pendulum_reacquisitions = 0;
 };
 
 /// Add nanoseconds to a normalized absolute CLOCK_MONOTONIC release.
@@ -153,7 +159,19 @@ void write_record(const EstimatorRecord& record)
     std::cout << "],\"pendulum_measurement_accepted\":"
               << (record.pendulum_measurement_accepted ? "true" : "false")
               << ",\"rejected_pendulum_measurement_count\":"
-              << record.rejected_pendulum_measurement_count << "}\n";
+              << record.rejected_pendulum_measurement_count
+              << ",\"pendulum_innovation_rad\":"
+              << record.pendulum_innovation_rad
+              << ",\"pendulum_innovation_gate_rad\":"
+              << record.pendulum_innovation_gate_rad
+              << ",\"consecutive_pendulum_rejections\":"
+              << record.consecutive_pendulum_rejections
+              << ",\"pendulum_prediction_valid\":"
+              << (record.pendulum_prediction_valid ? "true" : "false")
+              << ",\"pendulum_reacquisition_progress\":"
+              << record.pendulum_reacquisition_progress
+              << ",\"completed_pendulum_reacquisitions\":"
+              << record.completed_pendulum_reacquisitions << "}\n";
 }
 
 /// Run the bounded sensor-only acquisition and estimator evaluation.
@@ -204,6 +222,18 @@ int run(const int duration_s)
             estimator.last_pendulum_measurement_accepted();
         record.rejected_pendulum_measurement_count =
             estimator.rejected_pendulum_measurement_count();
+        record.pendulum_innovation_rad =
+            estimator.last_pendulum_innovation_rad();
+        record.pendulum_innovation_gate_rad =
+            estimator.last_pendulum_innovation_gate_rad();
+        record.consecutive_pendulum_rejections =
+            estimator.consecutive_pendulum_rejection_count();
+        record.pendulum_prediction_valid =
+            estimator.pendulum_prediction_valid();
+        record.pendulum_reacquisition_progress =
+            estimator.pendulum_reacquisition_progress();
+        record.completed_pendulum_reacquisitions =
+            estimator.completed_pendulum_reacquisition_count();
         records.push_back(record);
         release = add_ns(release, period_ns);
     }

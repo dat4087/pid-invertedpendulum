@@ -301,7 +301,12 @@ class NonlinearModelStateEstimator:
         maximum_consecutive_pendulum_rejections=20,
         pendulum_reacquisition_samples=6,
         maximum_pendulum_reacquisition_step_rad=0.15,
+        maximum_pendulum_reacquisition_prediction_error_rad=0.5,
+        maximum_pendulum_reacquisition_rate_rad_s=15.0,
         pendulum_reacquisition_endpoint_guard_counts=32,
+        pendulum_cyclic_approach_counts=32,
+        pendulum_cyclic_endpoint_band_counts=256,
+        pendulum_cyclic_reentry_samples=6,
     ):
         self.parameters = sensor_parameters or SensorParameters()
         self.plant_parameters = plant_parameters or MechanicalParameters()
@@ -341,6 +346,10 @@ class NonlinearModelStateEstimator:
             raise ValueError("reacquisition requires at least two samples")
         if maximum_pendulum_reacquisition_step_rad <= 0.0:
             raise ValueError("reacquisition step limit must be positive")
+        if maximum_pendulum_reacquisition_prediction_error_rad <= 0.0:
+            raise ValueError("reacquisition prediction error must be positive")
+        if maximum_pendulum_reacquisition_rate_rad_s <= 0.0:
+            raise ValueError("reacquisition rate limit must be positive")
         maximum_adc_count = (1 << self.parameters.adc_bits) - 1
         if (
             not 0
@@ -355,9 +364,30 @@ class NonlinearModelStateEstimator:
         self.maximum_pendulum_reacquisition_step_rad = (
             maximum_pendulum_reacquisition_step_rad
         )
+        self.maximum_pendulum_reacquisition_prediction_error_rad = (
+            maximum_pendulum_reacquisition_prediction_error_rad
+        )
+        self.maximum_pendulum_reacquisition_rate_rad_s = (
+            maximum_pendulum_reacquisition_rate_rad_s
+        )
         self.pendulum_reacquisition_endpoint_guard_counts = int(
             pendulum_reacquisition_endpoint_guard_counts
         )
+        if not 0 < pendulum_cyclic_endpoint_band_counts < maximum_adc_count // 2:
+            raise ValueError("cyclic endpoint band is outside ADC range")
+        if (
+            not 0
+            < pendulum_cyclic_approach_counts
+            <= pendulum_cyclic_endpoint_band_counts
+        ):
+            raise ValueError("cyclic approach threshold exceeds endpoint band")
+        if pendulum_cyclic_reentry_samples < 2:
+            raise ValueError("cyclic reentry requires at least two samples")
+        self.pendulum_cyclic_endpoint_band_counts = int(
+            pendulum_cyclic_endpoint_band_counts
+        )
+        self.pendulum_cyclic_approach_counts = int(pendulum_cyclic_approach_counts)
+        self.pendulum_cyclic_reentry_samples = int(pendulum_cyclic_reentry_samples)
         self._plant = ReducedFurutaPlant(self.plant_parameters)
         self._motor = QuasiStaticMotor(self.motor_parameters)
         self.reset()
@@ -379,6 +409,19 @@ class NonlinearModelStateEstimator:
         self.completed_pendulum_reacquisition_count = 0
         self._reacquisition_positions = []
         self._reacquisition_elapsed_s = 0.0
+        # The potentiometer has no trustworthy codes while its wiper traverses
+        # the electrical gap.  Keep cyclic topology here, ahead of Kalman
+        # correction: the mechanical predictor must not be asked to guess which
+        # revolution a stable post-gap measurement belongs to.
+        self._pendulum_adc_last_count = None
+        self._pendulum_adc_direction = 0
+        self._pendulum_adc_gap_direction = 0
+        self._pendulum_adc_reentry_count = 0
+        self._pendulum_adc_gap_departed_source = False
+        self._pendulum_adc_blocked_endpoint = 0
+        self._pendulum_adc_turns = 0
+        self.completed_pendulum_adc_wrap_count = 0
+        self.last_pendulum_adc_position_rad = None
 
     @property
     def covariance(self):
@@ -402,21 +445,137 @@ class NonlinearModelStateEstimator:
         """Return the shortest angular innovation around ``reference``."""
         return math.atan2(math.sin(value - reference), math.cos(value - reference))
 
-    def _decode_positions(self, sample):
-        """Decode arm position and the principal pendulum measurement branch."""
+    def _decode_cyclic_pendulum(self, adc_count):
+        """Validate one cyclic ADC code and return its continuous angle.
+
+        A validated approach to an endpoint starts a gap crossing.  All codes
+        are then ignored until several consecutive samples occupy the opposite
+        endpoint band.  This hysteresis rejects the arbitrary intermediate
+        values observed on hardware and changes the revolution count exactly
+        once per confirmed crossing.
+        """
         p = self.parameters
-        arm = (
-            p.encoder_sign
-            * sample.arm_encoder_count
-            * 2.0
-            * math.pi
-            / p.encoder_counts_per_revolution
-        )
-        fraction = sample.pendulum_adc_count / ((1 << p.adc_bits) - 1)
-        pendulum = p.pendulum_sign * (
+        maximum = (1 << p.adc_bits) - 1
+        band = self.pendulum_cyclic_endpoint_band_counts
+        approach = self.pendulum_cyclic_approach_counts
+        low = adc_count <= band
+        high = adc_count >= maximum - band
+        low_approach = adc_count <= approach
+        high_approach = adc_count >= maximum - approach
+
+        if self._pendulum_adc_last_count is None:
+            # Starting at an endpoint (the normal hanging-down calibration)
+            # provides no approach direction.  Block that endpoint until the
+            # wiper has demonstrably moved onto the central track.
+            self._pendulum_adc_blocked_endpoint = 1 if high else (-1 if low else 0)
+
+        if self._pendulum_adc_gap_direction:
+            at_destination = high if self._pendulum_adc_gap_direction > 0 else low
+            at_source = low if self._pendulum_adc_gap_direction > 0 else high
+            if at_source and not self._pendulum_adc_gap_departed_source:
+                # Merely reaching a track endpoint is not proof of entering
+                # the gap; a physical turnaround remains a valid measurement.
+                self._pendulum_adc_last_count = adc_count
+                fraction = adc_count / maximum
+                branch = p.pendulum_sign * (
+                    p.pendulum_track_start_rad
+                    + fraction * p.pendulum_electrical_span_rad
+                )
+                self.last_pendulum_adc_position_rad = (
+                    branch + self._pendulum_adc_turns * 2.0 * math.pi
+                )
+                return self.last_pendulum_adc_position_rad
+            if not at_source:
+                self._pendulum_adc_gap_departed_source = True
+            self._pendulum_adc_reentry_count = (
+                self._pendulum_adc_reentry_count + 1
+                if at_destination
+                or (at_source and self._pendulum_adc_gap_departed_source)
+                else 0
+            )
+            if self._pendulum_adc_reentry_count < self.pendulum_cyclic_reentry_samples:
+                self.last_pendulum_adc_position_rad = None
+                return None
+            if at_source:
+                # Motion reversed while the wiper was in the gap.  Return to
+                # the same revolution instead of waiting forever for the
+                # opposite endpoint or inventing a completed turn.
+                self._pendulum_adc_gap_direction = 0
+                self._pendulum_adc_reentry_count = 0
+                self._pendulum_adc_gap_departed_source = False
+                self._pendulum_adc_direction = 0
+                # A reversal confirmed at the source may reverse again before
+                # leaving the endpoint band.  Mark it for shallow rearming;
+                # ordinary startup/reentry blocks require the central track.
+                self._pendulum_adc_blocked_endpoint = -2 if low else 2
+            else:
+                self._pendulum_adc_turns += self._pendulum_adc_gap_direction
+                self.completed_pendulum_adc_wrap_count += 1
+                self._pendulum_adc_gap_direction = 0
+                self._pendulum_adc_reentry_count = 0
+                self._pendulum_adc_gap_departed_source = False
+                self._pendulum_adc_direction = 0
+                self._pendulum_adc_blocked_endpoint = 1 if high else -1
+        elif self._pendulum_adc_last_count is not None:
+            shallow_high_rearmed = (
+                self._pendulum_adc_blocked_endpoint == 2
+                and adc_count < maximum - band // 2
+            )
+            shallow_low_rearmed = (
+                self._pendulum_adc_blocked_endpoint == -2 and adc_count > band // 2
+            )
+            central_high_rearmed = (
+                self._pendulum_adc_blocked_endpoint == 1
+                and adc_count < maximum - 2 * band
+            )
+            central_low_rearmed = (
+                self._pendulum_adc_blocked_endpoint == -1 and adc_count > 2 * band
+            )
+            if any(
+                (
+                    shallow_high_rearmed,
+                    shallow_low_rearmed,
+                    central_high_rearmed,
+                    central_low_rearmed,
+                )
+            ):
+                self._pendulum_adc_blocked_endpoint = 0
+            delta = adc_count - self._pendulum_adc_last_count
+            # Normal on-track movement is only a few counts per 5 ms sample.
+            # A 128-count ceiling prevents a gap artifact from establishing a
+            # false direction while still allowing fast physical rotation.
+            if 2 <= abs(delta) <= 128:
+                self._pendulum_adc_direction = 1 if delta > 0 else -1
+            if (
+                low_approach
+                and self._pendulum_adc_direction < 0
+                and self._pendulum_adc_blocked_endpoint >= 0
+            ):
+                self._pendulum_adc_gap_direction = 1
+                self._pendulum_adc_reentry_count = 0
+                self._pendulum_adc_gap_departed_source = False
+                self.last_pendulum_adc_position_rad = None
+                return None
+            if (
+                high_approach
+                and self._pendulum_adc_direction > 0
+                and self._pendulum_adc_blocked_endpoint <= 0
+            ):
+                self._pendulum_adc_gap_direction = -1
+                self._pendulum_adc_reentry_count = 0
+                self._pendulum_adc_gap_departed_source = False
+                self.last_pendulum_adc_position_rad = None
+                return None
+
+        self._pendulum_adc_last_count = adc_count
+        fraction = adc_count / maximum
+        branch = p.pendulum_sign * (
             p.pendulum_track_start_rad + fraction * p.pendulum_electrical_span_rad
         )
-        return arm, pendulum
+        self.last_pendulum_adc_position_rad = (
+            branch + self._pendulum_adc_turns * 2.0 * math.pi
+        )
+        return self.last_pendulum_adc_position_rad
 
     def _derivative(self, state):
         """Evaluate nonlinear dynamics under the previously applied action."""
@@ -471,13 +630,21 @@ class NonlinearModelStateEstimator:
             self._reacquisition_positions.clear()
             self._reacquisition_elapsed_s = 0.0
             return False
-        reference = (
-            self._reacquisition_positions[-1]
-            if self._reacquisition_positions
-            else self._state[1]
-        )
-        turns = round((reference - branch) / (2.0 * math.pi))
-        position = branch + turns * 2.0 * math.pi
+        # ``branch`` is already continuous: cyclic topology and revolution
+        # count belong to the ADC front end, not model-based reacquisition.
+        position = branch
+        if (
+            not self._reacquisition_positions
+            and self.completed_pendulum_adc_wrap_count == 0
+            and abs(position - self._state[1])
+            > self.maximum_pendulum_reacquisition_prediction_error_rad
+        ):
+            # Before the first confirmed cyclic crossing, a distant isolated
+            # branch still lacks topological evidence and remains ambiguous.
+            self._reacquisition_elapsed_s = 0.0
+            return False
+        # After a confirmed crossing, the decoder has established the physical
+        # branch and may safely recover from a large unmodelled disturbance.
         if (
             self._reacquisition_positions
             and abs(position - self._reacquisition_positions[-1])
@@ -492,8 +659,13 @@ class NonlinearModelStateEstimator:
         if len(self._reacquisition_positions) < self.pendulum_reacquisition_samples:
             return False
         duration = self._reacquisition_elapsed_s
+        recovered_rate = (position - self._reacquisition_positions[0]) / duration
+        if abs(recovered_rate) > self.maximum_pendulum_reacquisition_rate_rad_s:
+            self._reacquisition_positions = [position]
+            self._reacquisition_elapsed_s = 0.0
+            return False
         self._state[1] = position
-        self._state[3] = (position - self._reacquisition_positions[0]) / duration
+        self._state[3] = recovered_rate
         for axis in (1, 3):
             self._covariance[axis, :] = 0.0
             self._covariance[:, axis] = 0.0
@@ -517,9 +689,43 @@ class NonlinearModelStateEstimator:
             if not math.isfinite(elapsed_s) or elapsed_s <= 0.0:
                 raise ValueError("sample timestamps must increase monotonically")
         self._previous_timestamp_ns = sample.timestamp_ns
-        arm, pendulum_branch = self._decode_positions(sample)
         arm_valid = bool(sample.validity & Validity.ARM_ENCODER)
-        pendulum_measured = bool(sample.validity & Validity.PENDULUM_ADC)
+        pendulum_read = bool(sample.validity & Validity.PENDULUM_ADC)
+        p = self.parameters
+        arm = (
+            p.encoder_sign
+            * sample.arm_encoder_count
+            * 2.0
+            * math.pi
+            / p.encoder_counts_per_revolution
+        )
+        pendulum_branch = (
+            self._decode_cyclic_pendulum(sample.pendulum_adc_count)
+            if pendulum_read
+            else None
+        )
+        if not pendulum_read and not self._pendulum_adc_gap_direction:
+            maximum = (1 << p.adc_bits) - 1
+            band = self.pendulum_cyclic_endpoint_band_counts
+            if (
+                self._pendulum_adc_last_count is not None
+                and self._pendulum_adc_last_count <= band
+                and self._pendulum_adc_direction < 0
+            ):
+                self._pendulum_adc_gap_direction = 1
+            elif (
+                self._pendulum_adc_last_count is not None
+                and self._pendulum_adc_last_count >= maximum - band
+                and self._pendulum_adc_direction > 0
+            ):
+                self._pendulum_adc_gap_direction = -1
+        if not pendulum_read and self._pendulum_adc_gap_direction:
+            # Simulation and future hardware diagnostics may explicitly flag
+            # an invalid ADC sample.  Such a flag proves departure from the
+            # source endpoint without assigning meaning to the numeric code.
+            self._pendulum_adc_gap_departed_source = True
+            self._pendulum_adc_reentry_count = 0
+        pendulum_measured = pendulum_read and pendulum_branch is not None
         self.last_pendulum_measurement_accepted = False
 
         if self._state is None:
@@ -545,9 +751,8 @@ class NonlinearModelStateEstimator:
                     0, arm, self._measurement_covariance[0], angular=False
                 )
             if pendulum_measured and self.pendulum_prediction_valid:
-                turns = round((self._state[1] - pendulum_branch) / (2.0 * math.pi))
-                pendulum = pendulum_branch + turns * 2.0 * math.pi
-                innovation = self._wrapped_error(pendulum, self._state[1])
+                pendulum = pendulum_branch
+                innovation = pendulum - self._state[1]
                 innovation_std = math.sqrt(
                     max(
                         0.0,
@@ -562,7 +767,7 @@ class NonlinearModelStateEstimator:
                 self.last_pendulum_innovation_gate_rad = gate
                 if abs(innovation) <= gate:
                     self._correct_scalar(
-                        1, pendulum, self._measurement_covariance[1], angular=True
+                        1, pendulum, self._measurement_covariance[1], angular=False
                     )
                     self.last_pendulum_measurement_accepted = True
                     self.consecutive_pendulum_rejection_count = 0

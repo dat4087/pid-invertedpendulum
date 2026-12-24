@@ -87,7 +87,7 @@ void upper_track_samples_restore_expired_pendulum_prediction()
     assert(!estimator.pendulum_prediction_valid());
     EstimatedState recovered {};
     for (std::uint64_t sequence = 22; sequence <= 27; ++sequence) {
-        recovered = estimator.update(sample(sequence, 3933), 0.005);
+        recovered = estimator.update(sample(sequence, 2000), 0.005);
         if (sequence < 27) {
             assert(estimator.pendulum_reacquisition_progress() ==
                    sequence - 21);
@@ -100,6 +100,39 @@ void upper_track_samples_restore_expired_pendulum_prediction()
     assert(has_validity(recovered.validity, Validity::pendulum_position));
 }
 
+/// Refuse a coherent sequence that begins too far from propagated position.
+void reacquisition_rejects_prediction_discontinuity()
+{
+    NonlinearStateEstimator estimator;
+    estimator.update(sample(1, 2000), 0.005);
+    for (std::uint64_t sequence = 2; sequence <= 27; ++sequence) {
+        estimator.update(sample(sequence, 3933), 0.005);
+    }
+    assert(!estimator.pendulum_prediction_valid());
+    assert(estimator.pendulum_reacquisition_progress() == 0);
+    assert(estimator.completed_pendulum_reacquisition_count() == 0);
+}
+
+/// Refuse a continuous ADC sequence whose recovered rate exceeds its bound.
+void reacquisition_rejects_implausible_rate()
+{
+    NonlinearStateEstimatorConfig config {};
+    config.maximum_pendulum_reacquisition_rate_rad_s = 0.05;
+    NonlinearStateEstimator estimator(config);
+    estimator.update(sample(1, 3933), 0.005);
+    for (std::uint64_t sequence = 2; sequence <= 21; ++sequence) {
+        estimator.update(sample(sequence, 2000), 0.005);
+    }
+    for (std::uint64_t sequence = 22; sequence <= 27; ++sequence) {
+        estimator.update(sample(sequence,
+                                static_cast<std::uint16_t>(3933 - sequence + 22)),
+                         0.005);
+    }
+    assert(!estimator.pendulum_prediction_valid());
+    assert(estimator.pendulum_reacquisition_progress() == 1);
+    assert(estimator.completed_pendulum_reacquisition_count() == 0);
+}
+
 } // namespace
 
 /// Run allocation-free estimator smoke tests on every native target platform.
@@ -109,5 +142,7 @@ int main()
     implausible_adc_is_rejected_without_losing_prediction();
     encoder_anchor_rejects_model_invented_arm_motion();
     upper_track_samples_restore_expired_pendulum_prediction();
+    reacquisition_rejects_prediction_discontinuity();
+    reacquisition_rejects_implausible_rate();
     return 0;
 }

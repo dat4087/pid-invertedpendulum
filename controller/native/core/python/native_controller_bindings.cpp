@@ -254,6 +254,9 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
         .def_property_readonly(
             "completed_pendulum_reacquisition_count",
             &NonlinearStateEstimator::completed_pendulum_reacquisition_count)
+        .def_property_readonly(
+            "completed_pendulum_adc_wrap_count",
+            &NonlinearStateEstimator::completed_pendulum_adc_wrap_count)
         .def_property_readonly("state", &NonlinearStateEstimator::state)
         .def_property_readonly("covariance",
                                &NonlinearStateEstimator::covariance);

@@ -140,6 +140,18 @@ cmd = "python -m pidpendulum.pen009_analysis"
 env = { PYTHONPATH = "python" }
 description = "Analyze read-only 200 Hz pendulum ADC gap captures"
 
+[tasks.pen009-estimator-replay]
+cmd = "python -m pidpendulum.pen009_estimator_replay"
+env = { PYTHONPATH = "python:build/host/python" }
+depends-on = ["build-host"]
+description = "Replay current native estimator over raw PEN-009 captures"
+
+[tasks.monotonic-rotation-analysis]
+cmd = "python -m pidpendulum.monotonic_rotation_analysis"
+env = { PYTHONPATH = "python:build/host/python" }
+depends-on = ["build-host"]
+description = "Check guided one-direction pendulum rotation evidence"
+
 [tasks.estimator-capture-replay]
 cmd = "python -m pidpendulum.estimator_capture_replay"
 env = { PYTHONPATH = "python:build/host/python" }

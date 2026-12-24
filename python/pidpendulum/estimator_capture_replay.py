@@ -38,8 +38,20 @@ def load_estimator_capture(path):
         "pendulum_measurement_accepted",
         "rejected_pendulum_measurement_count",
     }
+    optional_diagnostics = {
+        "pendulum_innovation_rad",
+        "pendulum_innovation_gate_rad",
+        "consecutive_pendulum_rejections",
+        "pendulum_prediction_valid",
+        "pendulum_reacquisition_progress",
+        "completed_pendulum_reacquisitions",
+    }
     for index, record in enumerate(records):
-        if set(record) != required or record["type"] != "estimator_sensor_sample":
+        keys = set(record)
+        if (
+            keys not in (required, required | optional_diagnostics)
+            or record["type"] != "estimator_sensor_sample"
+        ):
             raise ValueError(f"invalid estimator capture record at index {index}")
         raw = record["raw"]
         if raw["sequence"] != index + 1:
