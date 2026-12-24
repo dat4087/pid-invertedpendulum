@@ -70,6 +70,78 @@ def test_lossless_energy_is_conserved():
     assert abs(plant.energy_j() - initial) < 1e-9
 
 
+def test_equations_match_upright_zero_furuta_reference_coordinates():
+    """Cross-check every nonlinear term against an independent convention.
+
+    Many published Furuta models call the upright position zero.  This project
+    instead calls the hanging position zero, so a superficial comparison makes
+    the cross-inertia and gravity signs look different.  Evaluate the published
+    scalar equations in ``q = pi - alpha`` coordinates, transform their result
+    back, and compare at a deliberately dynamic state.  Writing the reference
+    equations out here, rather than calling plant helpers, protects the mass,
+    Coriolis, centrifugal, gravity, damping, and input signs independently.
+    """
+    parameters = MechanicalParameters(pendulum_coulomb_friction_n_m=0.0)
+    plant = ReducedFurutaPlant(parameters)
+    state = np.array([0.4, 1.1, -3.2, 4.7])
+    motor_torque = 0.083
+
+    arm_inertia = (
+        parameters.arm_inertia_kg_m2
+        + parameters.pendulum_mass_kg * parameters.arm_radius_m**2
+    )
+    pendulum_inertia = parameters.pendulum_pivot_inertia_kg_m2
+    coupling = (
+        parameters.pendulum_mass_kg
+        * parameters.arm_radius_m
+        * parameters.pendulum_com_m
+    )
+    gravity = (
+        parameters.pendulum_mass_kg
+        * parameters.gravity_m_s2
+        * parameters.pendulum_com_m
+    )
+
+    # Reference q is zero upright and increases opposite to project alpha.
+    q = math.pi - state[1]
+    q_dot = -state[3]
+    sine = math.sin(q)
+    cosine = math.cos(q)
+    reference_mass = np.array(
+        [
+            [
+                arm_inertia + pendulum_inertia * sine**2,
+                coupling * cosine,
+            ],
+            [coupling * cosine, pendulum_inertia],
+        ]
+    )
+    reference_rhs = np.array(
+        [
+            motor_torque
+            - parameters.arm_viscous_friction_n_m_s * state[2]
+            - 2.0
+            * pendulum_inertia
+            * sine
+            * cosine
+            * state[2]
+            * q_dot
+            + coupling * sine * q_dot**2,
+            pendulum_inertia * cosine * sine * state[2] ** 2
+            + gravity * sine
+            - parameters.pendulum_viscous_friction_n_m_s * q_dot,
+        ]
+    )
+    theta_ddot, q_ddot = np.linalg.solve(reference_mass, reference_rhs)
+    transformed_reference = np.array(
+        [state[2], state[3], theta_ddot, -q_ddot]
+    )
+
+    assert plant.derivative(state, motor_torque) == pytest.approx(
+        transformed_reference, abs=1e-12
+    )
+
+
 def test_regularized_coulomb_torque_opposes_pendulum_motion():
     """Protect measured dry-friction sign, magnitude, and zero-speed symmetry."""
     parameters = MechanicalParameters(

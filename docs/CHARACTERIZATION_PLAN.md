@@ -1143,3 +1143,41 @@ CAPTURE, and therefore did not exercise BALANCE. This physically validates the
 reanchor behavior and complete bounded lifecycle, but contradicts the nominal
 simulation's predicted 20% capture. Analyze energy-transfer/model mismatch
 before changing the hardware authority envelope.
+
+#### 10.1.1 Physical-versus-simulated energy-transfer fit
+
+Turning-point comparison on the complete nine-second trace shows the hardware
+reaching 0.72 rad at 1.10 s, 1.07 rad at 2.89 s, 1.39 rad at 4.88 s, and a
+plateau near 1.53 rad after 6.6 s. The nominal simulation reaches 1.20 rad by
+1.07 s, 1.89 rad by 2.83 s, and 2.51 rad by 5.45 s before capture. Bus voltage
+cannot explain the shortfall: hardware measured mostly above the simulation's
+fixed 7.4 V assumption.
+
+A read-only sensitivity fit using 8.0 V and the existing robustness
+`motor_torque_scale` places the best tested amplitude-growth match near 0.35,
+with 0.076 rad turning-amplitude RMSE. That case predicts 19.67 rad/s peak
+pendulum rate versus 19.54 rad/s measured, but 6.43 rad/s peak arm rate versus
+5.27 rad/s measured. The result is consistent with the model's explicitly
+unmodeled gearbox efficiency/loss, but one closed-loop trace cannot separate
+effective torque, arm loss, backlash, and state-estimation error. Therefore
+0.35 is a provisional controller-design sensitivity, not a promoted motor or
+plant parameter.
+
+A stricter logged-input replay used the exact 200 Hz duty sequence, measured
+battery voltage, measured initial estimate, and a 70/30 chronological
+train/holdout split. A deterministic coarse grid over effective torque and both
+friction scales selected 0.30 torque, 1.5 arm-friction, and 1.5
+pendulum-friction scales. Full-resolution 0.25 ms validation remained poor:
+training RMSE was 0.177 rad arm/0.790 rad pendulum, while untouched holdout RMSE
+grew to 0.347/1.087 rad. Final simulated pendulum displacement was 0.145 rad
+versus 1.278 rad measured. Therefore the 0.35 turning-envelope match is not a
+predictive time-domain model; phase, backlash/compliance, torque asymmetry, or
+state-estimate-versus-truth effects remain material.
+
+With that sensitivity, the current 0.4 energy gain does not capture at 20--50%
+duty caps; caps above about 40% are inactive because the energy law requests
+less. A 0.6 gain creates capture attempts around 6--7 s but the tested cases
+subsequently enter FAULT or lose capture near the current rate envelope.
+Higher gains are non-monotonic. Do not infer a safe next hardware duty merely
+by dividing 20% by the fitted scale. Retune energy shaping, capture, and safety
+together against the provisional efficiency range first.

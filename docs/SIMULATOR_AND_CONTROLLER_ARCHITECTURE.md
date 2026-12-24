@@ -761,6 +761,63 @@ irrelevant. Arbitrary finite, off-axis weights require a full inertia-tensor
 derivation; merely changing scalar $J_p$ is then insufficient because their
 orientation also changes base-axis inertia and coupling.
 
+#### 7.2.1 Independent Furuta-equation audit
+
+A December 2026 audit compared this implementation with two independent
+MATLAB/Simulink Furuta models: `feippolito/Furuta-Simulation` and
+`AngeloDamante/Furuta_pendulum`. Those references define zero pendulum angle at
+upright. Substituting their coordinate $q=\pi-\alpha$ into their published
+Euler--Lagrange equations reproduces this section's mass matrix and every
+velocity-coupling, gravity, damping, and motor-torque sign. A direct numerical
+comparison over 10,000 random states and torques agreed to
+`2.3e-13 rad/s^2`; `test_equations_match_upright_zero_furuta_reference_coordinates`
+retains a readable independent-form regression. The lossless energy test and
+finite-difference linearization tests also pass. The reduced nonlinear equation
+structure is therefore not the leading explanation for the measured swing-up
+mismatch.
+
+The audit instead exposes a parameter-model boundary. With the nominal motor
+constants and the bare-plate lower-bound arm inertia, the detached-arm model
+predicts `46.933 rad/s^2` per applied volt-duty. The retained Blue experiments
+measured direction-dependent gains of only `14.115/15.043 rad/s^2` detached and
+`6.415/5.896 rad/s^2` with the pendulum attached near hanging. The detached
+ratio is about 0.30--0.32 of the ideal prediction, independently consistent
+with the later roughly 0.35 swing-amplitude sensitivity. This agreement does
+not identify a 30% gearbox efficiency: the acceleration ratio jointly contains
+unmodeled reflected drivetrain inertia, gearbox loss, Coulomb friction,
+driver behavior, and direction asymmetry.
+
+The external references likewise use a composite measured system inertia or
+fit motor/friction coefficients; they do not combine an ideal gearbox with a
+known bare-arm lower bound and treat the result as identified. Our nominal
+coupled profile still does exactly that. Its `J_r` omits the hub, sensor body,
+mounting hardware, gears, and motor inertia reflected by $N^2$, while the motor
+model multiplies torque by the ideal 20:1 ratio. The existing lumped hardware
+fits remain intentionally separate because no current measurement can uniquely
+divide their acceleration gain into torque and inertia. Consequently the next
+model-identification step must promote a versioned *effective coupled drive*
+model, preserving direction-dependent gain and loss, rather than modifying the
+verified Furuta coupling equations or relabeling a fitted scalar as $K_t$.
+
+The paired experiments provide a stronger structural check than either gain
+alone. Averaging command directions, the measured attached-to-detached gain
+ratio is approximately `6.155 / 14.579 = 0.422`. At the hanging equilibrium,
+the Furuta mass matrix predicts the corresponding arm-acceleration ratio
+
+$$
+\frac{J_r}{A-C^2/B}=0.426,
+$$
+
+or `19.98 / 46.93` using the committed parameters. Agreement within about one
+percent is evidence that the pendulum's incremental inertia and coupling are
+represented well near hanging. Both absolute gains remain high by the same
+roughly threefold factor. This local comparison therefore points more strongly
+to a common effective-drive conversion/loss than to an error in coupled
+pendulum inertia. It does not eliminate reflected drivetrain inertia because
+the fitted gains and nominal inertias are not independently identifiable, but
+it makes a wholesale change to the mechanical equations particularly poorly
+supported.
+
 ### 7.3 Friction and rotation topology
 
 Begin with viscous friction. Add smooth Coulomb/Stribeck friction only after
@@ -2786,6 +2843,33 @@ the upright capture region. The nominal simulated 20% capture is therefore not
 reproduced by the characterized hardware. Subsequent work must compare logged
 command/phase/energy timing against replay and refine plant or drive assumptions
 before treating increased duty as the primary remedy.
+
+Turning-amplitude sensitivity identifies a provisional effective-drive scale
+near 0.35 when the simulated bus is set to 8.0 V. This does not mean motor
+torque constant is 35% of its SI estimate: the scalar also absorbs gearbox
+efficiency, gearbox friction/backlash, driver behavior, and remaining coupled
+plant error. It does expose an architectural omission already declared by the
+motor model: reduction ratio multiplies torque ideally, with no gearbox loss.
+The candidate reproduces measured peak pendulum rate closely but overpredicts
+arm rate, so it must remain an uncertainty case rather than replacing nominal
+parameters.
+
+Exact logged-input replay provides a stronger falsification test than matching
+turning amplitudes. Driving the nonlinear model with every measured duty and
+battery sample could not predict the held-out final 30% using effective torque
+plus arm/pendulum friction scales. Pendulum holdout RMSE exceeded 1 rad and the
+final displacement had the wrong magnitude. Consequently, the scalar
+efficiency candidate is useful only for conservative sensitivity analysis. It
+must not be installed as the nominal motor model or used alone to extrapolate a
+capture duty.
+
+Controller authority and energy gain are separate. Under the 0.35 candidate,
+raising only the duty ceiling above roughly 40% does not cause capture because
+the 0.4-gain energy law does not request the extra authority. Raising gain to
+0.6 produces capture attempts but violates the present closed-loop envelope in
+the tested cases. Future tuning must therefore sweep effective drive, energy
+gain, duty, capture thresholds, and rate guards jointly; a scalar duty increase
+is neither a model correction nor a demonstrated safe swing-up strategy.
 
 The
 release-rate case is only an impulse-like initial condition. Time-localized
