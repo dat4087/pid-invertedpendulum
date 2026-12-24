@@ -175,6 +175,10 @@ bool write_characterization_log(const std::string& path,
                            static_cast<unsigned long long>(queue.dropped())) > 0 &&
               success;
     success = std::fflush(stream) == 0 && success;
+    // A completed experiment is evidence, not disposable console output. Force
+    // the file through the kernel before reporting success so an immediate
+    // board reboot cannot turn an already-qualified log into a zero-byte file.
+    success = fsync(descriptor) == 0 && success;
     success = std::fclose(stream) == 0 && success;
     ready.store(false);
     return success;

@@ -663,6 +663,18 @@ for older evidence. These signals distinguish ordinary innovation rejection,
 expired prediction, and active reacquisition from a physical ADC dead-zone
 crossing.
 
+The first diagnostic -4 degree repeat completed but its log became a zero-byte
+file after the board rebooted before Linux committed delayed filesystem writes.
+The logger now calls `fsync` after its final flush and before reporting success.
+A second repeat produced a durable 711-record log and completed with no fault,
+abort, invalid pendulum sample, or dropped record. It contained 28 individual
+innovation rejections, but no more than 11 consecutively, so prediction never
+expired and reacquisition was not required. The largest innovation-to-gate
+ratio was 3.00 (0.0899 rad versus the 0.03 rad minimum gate at ADC count 3961).
+Together with the earlier six-sample recovery, this shows that ordinary dynamic
+model/sensor disagreement can reject corrections without a dead-zone crossing;
+state validity is withdrawn only after the configured 20 consecutive rejects.
+
 The first detached-arm powered qualification is separately allowlisted as
 `m1-arm-position-qualification-positive-v1`. It commands a fixed native 5
 degree minimum-jerk excursion over 1.5 seconds, returns over 1.5 seconds, and
