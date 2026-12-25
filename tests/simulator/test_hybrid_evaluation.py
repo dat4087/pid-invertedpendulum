@@ -71,6 +71,27 @@ def test_first_powered_envelope_captures_with_reduced_swing_authority():
     assert "native-swing-up-balance-hybrid" in result.controller_id
 
 
+def test_effective_v2_compensation_captures_and_balances_in_both_controllers():
+    """Require Python/native v2 capture after identified Coulomb compensation."""
+    config = load_hybrid_config("config/hybrid/hybrid_effective_v2.yaml")
+    observer = load_upright_observer_config("config/balance/upright_observer.yaml")
+    summaries = []
+    for implementation in ("python", "native"):
+        summary, _result, modes = run_hybrid_evaluation(
+            config, observer, controller_implementation=implementation
+        )
+        summaries.append(summary)
+        assert summary.accepted
+        assert summary.first_capture_time_s == pytest.approx(8.495)
+        assert summary.balance_duration_s >= config.minimum_balance_duration_s
+        assert summary.final_upright_error_rad < config.maximum_final_upright_error_rad
+        assert summary.peak_abs_modeled_current_a < config.maximum_peak_current_a
+        assert modes[-1] is ControllerMode.BALANCE
+    assert abs(
+        summaries[0].final_upright_error_rad - summaries[1].final_upright_error_rad
+    ) < math.radians(0.2)
+
+
 def test_hybrid_config_rejects_capture_hysteresis_reversal():
     """Prevent an exit boundary narrower than entry from causing mode chatter."""
     config = HybridEvaluationConfig(

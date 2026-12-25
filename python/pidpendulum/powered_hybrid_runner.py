@@ -2,15 +2,23 @@
 
 This module runs on the Blue beside the native daemon. Keeping lease renewal
 local avoids making motor authority depend on SSH latency. The native runtime
-still owns every real-time decision, the nine-second deadline, output limits,
-and fault response; this runner can only configure, start, renew, stop, and
-request shutdown through the bounded PDP/1 protocol.
+still owns every real-time decision, the 3,000-sample (15 control-second)
+deadline, output limits, and fault response; this runner can only configure,
+start, renew, stop, and request shutdown through the bounded PDP/1 protocol.
+
+``maximum_run_s`` is intentionally only a coarse wall-clock failsafe. Process
+startup, IPC service, logging, and a non-realtime Linux clock made a 15-second
+host deadline truncate one physical run after only 450 armed control samples.
+The wall guard must therefore exceed the native control-sample deadline; it
+does not extend motor authority because the native daemon independently stops
+after 3,000 armed releases.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import subprocess
 import time
 from pathlib import Path
@@ -45,7 +53,7 @@ def wait_for_state(client, expected, timeout_s=1.0):
     raise RuntimeError(f"native state did not become {expected}: {latest}")
 
 
-def summarize_log(path):
+def summarize_log(path, expected_recipe="powered-hybrid-effective-v2"):
     """Validate a complete log and return concise powered-run measurements."""
     records = [
         json.loads(line)
@@ -54,7 +62,7 @@ def summarize_log(path):
     ]
     if not records or records[0].get("type") != "metadata":
         raise RuntimeError("powered run log has no metadata")
-    if records[0].get("recipe_id") != "first-powered-hybrid-20pct-v1":
+    if records[0].get("recipe_id") != expected_recipe:
         raise RuntimeError("powered run log has an unexpected recipe")
     if records[-1] != {"type": "summary", "dropped_records": 0}:
         raise RuntimeError("powered run log is incomplete or dropped records")
@@ -67,6 +75,16 @@ def summarize_log(path):
     ]
     if not armed:
         return {"armed_samples": 0, "faults": 0, "peak_duty": 0.0}
+    required_raw_validity = 0x01 | 0x02  # E1 arm encoder and AI0 pendulum ADC.
+    if any(
+        int(record.get("raw_validity", 0)) & required_raw_validity
+        != required_raw_validity
+        for record in armed
+    ):
+        raise RuntimeError(
+            "powered run lacked required physical sensor validity; "
+            "refusing to report a no-I/O trace as hardware evidence"
+        )
     return {
         "armed_samples": len(armed),
         "faults": max(int(record["faults"]) for record in armed),
@@ -117,22 +135,42 @@ def run(arguments):
         client.start(1)
         wait_for_state(client, ARMED_STATE)
         renewal_sequence = 1
-        deadline = time.monotonic() + arguments.maximum_run_s
+        # The Blue image has exhibited a variable ratio between Python's
+        # monotonic clock and the native scheduler's raw clock. A wall deadline
+        # therefore truncated nominal 3,000-release runs after anywhere from
+        # 450 to 1,970 releases. Bound supervision by renewal transactions
+        # instead; the native daemon remains the authority for the exact 3,000
+        # armed-release deadline and exits independently of this client.
+        # Budget one transaction per nominal 5 ms control period. In normal
+        # operation the native 3,000-release deadline exits first; 15,000
+        # transactions for the 75-second guard merely bound a distorted-clock
+        # or stalled-control fallback without relying on Python elapsed time.
+        maximum_renewals = math.ceil(arguments.maximum_run_s / 0.005)
         daemon_disconnected = False
-        while time.monotonic() < deadline and process.poll() is None:
+        termination_reason = "renewal_limit"
+        completed_renewals = 0
+        final_status = None
+        for _ in range(maximum_renewals):
+            if process.poll() is not None:
+                termination_reason = "native_exit"
+                break
             # Renew before requesting telemetry so an unusually slow STATUS
             # response cannot consume the remaining lease margin.
             try:
                 client.renew(1, renewal_sequence)
                 renewal_sequence += 1
                 status = client.status()
+                completed_renewals += 1
+                final_status = status
             except (OSError, SupervisorProtocolError):
                 # A native fault or armed deadline closes IPC as part of its
                 # orderly safe exit. Defer interpretation to the durable log
                 # instead of obscuring that result with a client traceback.
                 daemon_disconnected = True
+                termination_reason = "ipc_disconnect"
                 break
             if status["state"] != ARMED_STATE:
+                termination_reason = f"state_{status['state']}"
                 break
             time.sleep(0.04)
         if daemon_disconnected:
@@ -146,6 +184,12 @@ def run(arguments):
         print(
             "POWERED_COMPLETE "
             + " ".join(f"{key}={value}" for key, value in summary.items()),
+            flush=True,
+        )
+        print(
+            "POWERED_RUNNER_STOP "
+            f"reason={termination_reason} renewals={completed_renewals} "
+            f"control_sequence={final_status.get('control_sequence', 'none') if final_status else 'none'}",
             flush=True,
         )
         return 0
@@ -185,12 +229,12 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--countdown-s", type=float, default=3.0)
-    parser.add_argument("--maximum-run-s", type=float, default=10.0)
+    parser.add_argument("--maximum-run-s", type=float, default=15.0)
     arguments = parser.parse_args(argv)
     if arguments.countdown_s < 0.0 or arguments.countdown_s > 10.0:
         parser.error("countdown must be between zero and ten seconds")
-    if arguments.maximum_run_s <= 0.0 or arguments.maximum_run_s > 10.0:
-        parser.error("maximum run must be in (0, 10] seconds")
+    if arguments.maximum_run_s < 15.0 or arguments.maximum_run_s > 90.0:
+        parser.error("maximum run wall guard must be in [15, 90] seconds")
     arguments.output.parent.mkdir(parents=True, exist_ok=True)
     return run(arguments)
 

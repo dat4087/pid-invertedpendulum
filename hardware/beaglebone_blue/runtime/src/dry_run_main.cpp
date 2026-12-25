@@ -1,3 +1,11 @@
+// Both powered recipes require the same physical backend and lifecycle. Keep a
+// single composition guard so a newly named recipe cannot silently fall back
+// to the no-I/O DryRunBackend, as the first v2 trial exposed.
+#if defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME) ||                          \
+    defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
+#define PIDPENDULUM_ANY_HYBRID_POWERED_RUNTIME 1
+#endif
+
 #include <pidpendulum/arm_position_excitation.hpp>
 #include <pidpendulum/encoder_anchored_estimator.hpp>
 #include <pidpendulum/hybrid_controller_profiles.hpp>
@@ -13,7 +21,7 @@
 
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
     defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME) ||                           \
-    defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME) ||                          \
+    defined(PIDPENDULUM_ANY_HYBRID_POWERED_RUNTIME) ||                      \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME) ||                           \
     defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
 #include <pidpendulum/characterization_backend.hpp>
@@ -90,7 +98,7 @@ Options parse_options(const int argc, char* argv[])
         } else if (argument == "--controller" && index + 1 < argc) {
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
     defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME) ||                           \
-    defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME) ||                          \
+    defined(PIDPENDULUM_ANY_HYBRID_POWERED_RUNTIME) ||                      \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME) ||                           \
     defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
             throw std::runtime_error(
@@ -382,19 +390,29 @@ int run(const Options& options)
     PosixMonotonicClock clock;
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
     defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME) ||                           \
-    defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME) ||                          \
+    defined(PIDPENDULUM_ANY_HYBRID_POWERED_RUNTIME) ||                      \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME) ||                           \
     defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
     constexpr const char* e1_position_path =
         "/sys/devices/platform/ocp/48300000.epwmss/48300180.eqep/position";
     BlueCharacterizationSensorApi sensors(e1_position_path);
 #if defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME) ||                           \
-    defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME) ||                          \
+    defined(PIDPENDULUM_ANY_HYBRID_POWERED_RUNTIME) ||                      \
     defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
     LibrobotcontrolMotorApi motor_api;
     BlueMotorBackend motor(motor_api, 1, -1);
+    constexpr double maximum_battery_voltage_v =
+#if defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
+        // The first corrected v2 run measured a repeatable 8.69 V regenerative
+        // transient. Keep it observable but inside a recipe-specific 9.0 V
+        // ceiling; all earlier qualification recipes retain their 8.5 V bound.
+        9.0;
+#else
+        8.5;
+#endif
     BlueCharacterizationBackend backend(
-        motor, sensors, CharacterizationBackendConfig {6.5, 8.5, 2});
+        motor, sensors,
+        CharacterizationBackendConfig {6.5, maximum_battery_voltage_v, 2});
 #else
     SensorOnlyBackend backend(sensors);
 #endif
@@ -402,7 +420,14 @@ int run(const Options& options)
         std::cerr << "supervised hardware backend initialization failed\n";
         return EXIT_FAILURE;
     }
-    NonlinearStateEstimator nonlinear_estimator;
+    NonlinearStateEstimatorConfig estimator_config {};
+#if defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
+    // Match the effective-drive v2 simulation identity. The first physical v2
+    // trace exposed that a default legacy electrical predictor rejects coherent
+    // ADC motion even while the v2 controller itself is selected.
+    estimator_config.use_characterized_drive = true;
+#endif
+    NonlinearStateEstimator nonlinear_estimator(estimator_config);
     EncoderAnchoredEstimator encoder_anchored_estimator;
 #if defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
     Estimator& estimator = encoder_anchored_estimator;
@@ -444,7 +469,12 @@ int run(const Options& options)
         nominal_hybrid_shadow_controller();
     SwingUpBalanceController powered_hybrid_controller =
         first_powered_hybrid_controller();
-#if defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
+    SwingUpBalanceController powered_hybrid_effective_v2_controller_instance =
+        powered_hybrid_effective_v2_controller();
+#if defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
+    Controller& selected_controller =
+        powered_hybrid_effective_v2_controller_instance;
+#elif defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
     Controller& selected_controller = powered_hybrid_controller;
 #elif defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
     Controller& selected_controller = hybrid_shadow_controller;
@@ -460,7 +490,7 @@ int run(const Options& options)
 #endif
     StateSafetySupervisor safety(SafetyPolicy {
 #if defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME) ||                           \
-    defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
+    defined(PIDPENDULUM_ANY_HYBRID_POWERED_RUNTIME)
         // Swing-up tolerates a positions-only warm-up sample. Capture still
         // requires both rate-validity bits inside the controller itself.
         Validity::arm_position | Validity::pendulum_position,
@@ -477,9 +507,8 @@ int run(const Options& options)
         options.runtime.maximum_pendulum_velocity_rad_s});
 #if defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
     StandbyOutputLimiter limiter;
-#elif defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
-    // The swing child is capped at 0.20. The 0.40 final cap remains available
-    // only after native CAPTURE hands off to the balance child.
+#elif defined(PIDPENDULUM_ANY_HYBRID_POWERED_RUNTIME)
+    // Both swing-up and balance remain inside the reviewed 40% envelope.
     DutyOutputLimiter limiter(OutputLimits {0.40, 20.0});
 #elif defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
@@ -520,6 +549,8 @@ int run(const Options& options)
                 excitation_recipe_id,
 #elif defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
                 "native-hybrid-sensor-shadow-v1",
+#elif defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
+                "powered-hybrid-effective-v2",
 #elif defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
                 "first-powered-hybrid-20pct-v1",
 #elif defined(PIDPENDULUM_SENSOR_RUNTIME)
@@ -607,9 +638,14 @@ int run(const Options& options)
 
     TimingTelemetry last_timing {};
     std::uint64_t completed_ticks = 0;
-#if defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
+#if defined(PIDPENDULUM_ANY_HYBRID_POWERED_RUNTIME)
     std::uint64_t powered_armed_ticks = 0;
-    constexpr std::uint64_t maximum_powered_armed_ticks = 1'800; // 9.0 s
+    constexpr std::uint64_t maximum_powered_armed_ticks =
+#if defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
+        3'000; // 15.0 s: nominal capture plus a bounded balance observation.
+#else
+        1'800; // 9.0 s historical first-powered envelope.
+#endif
 #endif
     bool success = true;
     const double control_period_s =
@@ -639,10 +675,12 @@ int run(const Options& options)
             telemetry, result, mode, lease, configured, realtime,
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
     defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME) ||                           \
-    defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME) ||                          \
+    defined(PIDPENDULUM_ANY_HYBRID_POWERED_RUNTIME) ||                      \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
             nullptr,
-#if defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
+#if defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
+            &powered_hybrid_effective_v2_controller_instance,
+#elif defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
             &powered_hybrid_controller,
 #elif defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
             &hybrid_shadow_controller,
@@ -667,12 +705,14 @@ int run(const Options& options)
             record.configured = configured;
 #if defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                  \
     defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME) ||                           \
-    defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME) ||                          \
+    defined(PIDPENDULUM_ANY_HYBRID_POWERED_RUNTIME) ||                      \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
             record.estimator_primed = nonlinear_estimator.initialized();
             record.recipe_complete = false;
             record.recipe_aborted =
-#if defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
+#if defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
+                powered_hybrid_effective_v2_controller_instance.aborted();
+#elif defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
                 powered_hybrid_controller.aborted();
 #elif defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
                 hybrid_shadow_controller.aborted();
@@ -681,7 +721,10 @@ int run(const Options& options)
 #endif
             record.elapsed_drive_s = 0.0;
             record.controller_phase =
-#if defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
+#if defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
+                static_cast<std::uint8_t>(
+                    powered_hybrid_effective_v2_controller_instance.mode());
+#elif defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
                 static_cast<std::uint8_t>(powered_hybrid_controller.mode());
 #elif defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
                 static_cast<std::uint8_t>(hybrid_shadow_controller.mode());
@@ -735,7 +778,7 @@ int run(const Options& options)
             break;
         }
         ++completed_ticks;
-#if defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
+#if defined(PIDPENDULUM_ANY_HYBRID_POWERED_RUNTIME)
         // The deadline is owned by the native daemon, not by continued Python
         // renewals. Any hybrid/runtime fault also ends the experiment instead
         // of leaving a faulted process waiting beside an energized mechanism.
@@ -743,7 +786,13 @@ int run(const Options& options)
             ++powered_armed_ticks;
         }
         if (mode.state() == RuntimeState::fault ||
-            powered_hybrid_controller.aborted()) {
+            (
+#if defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
+                powered_hybrid_effective_v2_controller_instance.aborted()
+#else
+                powered_hybrid_controller.aborted()
+#endif
+                    )) {
             success = false;
             shutdown_requested.store(true);
         } else if (powered_armed_ticks >= maximum_powered_armed_ticks) {
@@ -789,7 +838,7 @@ int run(const Options& options)
     std::cout << "MOTOR_EXCURSION_RUNTIME_STOPPED ticks=" << completed_ticks
 #elif defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
     std::cout << "HYBRID_SHADOW_RUNTIME_STOPPED ticks=" << completed_ticks
-#elif defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
+#elif defined(PIDPENDULUM_ANY_HYBRID_POWERED_RUNTIME)
     std::cout << "POWERED_HYBRID_RUNTIME_STOPPED ticks=" << completed_ticks
 #elif defined(PIDPENDULUM_SENSOR_RUNTIME)
     std::cout << "SENSOR_RUNTIME_STOPPED ticks=" << completed_ticks
@@ -820,7 +869,7 @@ int main(int argc, char* argv[])
 #elif defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
         std::cerr << "pidpendulum_hybrid_shadow_runtime: " << error.what()
                   << '\n';
-#elif defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
+#elif defined(PIDPENDULUM_ANY_HYBRID_POWERED_RUNTIME)
         std::cerr << "pidpendulum_powered_hybrid_runtime: " << error.what()
                   << '\n';
 #elif defined(PIDPENDULUM_SENSOR_RUNTIME)

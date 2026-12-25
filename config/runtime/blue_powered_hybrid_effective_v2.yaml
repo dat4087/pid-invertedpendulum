@@ -1,0 +1,21 @@
+# Runtime envelope dedicated to the characterized effective-v2 powered recipe.
+# Copying this file alone grants no motor authority; the bounded local runner,
+# native lease, process owner lock, and explicit start command remain required.
+schema_version: 1
+runtime_id: blue-powered-hybrid-effective-v2
+motor_polarity: -1
+control_period_ns: 5000000
+deadline_tolerance_ns: 100000000
+lease_duration_ns: 500000000
+lease_renewal_period_ns: 100000000
+socket_path: /run/pidpendulum/runtime.sock
+owner_lock_path: /run/pidpendulum/runtime.lock
+fault_bridge_mode: standby
+# The prior physical run reached 28.81 rad/s with coherent sensor validity.
+# This finite margin remains below the separately tested estimator rate range.
+maximum_pendulum_velocity_rad_s: 35.0
+require_realtime: false
+lock_memory: true
+prefault_stack: true
+realtime_priority: 50
+maximum_ticks: 0

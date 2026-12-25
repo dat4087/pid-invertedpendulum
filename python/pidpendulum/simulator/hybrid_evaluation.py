@@ -28,7 +28,12 @@ from .controllers import (
     SwingUpBalanceController,
 )
 from .mechanics import PlantState, ReducedFurutaPlant
-from .motor import MotorParameters, QuasiStaticMotor
+from .motor import (
+    CharacterizedMotor,
+    EffectiveDriveParameters,
+    MotorParameters,
+    QuasiStaticMotor,
+)
 from .runner import SimulationConfig, run_simulation
 from .sensors import (
     NonlinearModelStateEstimator,
@@ -45,6 +50,7 @@ class HybridEvaluationConfig:
     schema_version: int = 1
     analysis_id: str = "hybrid-swing-up-balance-nominal-v1"
     plant_profile_path: str = "config/plant/restrained_decay_v1.yaml"
+    drive_model: str = "ideal-v1"
     state_estimator: str = "nonlinear-model"
     duration_s: float = 15.0
     control_period_s: float = 0.005
@@ -68,6 +74,17 @@ class HybridEvaluationConfig:
     capture_exit_pendulum_rate_rad_s: float = 1.5
     capture_exit_arm_rate_rad_s: float = 7.0
     capture_dwell_ticks: int = 3
+    capture_brake_entry_angle_rad: float = 0.0
+    capture_brake_entry_pendulum_rate_rad_s: float = 0.0
+    capture_brake_entry_arm_rate_rad_s: float = 0.0
+    capture_brake_exit_angle_rad: float = 0.0
+    capture_brake_exit_pendulum_rate_rad_s: float = 0.0
+    capture_brake_exit_arm_rate_rad_s: float = 0.0
+    capture_brake_gain: float = 0.0
+    capture_brake_maximum_duty: float = 0.0
+    capture_brake_maximum_duty_rate_per_s: float = 0.0
+    capture_brake_minimum_energy_scale: float = 0.0
+    capture_energy_gain: float = 0.0
     balance_maximum_duty: float = 0.4
     balance_maximum_duty_rate_per_s: float = 20.0
     maximum_peak_current_a: float = 1.0
@@ -86,6 +103,8 @@ class HybridEvaluationConfig:
             raise ValueError(
                 "hybrid state estimator must be kinematic or nonlinear-model"
             )
+        if self.drive_model not in ("ideal-v1", "effective-characterized-v2"):
+            raise ValueError("hybrid drive model identity is unsupported")
         positive = (
             self.duration_s,
             self.control_period_s,
@@ -283,12 +302,14 @@ def _build_controller(
     plant_parameters,
     plant_profile_id,
     bus_voltage_v=7.4,
+    effective_drive_parameters=None,
 ):
     """Construct hybrid children from one reviewed plant/control design."""
     design = design_discrete_lqr(
         plant_parameters=plant_parameters,
         sample_period_s=config.control_period_s,
         plant_profile_id=plant_profile_id,
+        effective_drive_parameters=effective_drive_parameters,
     )
     observer = design_upright_observer(
         design,
@@ -304,6 +325,21 @@ def _build_controller(
         "bus_voltage_v": bus_voltage_v,
         "maximum_duty": config.balance_maximum_duty,
         "maximum_duty_rate_per_s": config.balance_maximum_duty_rate_per_s,
+        "maximum_arm_velocity_rad_s": config.maximum_arm_velocity_rad_s,
+        "maximum_pendulum_velocity_rad_s": (config.maximum_pendulum_velocity_rad_s),
+        "positive_coulomb_compensation_v": (
+            effective_drive_parameters.positive_drive_coulomb_rad_s2
+            / effective_drive_parameters.positive_gain_rad_s2_per_v_duty
+            if effective_drive_parameters is not None
+            else 0.0
+        ),
+        "negative_coulomb_compensation_v": (
+            effective_drive_parameters.negative_drive_coulomb_rad_s2
+            / effective_drive_parameters.negative_gain_rad_s2_per_v_duty
+            if effective_drive_parameters is not None
+            else 0.0
+        ),
+        "pendulum_measurement_sign": 1,
     }
     swing_settings = {
         "pendulum_mass_kg": plant_parameters.pendulum_mass_kg,
@@ -332,12 +368,41 @@ def _build_controller(
         "capture_exit_arm_rate_rad_s": config.capture_exit_arm_rate_rad_s,
         "capture_dwell_ticks": config.capture_dwell_ticks,
     }
+    brake_names = (
+        "capture_brake_entry_angle_rad",
+        "capture_brake_entry_pendulum_rate_rad_s",
+        "capture_brake_entry_arm_rate_rad_s",
+        "capture_brake_exit_angle_rad",
+        "capture_brake_exit_pendulum_rate_rad_s",
+        "capture_brake_exit_arm_rate_rad_s",
+        "capture_brake_gain",
+        "capture_brake_maximum_duty",
+        "capture_brake_maximum_duty_rate_per_s",
+        "capture_brake_minimum_energy_scale",
+    )
+    brake_settings = {name: getattr(config, name) for name in brake_names}
     if controller_implementation == "python":
+        capture_energy_settings = dict(swing_settings)
+        capture_energy_settings.update(
+            energy_gain=config.capture_energy_gain,
+            maximum_duty=config.capture_brake_maximum_duty,
+            maximum_duty_rate_per_s=config.capture_brake_maximum_duty_rate_per_s,
+            startup_duty=0.0,
+            far_target_energy_scale=1.0,
+            near_target_energy_scale=1.0,
+        )
+        capture_energy = (
+            CaptureAwareSwingUpController(**capture_energy_settings)
+            if config.capture_energy_gain > 0.0
+            else None
+        )
         return SwingUpBalanceController(
             swing_up=CaptureAwareSwingUpController(**swing_settings),
             balance=ObserverLqrBalanceController(**balance_settings),
+            capture_energy=capture_energy,
             controller_id="hybrid-sim-python-balance-v1",
             **hybrid_settings,
+            **brake_settings,
         )
     if controller_implementation == "native":
         from pidpendulum.native_controller import NativeSwingUpBalanceController
@@ -346,6 +411,7 @@ def _build_controller(
             swing_settings=swing_settings,
             balance_settings=balance_settings,
             **hybrid_settings,
+            **brake_settings,
         )
     raise ValueError("hybrid implementation must be 'python' or 'native'")
 
@@ -364,6 +430,7 @@ def run_hybrid_evaluation(
     nominal_plant, plant_profile_id = load_balance_plant_profile(
         config.plant_profile_path
     )
+    effective_drive = config.drive_model == "effective-characterized-v2"
     plant_parameters = dataclasses.replace(
         nominal_plant,
         arm_inertia_kg_m2=nominal_plant.arm_inertia_kg_m2 * case.arm_inertia_scale,
@@ -372,7 +439,9 @@ def run_hybrid_evaluation(
         ),
         pendulum_mass_kg=nominal_plant.pendulum_mass_kg * case.pendulum_mass_scale,
         arm_viscous_friction_n_m_s=(
-            nominal_plant.arm_viscous_friction_n_m_s * case.arm_friction_scale
+            0.0
+            if effective_drive
+            else nominal_plant.arm_viscous_friction_n_m_s * case.arm_friction_scale
         ),
         pendulum_viscous_friction_n_m_s=(
             nominal_plant.pendulum_viscous_friction_n_m_s * case.pendulum_friction_scale
@@ -390,6 +459,31 @@ def run_hybrid_evaluation(
         resistance_ohm=nominal_motor.resistance_ohm * case.motor_resistance_scale,
         bus_voltage_v=case.bus_voltage_v,
     )
+    effective_parameters = None
+    if effective_drive:
+        nominal_effective = EffectiveDriveParameters()
+        effective_parameters = dataclasses.replace(
+            nominal_effective,
+            positive_gain_rad_s2_per_v_duty=(
+                nominal_effective.positive_gain_rad_s2_per_v_duty
+                * case.motor_torque_scale
+            ),
+            negative_gain_rad_s2_per_v_duty=(
+                nominal_effective.negative_gain_rad_s2_per_v_duty
+                * case.motor_torque_scale
+            ),
+            drive_decay_per_s=(
+                nominal_effective.drive_decay_per_s * case.arm_friction_scale
+            ),
+            positive_drive_coulomb_rad_s2=(
+                nominal_effective.positive_drive_coulomb_rad_s2
+                * case.arm_friction_scale
+            ),
+            negative_drive_coulomb_rad_s2=(
+                nominal_effective.negative_drive_coulomb_rad_s2
+                * case.arm_friction_scale
+            ),
+        )
     sensor_parameters = SensorParameters(
         pendulum_track_start_rad=(
             -case.dead_zone_center_rad + 0.5 * case.dead_zone_width_rad
@@ -408,6 +502,7 @@ def run_hybrid_evaluation(
         nominal_plant,
         plant_profile_id,
         case.bus_voltage_v,
+        effective_parameters,
     )
     controller = _DelayedHybridController(base_controller, case.observation_delay_ticks)
     if config.state_estimator == "nonlinear-model":
@@ -415,9 +510,15 @@ def run_hybrid_evaluation(
             sensor_parameters=sensor_parameters,
             plant_parameters=plant_parameters,
             motor_parameters=motor_parameters,
+            effective_drive_parameters=effective_parameters,
         )
     else:
         estimator = QuantizedStateEstimator(sensor_parameters)
+    simulation_motor = (
+        CharacterizedMotor(effective_parameters, motor_parameters)
+        if effective_parameters is not None
+        else QuasiStaticMotor(motor_parameters)
+    )
     result = run_simulation(
         SimBackend(
             plant=ReducedFurutaPlant(
@@ -428,7 +529,7 @@ def run_hybrid_evaluation(
                     pendulum_velocity_rad_s=case.initial_pendulum_rate_rad_s,
                 ),
             ),
-            motor=QuasiStaticMotor(motor_parameters),
+            motor=simulation_motor,
             sensors=SensorModel(sensor_parameters),
             integration_step_s=config.integration_step_s,
         ),

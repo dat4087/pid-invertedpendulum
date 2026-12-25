@@ -192,3 +192,24 @@ def test_observer_controller_uses_positions_without_rate_validity():
     assert controller.estimated_state_vector[2:] == (0.0, 0.0)
     with pytest.raises(ValueError, match="design period"):
         controller.step(positions_only, 0.010)
+
+
+def test_observer_controller_adds_directional_coulomb_voltage():
+    """Compensation must affect physical duty without changing linear request."""
+    design = design_discrete_lqr()
+    observer = design_upright_observer(design)
+    controller = ObserverLqrBalanceController(
+        gain_voltage=design.gain_voltage,
+        discrete_a=design.discrete_a,
+        discrete_b_voltage=design.discrete_b_voltage,
+        correction_gain=observer.correction_gain,
+        maximum_duty_rate_per_s=1_000.0,
+        positive_coulomb_compensation_v=0.30,
+        negative_coulomb_compensation_v=0.45,
+    )
+    state = _valid_state(pendulum_position_rad=math.pi + 0.001)
+    action = controller.step(state, 0.005)
+    assert controller.requested_voltage_v < 0.0
+    assert action.duty == pytest.approx(
+        (controller.requested_voltage_v - 0.45) / controller.bus_voltage_v
+    )

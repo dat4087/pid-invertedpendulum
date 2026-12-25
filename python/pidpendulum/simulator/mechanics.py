@@ -46,6 +46,10 @@ class MechanicalParameters:
     pendulum_coulomb_smoothing_rad_s: float = 0.01
     # Standard gravity, not a locally measured value.
     gravity_m_s2: float = 9.80665
+    # Handedness of the measured pendulum coordinate relative to the canonical
+    # Furuta derivation. This is independent of ADC electrical slope: reflecting
+    # alpha leaves down/upright unchanged but reverses motor-pendulum coupling.
+    pendulum_coordinate_sign: int = 1
 
     def validate(self):
         """Reject nonphysical parameters before they reach matrix operations."""
@@ -70,6 +74,8 @@ class MechanicalParameters:
             raise ValueError("pendulum Coulomb friction must be nonnegative")
         if self.pendulum_coulomb_smoothing_rad_s <= 0.0:
             raise ValueError("Coulomb smoothing velocity must be positive")
+        if self.pendulum_coordinate_sign not in (-1, 1):
+            raise ValueError("pendulum coordinate sign must be -1 or +1")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -124,10 +130,15 @@ class ReducedFurutaPlant:
     def mass_matrix(self, alpha_rad):
         """Return the symmetric 2x2 generalized inertia matrix in kg m^2."""
         a, b, c, _ = self._constants()
-        sine = math.sin(alpha_rad)
-        cosine = math.cos(alpha_rad)
+        sign = self.parameters.pendulum_coordinate_sign
+        canonical_alpha = sign * alpha_rad
+        sine = math.sin(canonical_alpha)
+        cosine = math.cos(canonical_alpha)
         return np.array(
-            [[a + b * sine**2, c * cosine], [c * cosine, b]],
+            [
+                [a + b * sine**2, sign * c * cosine],
+                [sign * c * cosine, b],
+            ],
             dtype=np.float64,
         )
 
@@ -141,11 +152,14 @@ class ReducedFurutaPlant:
         p = self.parameters
         _, b, c, d = self._constants()
         _theta, alpha, theta_dot, alpha_dot = state
-        sine = math.sin(alpha)
-        sine_double = math.sin(2.0 * alpha)
+        sign = p.pendulum_coordinate_sign
+        canonical_alpha = sign * alpha
+        canonical_alpha_dot = sign * alpha_dot
+        sine = math.sin(canonical_alpha)
+        sine_double = math.sin(2.0 * canonical_alpha)
         base_rhs = (
-            -b * sine_double * theta_dot * alpha_dot
-            + c * sine * alpha_dot**2
+            -b * sine_double * theta_dot * canonical_alpha_dot
+            + c * sine * canonical_alpha_dot**2
             - p.arm_viscous_friction_n_m_s * theta_dot
             + motor_torque_n_m
             + external_torque[0]
@@ -153,15 +167,21 @@ class ReducedFurutaPlant:
         pendulum_rhs = (
             0.5 * b * sine_double * theta_dot**2
             - d * sine
-            - p.pendulum_viscous_friction_n_m_s * alpha_dot
-            + self.pendulum_friction_torque(alpha_dot)
-            + external_torque[1]
+            - p.pendulum_viscous_friction_n_m_s * canonical_alpha_dot
+            + self.pendulum_friction_torque(canonical_alpha_dot)
+            + sign * external_torque[1]
+        )
+        canonical_mass = np.array(
+            [
+                [self.mass_matrix(alpha)[0, 0], c * math.cos(canonical_alpha)],
+                [c * math.cos(canonical_alpha), b],
+            ]
         )
         accelerations = np.linalg.solve(
-            self.mass_matrix(alpha), np.array([base_rhs, pendulum_rhs])
+            canonical_mass, np.array([base_rhs, pendulum_rhs])
         )
         return np.array(
-            [theta_dot, alpha_dot, accelerations[0], accelerations[1]],
+            [theta_dot, alpha_dot, accelerations[0], sign * accelerations[1]],
             dtype=np.float64,
         )
 

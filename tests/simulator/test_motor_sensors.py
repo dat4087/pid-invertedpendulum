@@ -682,3 +682,40 @@ def test_nonlinear_estimator_can_select_characterized_drive_prediction():
     ideal_acceleration = ideal._derivative(state)[2]
     characterized_acceleration = characterized._derivative(state)[2]
     assert 0.0 < characterized_acceleration < ideal_acceleration
+
+
+def test_cyclic_front_end_cancels_false_crossing_after_central_departure():
+    """Do not withhold a whole swing after a rail artifact mimics a crossing."""
+    estimator = NonlinearModelStateEstimator()
+    # Complete one real high-to-low crossing. Four arbitrary central codes are
+    # shorter than the six-sample false-candidate cancellation dwell.
+    first_crossing = [3934, 4005, 4071, 4094, 3449, 3530, 3527, 3398, 0, 0, 0]
+    for adc_count in first_crossing:
+        estimator._decode_cyclic_pendulum(adc_count)
+    assert estimator.completed_pendulum_adc_wrap_count == 1
+
+    # A low-to-high artifact starts another candidate, but coherent motion back
+    # through the central track proves no second electrical crossing occurred.
+    false_crossing = [
+        10,
+        4094,
+        4077,
+        4059,
+        4027,
+        3999,
+        3964,
+        3937,
+        3885,
+        3820,
+        3790,
+        3750,
+        3700,
+        3650,
+        3600,
+    ]
+    decoded = [
+        estimator._decode_cyclic_pendulum(adc_count) for adc_count in false_crossing
+    ]
+    assert estimator.completed_pendulum_adc_wrap_count == 1
+    assert estimator._pendulum_adc_gap_direction == 0
+    assert decoded[-1] is not None

@@ -228,6 +228,28 @@ def test_native_observer_lqr_matches_python_reference_sample_by_sample():
         assert native.aborted is reference.aborted
 
 
+def test_observer_lqr_seeds_qualified_rates_once_at_handoff():
+    """Do not reinterpret a moving capture-to-balance transfer as rest."""
+    reference, native = _observer_controllers()
+    state = EstimatedState(
+        validity=Validity.ARM_POSITION
+        | Validity.PENDULUM_POSITION
+        | Validity.ARM_VELOCITY
+        | Validity.PENDULUM_VELOCITY,
+        arm_position_rad=1.2,
+        pendulum_position_rad=math.pi + 0.05,
+        arm_velocity_rad_s=-0.4,
+        pendulum_velocity_rad_s=1.7,
+    )
+    reference_action = reference.step(state, 0.005)
+    native_action = native.step(state, 0.005)
+    assert reference.estimated_state_vector == pytest.approx((0.0, 0.05, -0.4, 1.7))
+    assert native.estimated_state_vector == pytest.approx(
+        reference.estimated_state_vector, abs=2e-13
+    )
+    assert native_action.duty == pytest.approx(reference_action.duty, abs=2e-14)
+
+
 def test_native_observer_lqr_matches_position_fault_and_reset_transitions():
     """Require both implementations to latch and explicitly clear sensor aborts."""
     reference, native = _observer_controllers()

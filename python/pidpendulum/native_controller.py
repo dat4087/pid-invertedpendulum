@@ -56,9 +56,9 @@ def _flatten_matrix(matrix):
 class NativeNonlinearStateEstimator:
     """Python adapter for the allocation-free deployable nonlinear estimator."""
 
-    def __init__(self):
-        """Construct the native estimator with characterized default parameters."""
-        self._estimator = _native.NonlinearStateEstimator()
+    def __init__(self, use_characterized_drive=False):
+        """Construct the native estimator with the selected reviewed drive model."""
+        self._estimator = _native.NonlinearStateEstimator(use_characterized_drive)
 
     def reset(self):
         """Clear native state, covariance, prior action, and rejection counts."""
@@ -298,6 +298,9 @@ class NativeObserverLqrBalanceController:
         exit_upright_error_rad=_DEFAULT_EXIT_UPRIGHT_ERROR_RAD,
         maximum_arm_velocity_rad_s=15.0,
         maximum_pendulum_velocity_rad_s=15.0,
+        positive_coulomb_compensation_v=0.0,
+        negative_coulomb_compensation_v=0.0,
+        pendulum_measurement_sign=1,
     ):
         """Copy one complete versioned SI design into fixed native storage.
 
@@ -317,6 +320,9 @@ class NativeObserverLqrBalanceController:
             exit_upright_error_rad,
             maximum_arm_velocity_rad_s,
             maximum_pendulum_velocity_rad_s,
+            positive_coulomb_compensation_v,
+            negative_coulomb_compensation_v,
+            pendulum_measurement_sign,
         )
 
     @property
@@ -422,6 +428,16 @@ class NativeSwingUpBalanceController:
         capture_exit_pendulum_rate_rad_s=1.5,
         capture_exit_arm_rate_rad_s=7.0,
         capture_dwell_ticks=3,
+        capture_brake_entry_angle_rad=0.0,
+        capture_brake_entry_pendulum_rate_rad_s=0.0,
+        capture_brake_entry_arm_rate_rad_s=0.0,
+        capture_brake_exit_angle_rad=0.0,
+        capture_brake_exit_pendulum_rate_rad_s=0.0,
+        capture_brake_exit_arm_rate_rad_s=0.0,
+        capture_brake_gain=0.0,
+        capture_brake_maximum_duty=0.0,
+        capture_brake_maximum_duty_rate_per_s=0.0,
+        capture_brake_minimum_energy_scale=0.0,
     ):
         """Copy both child designs and hybrid hysteresis into native storage."""
         self._controller = _native.SwingUpBalanceController(
@@ -454,6 +470,9 @@ class NativeSwingUpBalanceController:
             ),
             balance_settings.get("maximum_arm_velocity_rad_s", 15.0),
             balance_settings.get("maximum_pendulum_velocity_rad_s", 15.0),
+            balance_settings.get("positive_coulomb_compensation_v", 0.0),
+            balance_settings.get("negative_coulomb_compensation_v", 0.0),
+            balance_settings.get("pendulum_measurement_sign", 1),
             capture_entry_angle_rad,
             capture_entry_pendulum_rate_rad_s,
             capture_entry_arm_rate_rad_s,
@@ -461,6 +480,16 @@ class NativeSwingUpBalanceController:
             capture_exit_pendulum_rate_rad_s,
             capture_exit_arm_rate_rad_s,
             capture_dwell_ticks,
+            capture_brake_entry_angle_rad,
+            capture_brake_entry_pendulum_rate_rad_s,
+            capture_brake_entry_arm_rate_rad_s,
+            capture_brake_exit_angle_rad,
+            capture_brake_exit_pendulum_rate_rad_s,
+            capture_brake_exit_arm_rate_rad_s,
+            capture_brake_gain,
+            capture_brake_maximum_duty,
+            capture_brake_maximum_duty_rate_per_s,
+            capture_brake_minimum_energy_scale,
         )
         self.mode_history = []
 

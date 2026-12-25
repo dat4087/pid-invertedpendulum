@@ -61,6 +61,21 @@ void test_position_only_feedback_sign_and_initialization()
     assert(!controller.aborted());
 }
 
+// Installed-coordinate reflection must reverse the first local correction
+// without changing the measured upright-error magnitude or safety boundary.
+void test_reflected_pendulum_measurement_reverses_feedback_sign()
+{
+    ObserverLqrBalanceConfig config = design_config();
+    config.pendulum_measurement_sign = -1;
+    ObserverLqrBalanceController controller(config);
+    const Action action = controller.step(
+        positions_only(20.0, 3.14159265358979323846 + 0.05), 0.005);
+    assert(action.bridge_mode == BridgeMode::drive);
+    assert(action.duty > 0.0);
+    assert(controller.estimated_state()[1] < 0.0);
+    assert(!controller.aborted());
+}
+
 // Invalid position state and timing must latch STANDBY; reset clears the latch
 // and output history so the next valid capture begins independently.
 void test_abort_and_reset_are_fail_closed()
@@ -82,12 +97,31 @@ void test_abort_and_reset_are_fail_closed()
     assert(controller.aborted());
 }
 
+// Directional compensation must be added after linear feedback while leaving
+// the diagnostic LQR voltage unchanged for observer/model interpretation.
+void test_directional_coulomb_voltage_compensation()
+{
+    ObserverLqrBalanceConfig config = design_config();
+    config.maximum_duty_rate_per_s = 1'000.0;
+    config.positive_coulomb_compensation_v = 0.30;
+    config.negative_coulomb_compensation_v = 0.45;
+    ObserverLqrBalanceController controller(config);
+    const Action negative = controller.step(
+        positions_only(0.0, 3.14159265358979323846 + 0.001), 0.005);
+    assert(controller.requested_voltage_v() < 0.0);
+    const double expected =
+        (controller.requested_voltage_v() - 0.45) / config.bus_voltage_v;
+    assert(std::abs(negative.duty - expected) < 1.0e-12);
+}
+
 } // namespace
 
 /// Run every native balance-controller unit case without a test dependency.
 int main()
 {
     test_position_only_feedback_sign_and_initialization();
+    test_reflected_pendulum_measurement_reverses_feedback_sign();
     test_abort_and_reset_are_fail_closed();
+    test_directional_coulomb_voltage_compensation();
     return 0;
 }

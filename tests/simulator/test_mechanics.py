@@ -33,6 +33,17 @@ def test_positive_motor_torque_accelerates_positive_arm():
     assert derivative[2] > 0.0
 
 
+def test_pendulum_coordinate_sign_is_an_exact_state_reflection():
+    """Changing measured chirality must reflect alpha without changing physics."""
+    canonical = ReducedFurutaPlant(MechanicalParameters(pendulum_coordinate_sign=1))
+    reflected = ReducedFurutaPlant(MechanicalParameters(pendulum_coordinate_sign=-1))
+    state = np.array([0.4, 1.1, -3.2, 4.7])
+    reflected_state = state * np.array([1.0, -1.0, 1.0, -1.0])
+    expected = canonical.derivative(state, motor_torque_n_m=0.083)
+    actual = reflected.derivative(reflected_state, motor_torque_n_m=0.083)
+    assert actual == pytest.approx(expected * np.array([1.0, -1.0, 1.0, -1.0]))
+
+
 def test_default_pendulum_parameters_reproduce_measured_small_angle_period():
     """Tie the default inertia to the documented 0.652 s video observation."""
     parameters = MechanicalParameters()

@@ -544,8 +544,214 @@ degrees) from upright versus the 1-degree acceptance bound. This is consistent
 with uncompensated moving Coulomb loss/static breakaway near zero command.
 Accordingly, the effective drive and optional Python/native estimator predictor
 are promoted, but the historical hybrid profile is not silently relabeled v2.
-A reviewed balance friction-compensation design is required before rerunning
-and promoting hybrid tuning.
+The subsequent balance controller adds the identified equivalent moving-
+Coulomb voltages after linear LQR feedback: 0.298 V positive and 0.452 V
+negative. Physical duty still passes through the existing slew and saturation
+limits. The observer receives only the equivalent linear voltage remaining
+after compensation, so its input semantics continue to match its Coulomb-free
+local design.
+
+With that mapping, `hybrid_effective_v2.yaml` captures at 8.535 s and remains
+in BALANCE for 6.435 s. Final upright error is 0.00466 rad (0.267 degrees) in
+Python and 0.00634 rad (0.363 degrees) in native C++; peak modeled current is
+0.802 A. Both pass the existing one-degree, five-second, and one-amp criteria.
+Only one of the original 60 tuning candidates passes, and only 4/17 uncertainty
+cases pass in either implementation. This is a nominal simulation success, not
+yet a robust controller or authorization for another powered swing-up test.
+
+The first physical effective-v2 run after rate-gate qualification was
+accidentally truncated at 450 armed releases because the Python runner used a
+wall-clock deadline equal to the native 15-control-second deadline. Blue IPC
+and logging overhead made those durations inequivalent. The native daemon
+continues to own the immutable 3,000-armed-release limit; the Python deadline
+is now only a longer finite wall-clock failsafe.
+
+The subsequent 1,970-sample trace reached the upright neighborhood repeatedly
+without a fault. It entered CAPTURE for three isolated releases but never for
+the required three consecutive releases. Two low reported rates (0.82 and
+1.36 rad/s) were single-sample estimator dips surrounded by approximately
+4--5 rad/s motion. Searching every three-release physical window inside the
+15-degree angle and 5 rad/s arm-rate boundaries found a minimum required
+pendulum-rate limit of 3.96 rad/s. Raising capture entry to 3.9--4.25 rad/s was
+then tested in simulation; every tested handoff entered BALANCE and ultimately
+FAULTed. The deployed 2.5/3.5 rad/s entry/exit limits are therefore retained.
+Threshold relaxation alone cannot reconcile the evidence. The next design
+slice must explicitly reduce pendulum energy before LQR handoff or add a
+separate high-rate capture/braking controller, then pass simulation and native
+parity before another powered attempt.
+
+The first simulation-only capture-brake slice now implements that intermediate
+phase. Inside 20 degrees of upright and below 10 rad/s pendulum rate, CAPTURE
+requests a rate-proportional command with gain 0.005 duty/(rad/s), 20% maximum
+duty, and 20 duty/s slew. It abandons the attempt outside the wider 80-degree,
+16 rad/s, and 9 rad/s arm-rate envelope. Crucially, braking does not itself
+authorize LQR: the original 2.5 rad/s entry boundary must still hold for three
+consecutive releases. In nominal effective-v2 simulation the candidate first
+enters braking at 7.925 s, re-enters at 8.505 s with 3.71 rad/s estimated rate,
+reduces that rate to 1.82 rad/s in 40 ms, enters BALANCE at 8.545 s, and remains
+balanced. Python and native C++ produce the same accepted result. This is still
+simulation evidence; physical use requires complete regression and an updated
+bounded runtime build.
+
+The first physical trial completed all 3,000 armed releases with zero runtime
+faults. CAPTURE occupied 831 releases across 27 attempts and never reached
+BALANCE; peak pendulum rate was 27.03 rad/s. The estimator remained coherent
+with zero innovation rejections. Pendulum-only energy decreased by about
+0.010 J per CAPTURE interval on average, so the command did remove energy.
+The first attempt entered about 19 degrees from upright at 2.16 rad/s with
+0.1934 J, slightly below the 0.1963 J upright target. It smoothly reversed
+about 16--17 degrees short of upright. Later attempts entered with excess
+energy and removed it, but leaving the local 80-degree CAPTURE envelope returned
+to SWING_UP, whose 3x far-angle target pumped energy back into the mechanism.
+Capture braking is therefore disabled in the compiled physical profile. The
+next design must persistently regulate target energy across an orbit and reserve
+the narrow angle/rate dwell solely for LQR handoff; a local pendulum-rate brake
+is not a sufficient controller for this non-collocated plant.
+
+A simulation-only persistent-energy prototype was evaluated next. Gains from
+0.1 to 2.0 reached low-rate dwell in several cases, but every LQR handoff
+eventually faulted; tightening handoff from 15 to 5--12.5 degrees either never
+reached BALANCE or still faulted. That architecture is rejected in its current
+form. Reanalysis of the physical first attempt identified a narrower defect:
+the local brake admitted a 0.1934 J state below the 0.1963 J upright target.
+Adding an explicit minimum pendulum-energy gate of 1.0 times target prevents
+that premature reversal. In the nominal model, minimum-energy scales 1.0--1.1
+and gains 0.003--0.01 all remain balanced. The selected existing 0.005 gain and
+1.0 energy gate enter CAPTURE at 8.495 s and BALANCE at 8.545 s with matching
+Python/native results. Exact replay skips the measured below-target first
+attempt while retaining later above-target admissions. After regression, this
+energy-gated candidate is enabled in the bounded physical profile for the next
+attended qualification run.
+
+That run achieved a genuine handoff at 6.03 degrees upright error, -0.23 rad/s
+pendulum rate, and 0.11 rad/s arm rate. LQR then requested -10%, -20%, -30%,
+and -40%; measured pendulum rate reversed and grew to +9.20 rad/s in 20 ms,
+crossing the local angle boundary and faulting. This initially suggested that
+the installed pendulum coordinate was reflected relative to the canonical
+observer/LQR state. An explicit +/-1 measurement transform was introduced and
+the physical profile initially selected -1. Later handoffs below distinguish
+position and rate polarity and supersede that whole-coordinate hypothesis.
+First qualification limited physical BALANCE to 20% duty and 10 duty/s slew;
+swing-up and capture authority were unchanged.
+
+The first run with that reflected LQR configuration never reached BALANCE, so
+it does not yet qualify the sign correction. During SWING_UP at 40% duty, the
+pendulum ADC coherently reversed on the central electrical track: counts moved
+from 2273 through 2346 to 2208 and then remained near 2060--2211. The nonlinear
+model instead predicted continued rotation. Its innovation consequently grew
+from 0.179 to 0.812 rad while the gate grew from 0.174 to 0.276 rad, exhausting
+the 20-sample rejection budget. This was neither an endpoint dead-zone event
+nor a modulo wrap; it was a model-prediction error at a physical reversal.
+
+The estimator now applies its existing six-sample bounded reacquisition test
+proactively to mutually coherent central-track readings. Step, recovered-rate,
+endpoint-guard, and 0.5-rad pre-wrap prediction-neighborhood limits are
+unchanged. Ordinary accepted corrections clear partial candidates, and
+endpoint/dead-zone policy is unchanged. Full native replay of the 568 raw
+samples from the failed run reanchors at control tick 1157, accepts every
+remaining sample through tick 1171, and finishes prediction-valid with zero
+consecutive rejections. A Python/native parity regression covers this
+pre-timeout reanchor. The reflected LQR still requires a new physical test.
+
+That repeat reached CAPTURE for nine releases and BALANCE for 38 releases
+(190 ms) with no estimator rejection. Handoff occurred 11.6 degrees from
+upright at -1.41 rad/s pendulum rate and 0.16 rad/s arm rate. Reflected LQR
+output ramped positive to the qualification limit of 20%; the upright error
+initially improved to about 8 degrees and the pendulum rate approached zero.
+The command remained saturated, however, and gravity then carried the mechanism
+through the 25-degree local exit boundary. This response physically supports
+the corrected direction but shows that the deliberately reduced 20% authority
+is insufficient for this measured handoff.
+
+An initial characterized-model replay repeated the observer's zero-rate
+handoff assumption and appeared to require more authority. The next physical
+run exposed why that conclusion was misleading. It entered BALANCE only 2.7
+degrees from upright at -1.74 rad/s, yet the observer initialized both rates to
+zero. It therefore requested +10% rather than accounting for the qualified
+incoming motion, reversed short of upright, and exited after 35 ms. A separate
+runtime limiter also capped the controller's provisional 45% request at 40%,
+but authority was not the primary defect.
+
+The balance observer now seeds its rate states once from valid estimator rates
+at handoff. The then-current whole-coordinate mapping applied the same
+physical-to-canonical pendulum sign transform as position. Later releases remain
+position-observer driven. Counterfactual replay
+of the exact handoff changes the first request from +10% to -10%. A local
+characterized-plant run from that measured state remains balanced for three
+seconds with the existing 40% cap and 20 duty/s slew, with 0.719 A provisional
+peak modeled current. The proposed 45% promotion is therefore withdrawn;
+swing-up, balance, capture, and runtime output all retain the 40% envelope.
+This replay is controller-selection evidence, not a current-limit measurement.
+
+The first rate-aware powered run then completed all 3,000 armed releases with
+zero faults, zero estimator rejections, and no BALANCE entry. It spent 901
+releases in CAPTURE. Within the 15-degree angle and 5 rad/s arm-rate envelope,
+the best coherent three-release window required a 4.824 rad/s pendulum-rate
+limit; no sample reached the retained 2.5 rad/s boundary. Thus the run validates
+the bounded lifecycle and estimator but cannot physically qualify rate-aware
+LQR because the conservative dwell never handed off.
+
+The earlier 3.9--4.25 rad/s threshold rejection predated rate-aware observer
+initialization and is no longer applicable. With measured-rate seeding, native
+nominal simulation remains balanced for entry thresholds from 2.5 through 5.5
+rad/s. The selected 5.0 rad/s entry and 6.0 rad/s exit admit multiple coherent
+windows in the new physical trace, retain the three-release dwell, and improve
+the existing fixed uncertainty sweep from 4/17 to 5/17 accepted cases with
+exact Python/native agreement. Robustness is still limited; this change only
+qualifies the next bounded attended handoff attempt.
+
+That attempt handed off at -4.23 degrees and -4.29 rad/s. Whole-coordinate
+reflection seeded +4.29 rad/s internally and requested -10%, ramping to -40%.
+The measured pendulum accelerated farther negative and crossed the 25-degree
+exit after 65 ms. This suggested an interim mapping that kept the observer and
+rate in the measured coordinate but negated only pendulum-position gain. The
+next opposite-direction handoff below disproves that position-gain conclusion;
+it remains useful history showing why one-sided handoff evidence was
+insufficient.
+
+The first separated-polarity run handed off at +2.23 degrees and -4.45 rad/s.
+Positive duty reduced the magnitude to about 2.1 rad/s, extending BALANCE from
+65 to 150 ms and confirming both corrected polarities. The nominal gain ratio
+then reduced duty before velocity crossed zero; the mechanism continued past
+the -25-degree exit. Counterfactual replay shows that multiplying only the
+pendulum-rate feedback gain by 1.15 is the smallest tested change that retains
+near-maximum positive braking across the recorded local trajectory. The next
+bounded slice applies that 15% damping-gain increase without changing the 40%
+duty cap, 20 duty/s slew, or any handoff/exit boundary.
+
+The damping-gain run supplied the missing opposite-direction evidence. It
+handed off at -11.69 degrees and +3.96 rad/s. Negative duty successfully reduced
+rate through zero, but the reversed position gain held -40% afterward, drove
+rate negative, and exited after 130 ms. Nominal position polarity replay instead
+slews from negative braking through zero to positive recovery as measured rate
+reverses. The physical profile therefore restores the designed pendulum-
+position gain, retains raw-coordinate rate seeding and the 1.15 rate-gain
+multiplier, and adds regression cases for both handoff directions. This is the
+first mapping consistent with both observed reversal directions.
+
+The resulting attended run achieved the first sustained physical swing-up,
+capture, and balance. Handoff occurred at -11.67 degrees, +4.32 rad/s pendulum
+rate, and +0.89 rad/s arm rate. BALANCE then remained active for all remaining
+2,253 releases (11.265 s) until the fixed 3,000-release experiment deadline,
+with zero faults, aborts, estimator rejections, or skipped releases. Final
+upright error was -0.45 degrees and final pendulum rate was -0.021 rad/s. Over
+the final second, upright-error RMS was 1.76 degrees, peak error was 4.08
+degrees, and RMS duty was 15.1%. Balance used 40% peak duty but was saturated
+for only 0.84% of balance releases. Peak arm excursion from the captured
+reference was 0.592 rad and final excursion was 0.217 rad. Balance-time battery
+telemetry ranged from 6.945 to 8.304 V.
+
+This qualifies the complete bounded physical control path for the tested
+configuration. It does not yet establish robustness, current margin, restart
+behavior after disturbances, or performance across battery state and model
+uncertainty. Preserve this log as the baseline before further tuning.
+
+An immediate unchanged repeat confirmed reproducibility across the opposite
+handoff direction. It entered at +12.36 degrees and -3.04 rad/s, remained in
+BALANCE for the final 11.780 s through the experiment deadline, and ended at
++1.37 degrees and -0.71 rad/s without aborting. Final-second RMS/peak error was
+1.86/5.43 degrees and RMS duty was 15.0%. The estimator recorded at most one
+consecutive rejection and never lost validity.
 
 ## 7. Coupled mechanical characterization
 
@@ -848,6 +1054,14 @@ ratio was 3.00 (0.0899 rad versus the 0.03 rad minimum gate at ADC count 3961).
 Together with the earlier six-sample recovery, this shows that ordinary dynamic
 model/sensor disagreement can reject corrections without a dead-zone crossing;
 state validity is withdrawn only after the configured 20 consecutive rejects.
+
+Later full-authority hybrid traces exposed a rate dependence that the fixed
+minimum gate could not represent. Across five powered logs (2,933 usable
+samples), the smallest replay-qualified envelope was 0.15 rad plus 0.015 s
+times absolute predicted pendulum rate, capped at 0.40 rad. It produced no
+invalid sample and at most four consecutive rejections. Observed electrical-gap
+artifacts reached 2.23 rad and therefore remain well outside the cap. The same
+formula and constants are parity-tested in the Python and native estimators.
 
 The first detached-arm powered qualification is separately allowlisted as
 `m1-arm-position-qualification-positive-v1`. It commands a fixed native 5

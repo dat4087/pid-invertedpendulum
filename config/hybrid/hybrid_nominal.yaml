@@ -3,6 +3,7 @@
 schema_version: 1
 analysis_id: hybrid-swing-up-balance-nominal-v1
 plant_profile_path: config/plant/restrained_decay_v1.yaml
+drive_model: ideal-v1
 state_estimator: nonlinear-model
 duration_s: 15.0
 control_period_s: 0.005

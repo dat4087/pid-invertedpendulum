@@ -111,4 +111,62 @@ inline SwingUpBalanceController first_powered_hybrid_controller() noexcept
                                     nominal_hybrid_supervisor_config());
 }
 
+/// Construct the characterized effective-drive v2 hardware candidate.
+inline SwingUpBalanceController powered_hybrid_effective_v2_controller() noexcept
+{
+    CaptureAwareSwingUpConfig swing = nominal_hybrid_swing_config();
+    swing.energy_gain = 0.75;
+    swing.maximum_duty = 0.40;
+    swing.far_target_energy_scale = 3.0;
+    // Hardware reached 28.81 rad/s with a valid coherent ADC trajectory. Keep
+    // margin above that observation while retaining a finite abort boundary.
+    swing.maximum_pendulum_velocity_rad_s = 35.0;
+    // The 6% simulation seed did not move the physical mechanism. Detached-arm
+    // trials established reliable positive breakaway at 12%; unlike 13--15%,
+    // this measured threshold retains the qualified simulated trajectory.
+    swing.startup_duty = 0.12;
+
+    ObserverLqrBalanceConfig balance = nominal_hybrid_balance_config();
+    // Identified from the direction-separated steady-speed/decay data. These
+    // voltages compensate moving Coulomb loss, not static breakaway friction.
+    balance.positive_coulomb_compensation_v = 0.298;
+    balance.negative_coulomb_compensation_v = 0.452;
+    balance.maximum_pendulum_velocity_rad_s = 35.0;
+    // Keep the observer and position feedback in the measured coordinate. The
+    // rate-aware handoff supplies the damping direction; nominal position
+    // feedback must regain authority after rate crosses zero.
+    // The first separated-polarity run braked -4.45 rad/s toward -2.1 rad/s,
+    // then nominal position feedback reduced duty before reversal. A 15%
+    // empirical rate-gain increase is the smallest replayed value that retains
+    // braking authority throughout that captured local trajectory.
+    balance.gain_voltage[3] *= 1.15;
+    balance.pendulum_measurement_sign = 1;
+    // Rate-aware observer initialization recovers the latest measured handoff
+    // at the original reviewed 40% authority. Retain that lower cap rather
+    // than promoting authority to compensate for a false zero-rate handoff.
+    balance.maximum_duty = 0.40;
+    balance.maximum_duty_rate_per_s = 20.0;
+    SwingUpBalanceConfig supervisor = nominal_hybrid_supervisor_config();
+    // Rate-aware balance initialization removes the false zero-rate handoff
+    // assumed by the earlier threshold study. The latest physical run contains
+    // coherent three-sample upright windows requiring 4.824 rad/s; 5/6 rad/s
+    // entry/exit passes nominal and fixed-case parity while retaining dwell.
+    supervisor.capture_entry_pendulum_rate_rad_s = 5.0;
+    supervisor.capture_exit_pendulum_rate_rad_s = 6.0;
+    // Admit the local rate brake only with at least upright-target pendulum
+    // energy. This skips the measured 0.1934 J premature reversal below the
+    // 0.1963 J target without weakening the narrow three-release LQR dwell.
+    supervisor.capture_brake_entry_angle_rad = 0.3490658503988659;
+    supervisor.capture_brake_entry_pendulum_rate_rad_s = 10.0;
+    supervisor.capture_brake_entry_arm_rate_rad_s = 6.0;
+    supervisor.capture_brake_exit_angle_rad = 1.3962634015954636;
+    supervisor.capture_brake_exit_pendulum_rate_rad_s = 16.0;
+    supervisor.capture_brake_exit_arm_rate_rad_s = 9.0;
+    supervisor.capture_brake_gain = 0.005;
+    supervisor.capture_brake_maximum_duty = 0.2;
+    supervisor.capture_brake_maximum_duty_rate_per_s = 20.0;
+    supervisor.capture_brake_minimum_energy_scale = 1.0;
+    return SwingUpBalanceController(swing, balance, supervisor);
+}
+
 } // namespace pidpendulum

@@ -129,7 +129,10 @@ ObserverLqrBalanceController make_observer_lqr(
     const double maximum_duty_rate_per_s,
     const double exit_upright_error_rad,
     const double maximum_arm_velocity_rad_s,
-    const double maximum_pendulum_velocity_rad_s)
+    const double maximum_pendulum_velocity_rad_s,
+    const double positive_coulomb_compensation_v,
+    const double negative_coulomb_compensation_v,
+    const int pendulum_measurement_sign)
 {
     ObserverLqrBalanceConfig config {};
     config.discrete_a = fixed_array<16>(discrete_a, "discrete_a");
@@ -145,6 +148,11 @@ ObserverLqrBalanceController make_observer_lqr(
     config.maximum_arm_velocity_rad_s = maximum_arm_velocity_rad_s;
     config.maximum_pendulum_velocity_rad_s =
         maximum_pendulum_velocity_rad_s;
+    config.positive_coulomb_compensation_v =
+        positive_coulomb_compensation_v;
+    config.negative_coulomb_compensation_v =
+        negative_coulomb_compensation_v;
+    config.pendulum_measurement_sign = pendulum_measurement_sign;
     return ObserverLqrBalanceController(config);
 }
 
@@ -204,13 +212,26 @@ SwingUpBalanceController make_swing_up_balance(
     const double exit_upright_error_rad,
     const double balance_maximum_arm_velocity_rad_s,
     const double balance_maximum_pendulum_velocity_rad_s,
+    const double positive_coulomb_compensation_v,
+    const double negative_coulomb_compensation_v,
+    const int pendulum_measurement_sign,
     const double capture_entry_angle_rad,
     const double capture_entry_pendulum_rate_rad_s,
     const double capture_entry_arm_rate_rad_s,
     const double capture_exit_angle_rad,
     const double capture_exit_pendulum_rate_rad_s,
     const double capture_exit_arm_rate_rad_s,
-    const std::size_t capture_dwell_ticks)
+    const std::size_t capture_dwell_ticks,
+    const double capture_brake_entry_angle_rad,
+    const double capture_brake_entry_pendulum_rate_rad_s,
+    const double capture_brake_entry_arm_rate_rad_s,
+    const double capture_brake_exit_angle_rad,
+    const double capture_brake_exit_pendulum_rate_rad_s,
+    const double capture_brake_exit_arm_rate_rad_s,
+    const double capture_brake_gain,
+    const double capture_brake_maximum_duty,
+    const double capture_brake_maximum_duty_rate_per_s,
+    const double capture_brake_minimum_energy_scale)
 {
     CaptureAwareSwingUpConfig swing {};
     swing.pendulum_mass_kg = pendulum_mass_kg;
@@ -246,6 +267,11 @@ SwingUpBalanceController make_swing_up_balance(
         balance_maximum_arm_velocity_rad_s;
     balance.maximum_pendulum_velocity_rad_s =
         balance_maximum_pendulum_velocity_rad_s;
+    balance.positive_coulomb_compensation_v =
+        positive_coulomb_compensation_v;
+    balance.negative_coulomb_compensation_v =
+        negative_coulomb_compensation_v;
+    balance.pendulum_measurement_sign = pendulum_measurement_sign;
 
     SwingUpBalanceConfig hybrid {};
     hybrid.capture_entry_angle_rad = capture_entry_angle_rad;
@@ -257,6 +283,22 @@ SwingUpBalanceController make_swing_up_balance(
         capture_exit_pendulum_rate_rad_s;
     hybrid.capture_exit_arm_rate_rad_s = capture_exit_arm_rate_rad_s;
     hybrid.capture_dwell_ticks = capture_dwell_ticks;
+    hybrid.capture_brake_entry_angle_rad = capture_brake_entry_angle_rad;
+    hybrid.capture_brake_entry_pendulum_rate_rad_s =
+        capture_brake_entry_pendulum_rate_rad_s;
+    hybrid.capture_brake_entry_arm_rate_rad_s =
+        capture_brake_entry_arm_rate_rad_s;
+    hybrid.capture_brake_exit_angle_rad = capture_brake_exit_angle_rad;
+    hybrid.capture_brake_exit_pendulum_rate_rad_s =
+        capture_brake_exit_pendulum_rate_rad_s;
+    hybrid.capture_brake_exit_arm_rate_rad_s =
+        capture_brake_exit_arm_rate_rad_s;
+    hybrid.capture_brake_gain = capture_brake_gain;
+    hybrid.capture_brake_maximum_duty = capture_brake_maximum_duty;
+    hybrid.capture_brake_maximum_duty_rate_per_s =
+        capture_brake_maximum_duty_rate_per_s;
+    hybrid.capture_brake_minimum_energy_scale =
+        capture_brake_minimum_energy_scale;
     return SwingUpBalanceController(swing, balance, hybrid);
 }
 
@@ -340,7 +382,12 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
         "Host simulation bindings for deployable native controller classes";
 
     py::class_<NonlinearStateEstimator>(module, "NonlinearStateEstimator")
-        .def(py::init<>())
+        .def(py::init([](const bool use_characterized_drive) {
+                 NonlinearStateEstimatorConfig config {};
+                 config.use_characterized_drive = use_characterized_drive;
+                 return std::make_unique<NonlinearStateEstimator>(config);
+             }),
+             py::arg("use_characterized_drive") = false)
         .def("reset", &NonlinearStateEstimator::reset)
         .def("update", &update_nonlinear_estimator)
         .def("observe_applied_action", &observe_estimator_action)
@@ -445,7 +492,10 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
              py::arg("maximum_duty_rate_per_s") = 20.0,
              py::arg("exit_upright_error_rad") = 0.4363323129985824,
              py::arg("maximum_arm_velocity_rad_s") = 15.0,
-             py::arg("maximum_pendulum_velocity_rad_s") = 15.0)
+             py::arg("maximum_pendulum_velocity_rad_s") = 15.0,
+             py::arg("positive_coulomb_compensation_v") = 0.0,
+             py::arg("negative_coulomb_compensation_v") = 0.0,
+             py::arg("pendulum_measurement_sign") = 1)
         .def("reset", &ObserverLqrBalanceController::reset,
              "Clear native observer, reference, output, and abort state.")
         .def("step", &step_controller<ObserverLqrBalanceController>,
@@ -505,13 +555,26 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
              py::arg("exit_upright_error_rad"),
              py::arg("balance_maximum_arm_velocity_rad_s"),
              py::arg("balance_maximum_pendulum_velocity_rad_s"),
+             py::arg("positive_coulomb_compensation_v"),
+             py::arg("negative_coulomb_compensation_v"),
+             py::arg("pendulum_measurement_sign"),
              py::arg("capture_entry_angle_rad"),
              py::arg("capture_entry_pendulum_rate_rad_s"),
              py::arg("capture_entry_arm_rate_rad_s"),
              py::arg("capture_exit_angle_rad"),
              py::arg("capture_exit_pendulum_rate_rad_s"),
              py::arg("capture_exit_arm_rate_rad_s"),
-             py::arg("capture_dwell_ticks"))
+             py::arg("capture_dwell_ticks"),
+             py::arg("capture_brake_entry_angle_rad"),
+             py::arg("capture_brake_entry_pendulum_rate_rad_s"),
+             py::arg("capture_brake_entry_arm_rate_rad_s"),
+             py::arg("capture_brake_exit_angle_rad"),
+             py::arg("capture_brake_exit_pendulum_rate_rad_s"),
+             py::arg("capture_brake_exit_arm_rate_rad_s"),
+             py::arg("capture_brake_gain"),
+             py::arg("capture_brake_maximum_duty"),
+             py::arg("capture_brake_maximum_duty_rate_per_s"),
+             py::arg("capture_brake_minimum_energy_scale"))
         .def_static("nominal_shadow", &nominal_hybrid_shadow_controller,
                     "Construct the exact fixed Blue shadow profile.")
         .def("reset", &SwingUpBalanceController::reset,

@@ -1,0 +1,52 @@
+# Simulation-only v2 effective-drive capture and balance candidate. This file
+# cannot select hardware or authorize physical motor output. Its swing settings
+# are the earliest-capture candidate from the initial v2 diagnostic grid; the
+# balance controller adds identified moving-Coulomb voltage compensation.
+schema_version: 1
+analysis_id: hybrid-effective-drive-v2
+plant_profile_path: config/plant/restrained_decay_v1.yaml
+drive_model: effective-characterized-v2
+state_estimator: nonlinear-model
+duration_s: 15.0
+control_period_s: 0.005
+integration_step_s: 0.00025
+swing_energy_gain: 0.75
+far_target_energy_scale: 3.0
+near_target_energy_scale: 1.0
+energy_transition_angle_rad: 0.5235987755982988
+swing_maximum_duty: 0.4
+swing_maximum_duty_rate_per_s: 10.0
+# Physical startup uses the reliable bidirectional breakaway level measured in
+# detached-arm trials; the request stops as soon as measured motion exceeds the
+# startup-rate threshold.
+startup_duty: 0.12
+startup_rate_threshold_rad_s: 0.03
+swing_arm_position_gain: 0.0
+swing_arm_velocity_gain: 0.005
+maximum_arm_velocity_rad_s: 15.0
+maximum_pendulum_velocity_rad_s: 35.0
+capture_entry_angle_rad: 0.2617993877991494
+capture_entry_pendulum_rate_rad_s: 5.0
+capture_entry_arm_rate_rad_s: 5.0
+capture_exit_angle_rad: 0.3490658503988659
+capture_exit_pendulum_rate_rad_s: 6.0
+capture_exit_arm_rate_rad_s: 7.0
+capture_dwell_ticks: 3
+# Pre-LQR capture removes energy inside a wider upright neighborhood. The
+# ordinary 2.5 rad/s boundary and three coherent releases still govern handoff.
+capture_brake_entry_angle_rad: 0.3490658503988659
+capture_brake_entry_pendulum_rate_rad_s: 10.0
+capture_brake_entry_arm_rate_rad_s: 6.0
+capture_brake_exit_angle_rad: 1.3962634015954636
+capture_brake_exit_pendulum_rate_rad_s: 16.0
+capture_brake_exit_arm_rate_rad_s: 9.0
+capture_brake_gain: 0.005
+capture_brake_maximum_duty: 0.2
+capture_brake_maximum_duty_rate_per_s: 20.0
+capture_brake_minimum_energy_scale: 1.0
+capture_energy_gain: 0.0
+balance_maximum_duty: 0.4
+balance_maximum_duty_rate_per_s: 20.0
+maximum_peak_current_a: 1.0
+maximum_final_upright_error_rad: 0.017453292519943295
+minimum_balance_duration_s: 5.0

@@ -38,6 +38,7 @@
         "pendulum_viscous_friction_n_m_s": {"description": "Equivalent pendulum-pivot viscous damping coefficient.", "type": "number", "minimum": 0},
         "pendulum_coulomb_friction_n_m": {"description": "Constant-magnitude sliding friction torque at the pendulum pivot.", "type": "number", "minimum": 0},
         "pendulum_coulomb_smoothing_rad_s": {"description": "Positive velocity scale for continuous Coulomb sign regularization.", "type": "number", "exclusiveMinimum": 0},
+        "pendulum_coordinate_sign": {"description": "Measured pendulum-coordinate handedness relative to the canonical Furuta derivation.", "enum": [-1, 1]},
         "gravity_m_s2": {"description": "Positive gravitational acceleration magnitude.", "type": "number", "exclusiveMinimum": 0}
       }
     }

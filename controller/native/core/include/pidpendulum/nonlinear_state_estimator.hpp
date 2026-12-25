@@ -75,7 +75,14 @@ struct NonlinearStateEstimatorConfig {
                                                            2.2e-6};
     double maximum_pendulum_position_std_rad = 0.35;
     double pendulum_innovation_gate_std = 6.0;
-    double minimum_pendulum_innovation_gate_rad = 0.03;
+    // Powered traces show coherent central-track residuals up to about 0.14 rad
+    // during fast coupled motion. A 0.15 rad floor admits those corrections;
+    // measured electrical-gap artifacts remain an order of magnitude larger.
+    double minimum_pendulum_innovation_gate_rad = 0.15;
+    // Five powered traces qualify this rate-dependent margin. The 0.40 rad cap
+    // remains far below observed 1--2 rad electrical-gap artifacts.
+    double pendulum_innovation_rate_gate_s = 0.015;
+    double maximum_pendulum_innovation_gate_rad = 0.40;
     std::uint32_t maximum_consecutive_pendulum_rejections = 20;
     std::uint32_t pendulum_reacquisition_samples = 6;
     double maximum_pendulum_reacquisition_step_rad = 0.15;
@@ -126,6 +133,8 @@ public:
         pendulum_adc_direction_ = 0;
         pendulum_adc_gap_direction_ = 0;
         pendulum_adc_reentry_count_ = 0;
+        pendulum_adc_central_departure_count_ = 0;
+        pendulum_adc_central_has_last_count_ = false;
         pendulum_adc_gap_departed_source_ = false;
         pendulum_adc_blocked_endpoint_ = 0;
         pendulum_adc_block_origin_count_ = 0;
@@ -229,8 +238,13 @@ public:
                 const double innovation_std = std::sqrt(std::max(
                     0.0, covariance_[index(1, 1)] +
                              config_.measurement_covariance_diagonal[1]));
+                const double rate_floor = std::min(
+                    config_.maximum_pendulum_innovation_gate_rad,
+                    config_.minimum_pendulum_innovation_gate_rad +
+                        config_.pendulum_innovation_rate_gate_s *
+                            std::abs(state_[3]));
                 const double gate = std::max(
-                    config_.minimum_pendulum_innovation_gate_rad,
+                    rate_floor,
                     config_.pendulum_innovation_gate_std * innovation_std);
                 last_pendulum_innovation_rad_ = innovation;
                 last_pendulum_innovation_gate_rad_ = gate;
@@ -240,6 +254,11 @@ public:
                         config_.measurement_covariance_diagonal[1], true);
                     last_pendulum_measurement_accepted_ = true;
                     consecutive_pendulum_rejection_count_ = 0;
+                    // A normal correction supersedes any partial sequence of
+                    // central-track evidence accumulated during an earlier
+                    // disagreement with the model prediction.
+                    reacquisition_count_ = 0;
+                    reacquisition_elapsed_s_ = 0.0;
                     reset_endpoint_reanchor();
                 } else {
                     ++rejected_pendulum_measurement_count_;
@@ -255,12 +274,23 @@ public:
                         last_pendulum_measurement_accepted_ = true;
                     } else if (!pendulum_at_endpoint) {
                         reset_endpoint_reanchor();
-                        ++consecutive_pendulum_rejection_count_;
-                        if (consecutive_pendulum_rejection_count_ >=
-                            config_.maximum_consecutive_pendulum_rejections) {
-                            pendulum_prediction_valid_ = false;
-                            reacquisition_count_ = 0;
-                            reacquisition_elapsed_s_ = 0.0;
+                        // Coherent central-track motion can prove that the
+                        // nonlinear predictor missed a physical reversal.
+                        // Apply the existing bounded step/rate qualification
+                        // before invalidating pendulum state, while leaving
+                        // endpoint/dead-zone handling fail-closed.
+                        if (try_pendulum_reacquisition(
+                                sample.pendulum_adc_count, pendulum,
+                                elapsed_s)) {
+                            last_pendulum_measurement_accepted_ = true;
+                        } else {
+                            ++consecutive_pendulum_rejection_count_;
+                            if (consecutive_pendulum_rejection_count_ >=
+                                config_.maximum_consecutive_pendulum_rejections) {
+                                pendulum_prediction_valid_ = false;
+                                reacquisition_count_ = 0;
+                                reacquisition_elapsed_s_ = 0.0;
+                            }
                         }
                     }
                 }
@@ -452,6 +482,10 @@ private:
         const std::uint64_t maximum_adc =
             (std::uint64_t {1} << c.adc_bits) - 1U;
         return positive(c.minimum_pendulum_innovation_gate_rad) &&
+               nonnegative(c.pendulum_innovation_rate_gate_s) &&
+               positive(c.maximum_pendulum_innovation_gate_rad) &&
+               c.maximum_pendulum_innovation_gate_rad >=
+                   c.minimum_pendulum_innovation_gate_rad &&
                c.maximum_consecutive_pendulum_rejections > 0U &&
                c.pendulum_reacquisition_samples >= 2U &&
                c.pendulum_reacquisition_samples <= 6U &&
@@ -526,6 +560,43 @@ private:
             if (!source) {
                 pendulum_adc_gap_departed_source_ = true;
             }
+            // A real electrical crossing reaches the opposite rail within a
+            // few releases. Sustained central-track samples instead prove that
+            // a rail artifact started a false candidate and the wiper turned
+            // back without crossing. Cancel after the same six-sample dwell
+            // used for a source-rail reversal, retaining the current turn.
+            if (!source && !destination &&
+                pendulum_adc_gap_departed_source_) {
+                const std::int32_t central_delta =
+                    static_cast<std::int32_t>(count) -
+                    static_cast<std::int32_t>(
+                        pendulum_adc_central_last_count_);
+                const bool coherent =
+                    pendulum_adc_central_has_last_count_ &&
+                    std::abs(central_delta) >= 2 &&
+                    std::abs(central_delta) <= 128 &&
+                    central_delta * pendulum_adc_gap_direction_ > 0;
+                pendulum_adc_central_departure_count_ = coherent
+                    ? pendulum_adc_central_departure_count_ + 1U
+                    : 1U;
+                pendulum_adc_central_last_count_ = count;
+                pendulum_adc_central_has_last_count_ = true;
+                if (pendulum_adc_central_departure_count_ <
+                    config_.pendulum_cyclic_reversal_samples) {
+                    return false;
+                }
+                pendulum_adc_gap_direction_ = 0;
+                pendulum_adc_reentry_count_ = 0;
+                pendulum_adc_central_departure_count_ = 0;
+                pendulum_adc_central_has_last_count_ = false;
+                pendulum_adc_gap_departed_source_ = false;
+                pendulum_adc_direction_ = 0;
+                pendulum_adc_blocked_endpoint_ = 0;
+            } else {
+                pendulum_adc_central_departure_count_ = 0;
+                pendulum_adc_central_has_last_count_ = false;
+            }
+            if (pendulum_adc_gap_direction_ != 0) {
             pendulum_adc_reentry_count_ =
                 destination || (source && pendulum_adc_gap_departed_source_)
                     ? pendulum_adc_reentry_count_ + 1U : 0U;
@@ -551,6 +622,7 @@ private:
                 pendulum_adc_direction_ = 0;
                 pendulum_adc_blocked_endpoint_ = high ? 2 : -2;
                 pendulum_adc_block_origin_count_ = count;
+            }
             }
         } else if (pendulum_adc_has_last_count_) {
             const std::int32_t delta = static_cast<std::int32_t>(count) -
@@ -589,6 +661,8 @@ private:
                 pendulum_adc_blocked_endpoint_ >= 0) {
                 pendulum_adc_gap_direction_ = 1;
                 pendulum_adc_reentry_count_ = 0;
+                pendulum_adc_central_departure_count_ = 0;
+                pendulum_adc_central_has_last_count_ = false;
                 pendulum_adc_gap_departed_source_ = false;
                 return false;
             }
@@ -596,6 +670,8 @@ private:
                 pendulum_adc_blocked_endpoint_ <= 0) {
                 pendulum_adc_gap_direction_ = -1;
                 pendulum_adc_reentry_count_ = 0;
+                pendulum_adc_central_departure_count_ = 0;
+                pendulum_adc_central_has_last_count_ = false;
                 pendulum_adc_gap_departed_source_ = false;
                 return false;
             }
@@ -1028,6 +1104,9 @@ private:
     std::int32_t pendulum_adc_direction_ = 0;
     std::int32_t pendulum_adc_gap_direction_ = 0;
     std::uint16_t pendulum_adc_reentry_count_ = 0;
+    std::uint16_t pendulum_adc_central_departure_count_ = 0;
+    std::uint16_t pendulum_adc_central_last_count_ = 0;
+    bool pendulum_adc_central_has_last_count_ = false;
     bool pendulum_adc_gap_departed_source_ = false;
     std::int32_t pendulum_adc_blocked_endpoint_ = 0;
     std::uint16_t pendulum_adc_block_origin_count_ = 0;

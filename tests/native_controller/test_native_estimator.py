@@ -268,6 +268,53 @@ def test_native_estimator_reacquires_from_stable_upper_track_counts():
     assert python_estimator.pendulum_prediction_valid
 
 
+def test_native_estimator_reanchors_from_coherent_central_track_disagreement():
+    """Recover a measured reversal before prediction timeout loses state.
+
+    The powered 2026-12-24 swing-up trace exposed this failure mode: central
+    ADC readings coherently reversed while the imperfect plant model predicted
+    continued motion.  Waiting for 20 rejected samples made the runtime abort
+    before its existing six-sample reacquisition test could run.
+    """
+    mechanical, _profile_id = load_balance_plant_profile(
+        "config/plant/restrained_decay_v1.yaml"
+    )
+    python_estimator = NonlinearModelStateEstimator(plant_parameters=mechanical)
+    native_estimator = NativeNonlinearStateEstimator()
+    # The 233-count displacement is outside the 0.15-rad innovation floor but
+    # inside the bounded 0.5-rad reacquisition neighborhood. Small subsequent
+    # changes represent coherent, nearly stationary central-track motion.
+    adc_sequence = [3933, 3700, 3698, 3697, 3699, 3696, 3695]
+    for sequence, adc_count in enumerate(adc_sequence, start=1):
+        sample = RawSample(
+            validity=Validity.ARM_ENCODER | Validity.PENDULUM_ADC,
+            sequence=sequence,
+            timestamp_ns=sequence * 5_000_000,
+            pendulum_adc_count=adc_count,
+        )
+        python_state = python_estimator.update(sample, 0.005)
+        native_state = native_estimator.update(sample, 0.005)
+        assert native_state.validity == python_state.validity
+        assert native_estimator.state == pytest.approx(
+            (
+                python_state.arm_position_rad,
+                python_state.pendulum_position_rad,
+                python_state.arm_velocity_rad_s,
+                python_state.pendulum_velocity_rad_s,
+            ),
+            abs=2e-9,
+        )
+        assert native_estimator.consecutive_pendulum_rejection_count == (
+            python_estimator.consecutive_pendulum_rejection_count
+        )
+
+    assert python_estimator.last_pendulum_measurement_accepted
+    assert python_estimator.pendulum_prediction_valid
+    assert python_estimator.completed_pendulum_reacquisition_count == 1
+    assert python_estimator.consecutive_pendulum_rejection_count == 0
+    assert native_estimator.completed_pendulum_reacquisition_count == 1
+
+
 def test_native_endpoint_reanchor_matches_first_powered_departure_trace():
     """Reanchor rate from coherent rail departure before central-track faulting."""
     mechanical, _profile_id = load_balance_plant_profile(
@@ -432,8 +479,12 @@ def test_native_endpoint_reanchor_matches_first_powered_departure_trace():
         drive = Action(bridge_mode=BridgeMode.DRIVE, duty=duty)
         python_estimator.observe_applied_action(drive)
         native_estimator.observe_applied_action(drive)
-    assert python_estimator.completed_pendulum_reacquisition_count == 1
-    assert native_estimator.completed_pendulum_reacquisition_count == 1
+    # The wider empirically qualified innovation floor may keep this trace
+    # continuously valid, avoiding the reacquisition that the older 0.03 rad
+    # floor required. Native and Python must make the same lifecycle decision.
+    assert native_estimator.completed_pendulum_reacquisition_count == (
+        python_estimator.completed_pendulum_reacquisition_count
+    )
     assert python_estimator.pendulum_prediction_valid
     # This compact fixture omits the captured arm motion, so its later model
     # residual is larger than exact full-log replay. It must nevertheless stay

@@ -207,7 +207,7 @@ bool load_runtime_process_config(const std::string& path,
             parsed.lease_renewal_period_ns >= parsed.lease_duration_ns ||
             parsed.socket_path.size() > 100U ||
             parsed.maximum_pendulum_velocity_rad_s <= 0.0 ||
-            parsed.maximum_pendulum_velocity_rad_s > 27.0 ||
+            parsed.maximum_pendulum_velocity_rad_s > 35.0 ||
             parsed.realtime_priority < 1 || parsed.realtime_priority > 99 ||
             parsed.maximum_ticks > 1'000'000U) {
             return false;

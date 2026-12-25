@@ -81,6 +81,12 @@ effective arm response with the pendulum attached near its hanging equilibrium.
 It is useful for local prediction and comparison, but it is not a substitute
 for the nonlinear coupled plant model used by swing-up and balance simulation.
 
+`hybrid/hybrid_effective_v2.yaml` is the first accepted coupled candidate using
+the v2 effective drive in nonlinear truth, estimator prediction, and LQR
+design. The balance output adds direction-specific moving-Coulomb voltages
+derived from the identified drive ratios. It remains simulation-only and does
+not authorize a powered Blue run.
+
 `motor_system_id/detached_arm_steady_decay.yaml` defines the follow-up compound
 drive experiment. Its 12 unsigned conditions cross six duty levels with COAST
 and BRAKE; both signs in three deterministic randomized blocks produce 72

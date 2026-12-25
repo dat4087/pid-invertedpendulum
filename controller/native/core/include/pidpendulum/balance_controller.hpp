@@ -4,9 +4,9 @@
 //
 // Matrices are designed and versioned by host-side Python tools, then copied
 // into this fixed-size configuration before a run. The 200 Hz step path owns no
-// clocks, hardware, logging, exceptions, or dynamic storage. It consumes only
-// measured arm/pendulum positions; velocity fields in EstimatedState are
-// deliberately ignored because the observer estimates both rates.
+// clocks, hardware, logging, exceptions, or dynamic storage. It seeds valid
+// estimator rates once at handoff, then consumes only arm/pendulum positions
+// because the local observer owns both rates during balance.
 
 #include <pidpendulum/runtime.hpp>
 
@@ -43,6 +43,12 @@ struct ObserverLqrBalanceConfig {
     double maximum_arm_velocity_rad_s = 15.0;
     // Absolute estimated pendulum speed that latches a safe abort.
     double maximum_pendulum_velocity_rad_s = 15.0;
+    // Directional moving-Coulomb voltage offsets added after linear feedback.
+    // Zero preserves the uncompensated historical controller exactly.
+    double positive_coulomb_compensation_v = 0.0;
+    double negative_coulomb_compensation_v = 0.0;
+    // Map the installed pendulum measurement into the canonical LQR coordinate.
+    int pendulum_measurement_sign = 1;
 };
 
 /// Run the deployable position observer, LQR feedback, and local output limits.
@@ -90,14 +96,35 @@ public:
         }
         const std::array<double, 2> measurement {
             wrapped_error(state.arm_position_rad, arm_reference_rad_),
-            wrapped_error(state.pendulum_position_rad, pi),
+            static_cast<double>(config_.pendulum_measurement_sign) *
+                wrapped_error(state.pendulum_position_rad, pi),
         };
         if (std::abs(measurement[1]) >= config_.exit_upright_error_rad) {
             abort();
             return safe_action();
         }
         if (!estimate_initialized_) {
-            estimate_ = {measurement[0], measurement[1], 0.0, 0.0};
+            // Hybrid capture already qualifies both estimator-rate fields.
+            // Seed them once so an energetic handoff is not falsely treated
+            // as rest; subsequent releases remain position-observer driven.
+            const bool arm_rate_valid =
+                has_validity(state.validity, Validity::arm_velocity);
+            const bool pendulum_rate_valid =
+                has_validity(state.validity, Validity::pendulum_velocity);
+            if ((arm_rate_valid && !std::isfinite(state.arm_velocity_rad_s)) ||
+                (pendulum_rate_valid &&
+                 !std::isfinite(state.pendulum_velocity_rad_s))) {
+                abort();
+                return safe_action();
+            }
+            estimate_ = {
+                measurement[0], measurement[1],
+                arm_rate_valid ? state.arm_velocity_rad_s : 0.0,
+                pendulum_rate_valid
+                    ? static_cast<double>(config_.pendulum_measurement_sign) *
+                          state.pendulum_velocity_rad_s
+                    : 0.0,
+            };
             estimate_initialized_ = true;
         } else {
             std::array<double, 4> predicted {};
@@ -132,7 +159,19 @@ public:
             requested_voltage_v_ -=
                 config_.gain_voltage[index] * estimate_[index];
         }
-        double requested_duty = requested_voltage_v_ / config_.bus_voltage_v;
+        const double maximum_voltage =
+            config_.maximum_duty * config_.bus_voltage_v;
+        const double linear_voltage = std::clamp(
+            requested_voltage_v_, -maximum_voltage, maximum_voltage);
+        double physical_voltage = 0.0;
+        if (linear_voltage > 0.0) {
+            physical_voltage =
+                linear_voltage + config_.positive_coulomb_compensation_v;
+        } else if (linear_voltage < 0.0) {
+            physical_voltage =
+                linear_voltage - config_.negative_coulomb_compensation_v;
+        }
+        double requested_duty = physical_voltage / config_.bus_voltage_v;
         requested_duty = std::clamp(requested_duty, -config_.maximum_duty,
                                     config_.maximum_duty);
         const double maximum_change =
@@ -141,7 +180,19 @@ public:
             std::clamp(requested_duty, previous_duty_ - maximum_change,
                        previous_duty_ + maximum_change);
         previous_duty_ = duty;
-        previous_voltage_v_ = duty * config_.bus_voltage_v;
+        // Observer matrices describe the Coulomb-free local plant. Remove the
+        // compensation that actually passed through the physical-duty slew.
+        const double delivered_voltage = duty * config_.bus_voltage_v;
+        if (delivered_voltage > config_.positive_coulomb_compensation_v) {
+            previous_voltage_v_ =
+                delivered_voltage - config_.positive_coulomb_compensation_v;
+        } else if (delivered_voltage <
+                   -config_.negative_coulomb_compensation_v) {
+            previous_voltage_v_ =
+                delivered_voltage + config_.negative_coulomb_compensation_v;
+        } else {
+            previous_voltage_v_ = 0.0;
+        }
         Action action {};
         action.bridge_mode = BridgeMode::drive;
         action.duty = duty;
@@ -182,7 +233,15 @@ private:
                positive(config.exit_upright_error_rad) &&
                config.exit_upright_error_rad < pi &&
                positive(config.maximum_arm_velocity_rad_s) &&
-               positive(config.maximum_pendulum_velocity_rad_s);
+               positive(config.maximum_pendulum_velocity_rad_s) &&
+               nonnegative(config.positive_coulomb_compensation_v) &&
+               nonnegative(config.negative_coulomb_compensation_v) &&
+               (config.pendulum_measurement_sign == -1 ||
+                config.pendulum_measurement_sign == 1) &&
+               config.positive_coulomb_compensation_v <
+                   config.maximum_duty * config.bus_voltage_v &&
+               config.negative_coulomb_compensation_v <
+                   config.maximum_duty * config.bus_voltage_v;
     }
 
     template <std::size_t Size>
@@ -201,6 +260,12 @@ private:
     static bool positive(const double value) noexcept
     {
         return std::isfinite(value) && value > 0.0;
+    }
+
+    /// Return whether a friction-compensation magnitude is finite and valid.
+    static bool nonnegative(const double value) noexcept
+    {
+        return std::isfinite(value) && value >= 0.0;
     }
 
     /// Latch safe state and erase command memory without erasing diagnostics.

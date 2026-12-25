@@ -417,9 +417,10 @@ class ObserverLqrBalanceController:
     """Local LQR using a model-based observer and position measurements only.
 
     The observer predicts with the prior actually requested, slew-limited motor
-    voltage and corrects from arm and pendulum positions. It never consumes the
-    finite-difference velocity fields. The arm reference is latched at reset
-    entry, and angular innovations use shortest-path errors. Position loss,
+    voltage and corrects from arm and pendulum positions. It seeds qualified
+    estimator rates once at handoff, then the observer owns both rates. The arm
+    reference is latched at reset entry, and angular innovations use
+    shortest-path errors. Position loss,
     nonfinite input, or leaving the local measured/estimated envelope latches
     STANDBY until reset.
     """
@@ -435,6 +436,9 @@ class ObserverLqrBalanceController:
     exit_upright_error_rad: float = math.radians(25.0)
     maximum_arm_velocity_rad_s: float = 15.0
     maximum_pendulum_velocity_rad_s: float = 15.0
+    positive_coulomb_compensation_v: float = 0.0
+    negative_coulomb_compensation_v: float = 0.0
+    pendulum_measurement_sign: int = 1
     controller_id: str = "observer-lqr-balance-sim-v1"
 
     def __post_init__(self):
@@ -466,6 +470,16 @@ class ObserverLqrBalanceController:
             raise ValueError("observer balance limits must be finite and positive")
         if self.maximum_duty > 1.0 or self.exit_upright_error_rad >= math.pi:
             raise ValueError("observer balance duty/angle exceeds contract range")
+        compensation = (
+            self.positive_coulomb_compensation_v,
+            self.negative_coulomb_compensation_v,
+        )
+        if any(not math.isfinite(value) or value < 0.0 for value in compensation):
+            raise ValueError("observer Coulomb compensation must be nonnegative")
+        if max(compensation) >= self.maximum_duty * self.bus_voltage_v:
+            raise ValueError("observer Coulomb compensation consumes all authority")
+        if self.pendulum_measurement_sign not in (-1, 1):
+            raise ValueError("pendulum measurement sign must be -1 or +1")
         self.reset()
 
     @staticmethod
@@ -510,14 +524,37 @@ class ObserverLqrBalanceController:
         measurement = np.array(
             [
                 self._wrapped_error(state.arm_position_rad, self._arm_reference_rad),
-                self._wrapped_error(state.pendulum_position_rad, math.pi),
+                self.pendulum_measurement_sign
+                * self._wrapped_error(state.pendulum_position_rad, math.pi),
             ]
         )
         if abs(measurement[1]) >= self.exit_upright_error_rad:
             self.aborted = True
             return Action()
         if self._estimate is None:
-            self._estimate = np.array([measurement[0], measurement[1], 0.0, 0.0])
+            # Capture has already qualified estimator rates. Seed them once so
+            # the observer does not interpret a moving handoff as rest; later
+            # releases continue to correct from positions only.
+            arm_rate_valid = bool(state.validity & Validity.ARM_VELOCITY)
+            pendulum_rate_valid = bool(state.validity & Validity.PENDULUM_VELOCITY)
+            rates = (state.arm_velocity_rad_s, state.pendulum_velocity_rad_s)
+            if (arm_rate_valid and not math.isfinite(rates[0])) or (
+                pendulum_rate_valid and not math.isfinite(rates[1])
+            ):
+                self.aborted = True
+                return Action()
+            self._estimate = np.array(
+                [
+                    measurement[0],
+                    measurement[1],
+                    rates[0] if arm_rate_valid else 0.0,
+                    (
+                        self.pendulum_measurement_sign * rates[1]
+                        if pendulum_rate_valid
+                        else 0.0
+                    ),
+                ]
+            )
         else:
             predicted = self._a @ self._estimate + self._b * self._previous_voltage_v
             innovation = measurement - predicted[:2]
@@ -533,9 +570,22 @@ class ObserverLqrBalanceController:
             self._previous_voltage_v = 0.0
             return Action()
         self.requested_voltage_v = -float(self._k @ self._estimate)
+        linear_voltage_v = max(
+            -self.maximum_duty * self.bus_voltage_v,
+            min(
+                self.maximum_duty * self.bus_voltage_v,
+                self.requested_voltage_v,
+            ),
+        )
+        if linear_voltage_v > 0.0:
+            physical_voltage_v = linear_voltage_v + self.positive_coulomb_compensation_v
+        elif linear_voltage_v < 0.0:
+            physical_voltage_v = linear_voltage_v - self.negative_coulomb_compensation_v
+        else:
+            physical_voltage_v = 0.0
         requested_duty = max(
             -self.maximum_duty,
-            min(self.maximum_duty, self.requested_voltage_v / self.bus_voltage_v),
+            min(self.maximum_duty, physical_voltage_v / self.bus_voltage_v),
         )
         maximum_change = self.maximum_duty_rate_per_s * dt_s
         duty = max(
@@ -543,7 +593,20 @@ class ObserverLqrBalanceController:
             min(self._previous_duty + maximum_change, requested_duty),
         )
         self._previous_duty = duty
-        self._previous_voltage_v = duty * self.bus_voltage_v
+        # The observer matrices describe the Coulomb-free local plant. Feed
+        # them the equivalent linear voltage remaining after removing the
+        # compensation actually delivered through the physical-duty slew.
+        delivered_voltage_v = duty * self.bus_voltage_v
+        if delivered_voltage_v > self.positive_coulomb_compensation_v:
+            self._previous_voltage_v = (
+                delivered_voltage_v - self.positive_coulomb_compensation_v
+            )
+        elif delivered_voltage_v < -self.negative_coulomb_compensation_v:
+            self._previous_voltage_v = (
+                delivered_voltage_v + self.negative_coulomb_compensation_v
+            )
+        else:
+            self._previous_voltage_v = 0.0
         return Action(bridge_mode=BridgeMode.DRIVE, duty=duty)
 
 
@@ -562,6 +625,7 @@ class SwingUpBalanceController:
 
     swing_up: object
     balance: object
+    capture_energy: object = None
     capture_entry_angle_rad: float = math.radians(15.0)
     capture_entry_pendulum_rate_rad_s: float = 1.0
     capture_entry_arm_rate_rad_s: float = 5.0
@@ -569,6 +633,16 @@ class SwingUpBalanceController:
     capture_exit_pendulum_rate_rad_s: float = 1.5
     capture_exit_arm_rate_rad_s: float = 7.0
     capture_dwell_ticks: int = 3
+    capture_brake_entry_angle_rad: float = 0.0
+    capture_brake_entry_pendulum_rate_rad_s: float = 0.0
+    capture_brake_entry_arm_rate_rad_s: float = 0.0
+    capture_brake_exit_angle_rad: float = 0.0
+    capture_brake_exit_pendulum_rate_rad_s: float = 0.0
+    capture_brake_exit_arm_rate_rad_s: float = 0.0
+    capture_brake_gain: float = 0.0
+    capture_brake_maximum_duty: float = 0.0
+    capture_brake_maximum_duty_rate_per_s: float = 0.0
+    capture_brake_minimum_energy_scale: float = 0.0
     controller_id: str = "swing-up-balance-hybrid-sim-v1"
 
     def __post_init__(self):
@@ -594,11 +668,42 @@ class SwingUpBalanceController:
             raise ValueError("hybrid capture exit bounds must exceed entry bounds")
         if self.capture_exit_angle_rad >= math.pi or self.capture_dwell_ticks < 1:
             raise ValueError("hybrid angle/dwell settings are outside contract range")
+        brake_values = (
+            self.capture_brake_entry_angle_rad,
+            self.capture_brake_entry_pendulum_rate_rad_s,
+            self.capture_brake_entry_arm_rate_rad_s,
+            self.capture_brake_exit_angle_rad,
+            self.capture_brake_exit_pendulum_rate_rad_s,
+            self.capture_brake_exit_arm_rate_rad_s,
+            self.capture_brake_gain,
+            self.capture_brake_maximum_duty,
+            self.capture_brake_maximum_duty_rate_per_s,
+            self.capture_brake_minimum_energy_scale,
+        )
+        if any(not math.isfinite(value) or value < 0.0 for value in brake_values):
+            raise ValueError("capture-brake settings must be finite and nonnegative")
+        self._capture_brake_enabled = any(value > 0.0 for value in brake_values)
+        if self._capture_brake_enabled and (
+            any(value <= 0.0 for value in brake_values)
+            or self.capture_brake_entry_angle_rad >= self.capture_brake_exit_angle_rad
+            or self.capture_brake_entry_pendulum_rate_rad_s
+            >= self.capture_brake_exit_pendulum_rate_rad_s
+            or self.capture_brake_entry_arm_rate_rad_s
+            >= self.capture_brake_exit_arm_rate_rad_s
+            or self.capture_brake_exit_angle_rad >= math.pi
+            or self.capture_brake_maximum_duty > 1.0
+        ):
+            raise ValueError("enabled capture-brake settings require strict hysteresis")
         if not all(
             hasattr(child, "reset") and hasattr(child, "step")
             for child in (self.swing_up, self.balance)
         ):
             raise TypeError("hybrid child controllers must implement reset and step")
+        if self.capture_energy is not None and not (
+            hasattr(self.capture_energy, "reset")
+            and hasattr(self.capture_energy, "step")
+        ):
+            raise TypeError("capture-energy controller must implement reset and step")
         self.reset()
 
     @staticmethod
@@ -612,8 +717,11 @@ class SwingUpBalanceController:
         """Reset both children and begin a new simulation in SWING_UP."""
         self.swing_up.reset()
         self.balance.reset()
+        if self.capture_energy is not None:
+            self.capture_energy.reset()
         self.mode = ControllerMode.SWING_UP
         self._capture_ticks = 0
+        self._capture_brake_previous_duty = 0.0
         self.first_capture_time_s = None
         self.balance_entry_time_s = None
         self.aborted = False
@@ -634,6 +742,23 @@ class SwingUpBalanceController:
             and abs(state.arm_velocity_rad_s) <= arm_rate
         )
 
+    def _capture_brake_action(self, state, dt_s):
+        """Remove upright-crossing energy with bounded duty and duty slew."""
+        requested = max(
+            -self.capture_brake_maximum_duty,
+            min(
+                self.capture_brake_maximum_duty,
+                self.capture_brake_gain * state.pendulum_velocity_rad_s,
+            ),
+        )
+        maximum_change = self.capture_brake_maximum_duty_rate_per_s * dt_s
+        duty = max(
+            self._capture_brake_previous_duty - maximum_change,
+            min(self._capture_brake_previous_duty + maximum_change, requested),
+        )
+        self._capture_brake_previous_duty = duty
+        return Action(bridge_mode=BridgeMode.DRIVE, duty=duty)
+
     def step(self, state, dt_s):
         """Advance the hybrid state machine and return only its active intent."""
         if not math.isfinite(dt_s) or dt_s <= 0.0:
@@ -647,6 +772,38 @@ class SwingUpBalanceController:
         if self.mode is ControllerMode.FAULT:
             return self._emit(Action())
         if self.mode is ControllerMode.SWING_UP:
+            brake_energy_ready = (
+                self.capture_brake_minimum_energy_scale == 0.0
+                or self.swing_up.pendulum_energy_j(state)
+                >= self.capture_brake_minimum_energy_scale
+                * self.swing_up.target_energy_j
+            )
+            if (
+                self._capture_brake_enabled
+                and rates_valid
+                and brake_energy_ready
+                and self._inside(
+                    state,
+                    self.capture_brake_entry_angle_rad,
+                    self.capture_brake_entry_pendulum_rate_rad_s,
+                    self.capture_brake_entry_arm_rate_rad_s,
+                )
+            ):
+                self.mode = ControllerMode.CAPTURE
+                self._capture_ticks = int(
+                    self._inside(
+                        state,
+                        self.capture_entry_angle_rad,
+                        self.capture_entry_pendulum_rate_rad_s,
+                        self.capture_entry_arm_rate_rad_s,
+                    )
+                )
+                self._capture_brake_previous_duty = 0.0
+                if self.capture_energy is not None:
+                    self.capture_energy.reset()
+                if self.first_capture_time_s is None:
+                    self.first_capture_time_s = state.timestamp_ns * 1e-9
+                return self._emit(self._capture_brake_action(state, dt_s))
             if rates_valid and self._inside(
                 state,
                 self.capture_entry_angle_rad,
@@ -655,7 +812,8 @@ class SwingUpBalanceController:
             ):
                 self.mode = ControllerMode.CAPTURE
                 self._capture_ticks = 1
-                self.first_capture_time_s = state.timestamp_ns * 1e-9
+                if self.first_capture_time_s is None:
+                    self.first_capture_time_s = state.timestamp_ns * 1e-9
                 return self._emit(Action())
             action = self.swing_up.step(state, dt_s)
             if getattr(self.swing_up, "aborted", False):
@@ -668,7 +826,57 @@ class SwingUpBalanceController:
                 self.mode = ControllerMode.FAULT
                 self.aborted = True
                 return self._emit(Action())
-            if not self._inside(
+            if self.capture_energy is not None:
+                if (
+                    abs(state.pendulum_velocity_rad_s)
+                    > self.capture_brake_exit_pendulum_rate_rad_s
+                    or abs(state.arm_velocity_rad_s)
+                    > self.capture_brake_exit_arm_rate_rad_s
+                ):
+                    self.swing_up.reset()
+                    self.mode = ControllerMode.SWING_UP
+                    self._capture_ticks = 0
+                    return self._emit(self.swing_up.step(state, dt_s))
+                if self._inside(
+                    state,
+                    self.capture_entry_angle_rad,
+                    self.capture_entry_pendulum_rate_rad_s,
+                    self.capture_entry_arm_rate_rad_s,
+                ):
+                    self._capture_ticks += 1
+                else:
+                    self._capture_ticks = 0
+                if self._capture_ticks < self.capture_dwell_ticks:
+                    action = self.capture_energy.step(state, dt_s)
+                    if getattr(self.capture_energy, "aborted", False):
+                        self.mode = ControllerMode.FAULT
+                        self.aborted = True
+                        return self._emit(Action())
+                    return self._emit(action)
+            elif self._capture_brake_enabled:
+                if not self._inside(
+                    state,
+                    self.capture_brake_exit_angle_rad,
+                    self.capture_brake_exit_pendulum_rate_rad_s,
+                    self.capture_brake_exit_arm_rate_rad_s,
+                ):
+                    self.swing_up.reset()
+                    self.mode = ControllerMode.SWING_UP
+                    self._capture_ticks = 0
+                    self._capture_brake_previous_duty = 0.0
+                    return self._emit(self.swing_up.step(state, dt_s))
+                if self._inside(
+                    state,
+                    self.capture_entry_angle_rad,
+                    self.capture_entry_pendulum_rate_rad_s,
+                    self.capture_entry_arm_rate_rad_s,
+                ):
+                    self._capture_ticks += 1
+                else:
+                    self._capture_ticks = 0
+                if self._capture_ticks < self.capture_dwell_ticks:
+                    return self._emit(self._capture_brake_action(state, dt_s))
+            elif not self._inside(
                 state,
                 self.capture_exit_angle_rad,
                 self.capture_exit_pendulum_rate_rad_s,
@@ -678,9 +886,10 @@ class SwingUpBalanceController:
                 self.mode = ControllerMode.SWING_UP
                 self._capture_ticks = 0
                 return self._emit(self.swing_up.step(state, dt_s))
-            self._capture_ticks += 1
-            if self._capture_ticks < self.capture_dwell_ticks:
-                return self._emit(Action())
+            else:
+                self._capture_ticks += 1
+                if self._capture_ticks < self.capture_dwell_ticks:
+                    return self._emit(Action())
             self.balance.reset()
             self.mode = ControllerMode.BALANCE
             self.balance_entry_time_s = state.timestamp_ns * 1e-9

@@ -167,6 +167,28 @@ void test_battery_transient_requires_two_consecutive_bad_samples()
     backend.shutdown();
 }
 
+// The effective-v2 recipe's observed 8.69 V regenerative peak must remain
+// authorized below its reviewed 9.0 V ceiling, while a sustained true
+// overvoltage still trips on the second release.
+void test_v2_regenerative_voltage_envelope()
+{
+    FakeMotorApi motor_api;
+    BlueMotorBackend motor(motor_api);
+    FakeSensorApi sensors;
+    BlueCharacterizationBackend backend(
+        motor, sensors, CharacterizationBackendConfig {6.5, 9.0, 2});
+    assert(backend.initialize());
+    assert(backend.acquire().faults == Fault::none);
+    sensors.battery_voltage = 8.69;
+    assert(backend.acquire().faults == Fault::none);
+    assert(backend.apply(drive(0.05)));
+    sensors.battery_voltage = 9.1;
+    assert(backend.acquire().faults == Fault::none);
+    assert(has_fault(backend.acquire().faults, Fault::sensor_invalid));
+    assert(!backend.apply(drive(0.05)));
+    backend.shutdown();
+}
+
 // DisabledController plus a zero-authority limiter must keep the initialized
 // physical backend in global STANDBY throughout an otherwise armed release.
 void test_disabled_runtime_can_only_apply_standby()
@@ -228,6 +250,7 @@ int main()
     test_complete_sample_authorizes_drive_after_acquisition();
     test_invalid_or_undervoltage_sample_blocks_drive();
     test_battery_transient_requires_two_consecutive_bad_samples();
+    test_v2_regenerative_voltage_envelope();
     test_disabled_runtime_can_only_apply_standby();
     test_arm_estimator_requires_two_valid_samples_for_velocity();
     return 0;

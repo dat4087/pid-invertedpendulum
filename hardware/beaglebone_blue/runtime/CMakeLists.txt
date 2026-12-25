@@ -96,6 +96,10 @@ if(BUILD_BEAGLEBONE_APPS)
     pidpendulum_first_powered_hybrid_runtime
     src/dry_run_main.cpp
   )
+  add_executable(
+    pidpendulum_powered_hybrid_effective_v2_runtime
+    src/dry_run_main.cpp
+  )
 
   add_executable(
     pidpendulum_supervised_motor_standby_runtime
@@ -125,6 +129,10 @@ if(BUILD_BEAGLEBONE_APPS)
   target_compile_definitions(
     pidpendulum_first_powered_hybrid_runtime
     PRIVATE PIDPENDULUM_HYBRID_POWERED_RUNTIME=1
+  )
+  target_compile_definitions(
+    pidpendulum_powered_hybrid_effective_v2_runtime
+    PRIVATE PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME=1
   )
 
   add_executable(
@@ -176,6 +184,15 @@ if(BUILD_BEAGLEBONE_APPS)
   )
   target_link_libraries(
     pidpendulum_first_powered_hybrid_runtime
+    PRIVATE
+      pidpendulum_blue_motor_backend
+      pidpendulum_blue_sensor_api
+      pidpendulum_blue_runtime
+      Threads::Threads
+      "${ROBOTCONTROL_LIBRARY}"
+  )
+  target_link_libraries(
+    pidpendulum_powered_hybrid_effective_v2_runtime
     PRIVATE
       pidpendulum_blue_motor_backend
       pidpendulum_blue_sensor_api
@@ -240,6 +257,7 @@ if(BUILD_TESTING)
     COMMAND
       blue_process_runtime_test
       "${PROJECT_SOURCE_DIR}/config/runtime/blue_dry_run.yaml"
+      "${PROJECT_SOURCE_DIR}/config/runtime/blue_powered_hybrid_effective_v2.yaml"
   )
 
   add_executable(

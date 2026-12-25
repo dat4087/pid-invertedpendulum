@@ -302,7 +302,9 @@ class NonlinearModelStateEstimator:
         measurement_covariance_diagonal=(3.4e-5, 2.2e-6),
         maximum_pendulum_position_std_rad=0.35,
         pendulum_innovation_gate_std=6.0,
-        minimum_pendulum_innovation_gate_rad=0.03,
+        minimum_pendulum_innovation_gate_rad=0.15,
+        pendulum_innovation_rate_gate_s=0.015,
+        maximum_pendulum_innovation_gate_rad=0.40,
         maximum_consecutive_pendulum_rejections=20,
         pendulum_reacquisition_samples=6,
         maximum_pendulum_reacquisition_step_rad=0.15,
@@ -354,11 +356,21 @@ class NonlinearModelStateEstimator:
         gates = (
             pendulum_innovation_gate_std,
             minimum_pendulum_innovation_gate_rad,
+            maximum_pendulum_innovation_gate_rad,
         )
         if any(not math.isfinite(value) or value <= 0.0 for value in gates):
             raise ValueError("pendulum innovation gates must be positive")
         self.pendulum_innovation_gate_std = pendulum_innovation_gate_std
         self.minimum_pendulum_innovation_gate_rad = minimum_pendulum_innovation_gate_rad
+        if (
+            not math.isfinite(pendulum_innovation_rate_gate_s)
+            or pendulum_innovation_rate_gate_s < 0.0
+            or maximum_pendulum_innovation_gate_rad
+            < minimum_pendulum_innovation_gate_rad
+        ):
+            raise ValueError("rate-adaptive innovation gate is invalid")
+        self.pendulum_innovation_rate_gate_s = pendulum_innovation_rate_gate_s
+        self.maximum_pendulum_innovation_gate_rad = maximum_pendulum_innovation_gate_rad
         if maximum_consecutive_pendulum_rejections < 1:
             raise ValueError("consecutive rejection limit must be positive")
         if pendulum_reacquisition_samples < 2:
@@ -481,6 +493,8 @@ class NonlinearModelStateEstimator:
         self._pendulum_adc_direction = 0
         self._pendulum_adc_gap_direction = 0
         self._pendulum_adc_reentry_count = 0
+        self._pendulum_adc_central_departure_count = 0
+        self._pendulum_adc_central_last_count = None
         self._pendulum_adc_gap_departed_source = False
         self._pendulum_adc_blocked_endpoint = 0
         self._pendulum_adc_block_origin_count = None
@@ -550,45 +564,81 @@ class NonlinearModelStateEstimator:
                 return self.last_pendulum_adc_position_rad
             if not at_source:
                 self._pendulum_adc_gap_departed_source = True
-            self._pendulum_adc_reentry_count = (
-                self._pendulum_adc_reentry_count + 1
-                if at_destination
-                or (at_source and self._pendulum_adc_gap_departed_source)
-                else 0
-            )
-            required_samples = (
-                self.pendulum_cyclic_reversal_samples
-                if at_source
-                else self.pendulum_cyclic_reentry_samples
-            )
-            if self._pendulum_adc_reentry_count < required_samples:
-                self.last_pendulum_adc_position_rad = None
-                return None
-            if at_source:
-                # Motion reversed while the wiper was in the gap.  Return to
-                # the same revolution instead of waiting forever for the
-                # opposite endpoint or inventing a completed turn.
+            if (
+                not at_source
+                and not at_destination
+                and self._pendulum_adc_gap_departed_source
+            ):
+                central_delta = (
+                    None
+                    if self._pendulum_adc_central_last_count is None
+                    else adc_count - self._pendulum_adc_central_last_count
+                )
+                coherent = (
+                    central_delta is not None
+                    and 2 <= abs(central_delta) <= 128
+                    and central_delta * self._pendulum_adc_gap_direction > 0
+                )
+                self._pendulum_adc_central_departure_count = (
+                    self._pendulum_adc_central_departure_count + 1 if coherent else 1
+                )
+                self._pendulum_adc_central_last_count = adc_count
+                if (
+                    self._pendulum_adc_central_departure_count
+                    < self.pendulum_cyclic_reversal_samples
+                ):
+                    self.last_pendulum_adc_position_rad = None
+                    return None
+                # Sustained central-track motion is not a traversal of the
+                # electrical gap. Cancel the false rail candidate without
+                # changing the continuous revolution count.
                 self._pendulum_adc_gap_direction = 0
                 self._pendulum_adc_reentry_count = 0
+                self._pendulum_adc_central_departure_count = 0
+                self._pendulum_adc_central_last_count = None
                 self._pendulum_adc_gap_departed_source = False
                 self._pendulum_adc_direction = 0
-                # A reversal confirmed at the source may reverse again before
-                # leaving the endpoint band.  Mark it for shallow rearming;
-                # ordinary startup/reentry blocks require the central track.
-                self._pendulum_adc_blocked_endpoint = -2 if low else 2
-                self._pendulum_adc_block_origin_count = adc_count
+                self._pendulum_adc_blocked_endpoint = 0
             else:
-                self._pendulum_adc_turns += self._pendulum_adc_gap_direction
-                self.completed_pendulum_adc_wrap_count += 1
-                self._pendulum_adc_gap_direction = 0
-                self._pendulum_adc_reentry_count = 0
-                self._pendulum_adc_gap_departed_source = False
-                self._pendulum_adc_direction = 0
-                # A confirmed destination may legitimately reverse again soon
-                # after leaving the gap.  Use the shallow rearm threshold;
-                # stationary endpoint noise remains far below this excursion.
-                self._pendulum_adc_blocked_endpoint = 2 if high else -2
-                self._pendulum_adc_block_origin_count = adc_count
+                self._pendulum_adc_central_departure_count = 0
+                self._pendulum_adc_central_last_count = None
+            if self._pendulum_adc_gap_direction:
+                self._pendulum_adc_reentry_count = (
+                    self._pendulum_adc_reentry_count + 1
+                    if at_destination
+                    or (at_source and self._pendulum_adc_gap_departed_source)
+                    else 0
+                )
+                required_samples = (
+                    self.pendulum_cyclic_reversal_samples
+                    if at_source
+                    else self.pendulum_cyclic_reentry_samples
+                )
+                if self._pendulum_adc_reentry_count < required_samples:
+                    self.last_pendulum_adc_position_rad = None
+                    return None
+                if at_source:
+                    # Motion reversed while the wiper was in the gap. Return
+                    # to the same revolution instead of inventing a turn.
+                    self._pendulum_adc_gap_direction = 0
+                    self._pendulum_adc_reentry_count = 0
+                    self._pendulum_adc_central_departure_count = 0
+                    self._pendulum_adc_central_last_count = None
+                    self._pendulum_adc_gap_departed_source = False
+                    self._pendulum_adc_direction = 0
+                    self._pendulum_adc_blocked_endpoint = -2 if low else 2
+                    self._pendulum_adc_block_origin_count = adc_count
+                else:
+                    self._pendulum_adc_turns += self._pendulum_adc_gap_direction
+                    self.completed_pendulum_adc_wrap_count += 1
+                    self._pendulum_adc_gap_direction = 0
+                    self._pendulum_adc_reentry_count = 0
+                    self._pendulum_adc_central_departure_count = 0
+                    self._pendulum_adc_central_last_count = None
+                    self._pendulum_adc_gap_departed_source = False
+                    self._pendulum_adc_direction = 0
+                    self._pendulum_adc_blocked_endpoint = 2 if high else -2
+                    self._pendulum_adc_block_origin_count = adc_count
         elif self._pendulum_adc_last_count is not None:
             delta = adc_count - self._pendulum_adc_last_count
             # Establish direction before evaluating startup excursion. At the
@@ -651,6 +701,8 @@ class NonlinearModelStateEstimator:
             ):
                 self._pendulum_adc_gap_direction = 1
                 self._pendulum_adc_reentry_count = 0
+                self._pendulum_adc_central_departure_count = 0
+                self._pendulum_adc_central_last_count = None
                 self._pendulum_adc_gap_departed_source = False
                 self.last_pendulum_adc_position_rad = None
                 return None
@@ -661,6 +713,8 @@ class NonlinearModelStateEstimator:
             ):
                 self._pendulum_adc_gap_direction = -1
                 self._pendulum_adc_reentry_count = 0
+                self._pendulum_adc_central_departure_count = 0
+                self._pendulum_adc_central_last_count = None
                 self._pendulum_adc_gap_departed_source = False
                 self.last_pendulum_adc_position_rad = None
                 return None
@@ -927,8 +981,13 @@ class NonlinearModelStateEstimator:
                         float(self._covariance[1, 1] + self._measurement_covariance[1]),
                     )
                 )
+                rate_floor = min(
+                    self.maximum_pendulum_innovation_gate_rad,
+                    self.minimum_pendulum_innovation_gate_rad
+                    + self.pendulum_innovation_rate_gate_s * abs(self._state[3]),
+                )
                 gate = max(
-                    self.minimum_pendulum_innovation_gate_rad,
+                    rate_floor,
                     self.pendulum_innovation_gate_std * innovation_std,
                 )
                 self.last_pendulum_innovation_rad = innovation
@@ -939,6 +998,10 @@ class NonlinearModelStateEstimator:
                     )
                     self.last_pendulum_measurement_accepted = True
                     self.consecutive_pendulum_rejection_count = 0
+                    # An ordinary accepted correction supersedes any earlier
+                    # central-track evidence that prediction had diverged.
+                    self._reacquisition_positions.clear()
+                    self._reacquisition_elapsed_s = 0.0
                     self._reset_endpoint_reanchor()
                 else:
                     self.rejected_pendulum_measurement_count += 1
@@ -958,13 +1021,24 @@ class NonlinearModelStateEstimator:
                         self.last_pendulum_measurement_accepted = True
                     elif not at_endpoint:
                         self._reset_endpoint_reanchor()
-                        self.consecutive_pendulum_rejection_count += 1
-                        if self.consecutive_pendulum_rejection_count >= (
-                            self.maximum_consecutive_pendulum_rejections
+                        # A model error at a real reversal can produce several
+                        # mutually coherent central-track samples which all
+                        # disagree with prediction.  Qualify that sequence with
+                        # the same bounded step/rate rules used after timeout,
+                        # and reanchor before the runtime loses pendulum state.
+                        # This does not weaken endpoint/dead-zone rejection.
+                        if self._try_pendulum_reacquisition(
+                            sample, pendulum, elapsed_s
                         ):
-                            self.pendulum_prediction_valid = False
-                            self._reacquisition_positions.clear()
-                            self._reacquisition_elapsed_s = 0.0
+                            self.last_pendulum_measurement_accepted = True
+                        else:
+                            self.consecutive_pendulum_rejection_count += 1
+                            if self.consecutive_pendulum_rejection_count >= (
+                                self.maximum_consecutive_pendulum_rejections
+                            ):
+                                self.pendulum_prediction_valid = False
+                                self._reacquisition_positions.clear()
+                                self._reacquisition_elapsed_s = 0.0
             elif pendulum_measured:
                 self._reset_endpoint_reanchor()
                 if self._try_pendulum_reacquisition(sample, pendulum_branch, elapsed_s):

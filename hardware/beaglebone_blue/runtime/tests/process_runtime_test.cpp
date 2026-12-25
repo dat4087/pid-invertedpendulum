@@ -30,6 +30,19 @@ void test_committed_runtime_profile_loads(const char* path)
     assert(config.realtime_priority == 50);
 }
 
+// The dedicated powered profile raises only the qualified pendulum-rate
+// envelope while preserving the common scheduling and lease contract.
+void test_effective_v2_runtime_profile_loads(const char* path)
+{
+    RuntimeProcessConfig config;
+    assert(load_runtime_process_config(path, config));
+    assert(config.runtime_id == "blue-powered-hybrid-effective-v2");
+    assert(config.maximum_pendulum_velocity_rad_s == 35.0);
+    assert(config.motor_polarity == -1);
+    assert(config.control_period_ns == 5'000'000);
+    assert(config.lease_duration_ns == 500'000'000);
+}
+
 // Required realtime mode must fail closed when supplied an invalid FIFO
 // priority, while best-effort mode may report the same failure and continue.
 void test_realtime_requirement_controls_failure_policy()
@@ -82,8 +95,9 @@ void test_systemd_notifier_uses_notify_socket()
 // Run startup/runtime boundary tests with the committed profile path from CMake.
 int main(int argc, char* argv[])
 {
-    assert(argc == 2);
+    assert(argc == 3);
     test_committed_runtime_profile_loads(argv[1]);
+    test_effective_v2_runtime_profile_loads(argv[2]);
     test_realtime_requirement_controls_failure_policy();
     test_systemd_notifier_uses_notify_socket();
     return 0;

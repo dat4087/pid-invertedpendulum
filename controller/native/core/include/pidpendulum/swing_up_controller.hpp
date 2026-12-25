@@ -63,6 +63,12 @@ public:
                config_.pendulum_com_m;
     }
 
+    /// Return pendulum-only energy for hybrid admission diagnostics.
+    double energy_j(const EstimatedState& state) const noexcept
+    {
+        return pendulum_energy_j(state);
+    }
+
     /// Evaluate one bounded signed-energy release using controller-ready SI state.
     Action step(const EstimatedState& state, const double dt_s) noexcept override
     {
@@ -200,6 +206,16 @@ struct SwingUpBalanceConfig {
     double capture_exit_pendulum_rate_rad_s = 1.5;
     double capture_exit_arm_rate_rad_s = 7.0;
     std::size_t capture_dwell_ticks = 3U;
+    double capture_brake_entry_angle_rad = 0.0;
+    double capture_brake_entry_pendulum_rate_rad_s = 0.0;
+    double capture_brake_entry_arm_rate_rad_s = 0.0;
+    double capture_brake_exit_angle_rad = 0.0;
+    double capture_brake_exit_pendulum_rate_rad_s = 0.0;
+    double capture_brake_exit_arm_rate_rad_s = 0.0;
+    double capture_brake_gain = 0.0;
+    double capture_brake_maximum_duty = 0.0;
+    double capture_brake_maximum_duty_rate_per_s = 0.0;
+    double capture_brake_minimum_energy_scale = 0.0;
 };
 
 /// Own SWING_UP/CAPTURE/BALANCE transitions and both concrete native children.
@@ -222,6 +238,7 @@ public:
         balance_.reset();
         mode_ = config_valid_ ? ControllerMode::swing_up : ControllerMode::fault;
         capture_ticks_ = 0U;
+        capture_brake_previous_duty_ = 0.0;
         first_capture_timestamp_ns_ = -1;
         balance_entry_timestamp_ns_ = -1;
         aborted_ = !config_valid_;
@@ -259,12 +276,37 @@ public:
             return safe_action();
         }
         if (mode_ == ControllerMode::swing_up) {
+            const bool brake_energy_ready =
+                config_.capture_brake_minimum_energy_scale == 0.0 ||
+                swing_up_.energy_j(state) >=
+                    config_.capture_brake_minimum_energy_scale *
+                        swing_up_.target_energy_j();
+            if (capture_brake_enabled(config_) && rates_valid &&
+                brake_energy_ready &&
+                inside(state, config_.capture_brake_entry_angle_rad,
+                       config_.capture_brake_entry_pendulum_rate_rad_s,
+                       config_.capture_brake_entry_arm_rate_rad_s)) {
+                mode_ = ControllerMode::capture;
+                capture_ticks_ =
+                    inside(state, config_.capture_entry_angle_rad,
+                           config_.capture_entry_pendulum_rate_rad_s,
+                           config_.capture_entry_arm_rate_rad_s)
+                        ? 1U
+                        : 0U;
+                capture_brake_previous_duty_ = 0.0;
+                if (first_capture_timestamp_ns_ < 0) {
+                    first_capture_timestamp_ns_ = state.timestamp_ns;
+                }
+                return capture_brake_action(state, dt_s);
+            }
             if (rates_valid && inside(state, config_.capture_entry_angle_rad,
                                       config_.capture_entry_pendulum_rate_rad_s,
                                       config_.capture_entry_arm_rate_rad_s)) {
                 mode_ = ControllerMode::capture;
                 capture_ticks_ = 1U;
-                first_capture_timestamp_ns_ = state.timestamp_ns;
+                if (first_capture_timestamp_ns_ < 0) {
+                    first_capture_timestamp_ns_ = state.timestamp_ns;
+                }
                 return safe_action();
             }
             const Action action = swing_up_.step(state, dt_s);
@@ -279,22 +321,49 @@ public:
                 enter_fault();
                 return safe_action();
             }
-            if (!inside(state, config_.capture_exit_angle_rad,
-                        config_.capture_exit_pendulum_rate_rad_s,
-                        config_.capture_exit_arm_rate_rad_s)) {
-                swing_up_.reset();
-                mode_ = ControllerMode::swing_up;
-                capture_ticks_ = 0U;
-                const Action action = swing_up_.step(state, dt_s);
-                if (swing_up_.aborted()) {
-                    enter_fault();
+            if (capture_brake_enabled(config_)) {
+                if (!inside(state, config_.capture_brake_exit_angle_rad,
+                            config_.capture_brake_exit_pendulum_rate_rad_s,
+                            config_.capture_brake_exit_arm_rate_rad_s)) {
+                    swing_up_.reset();
+                    mode_ = ControllerMode::swing_up;
+                    capture_ticks_ = 0U;
+                    capture_brake_previous_duty_ = 0.0;
+                    const Action action = swing_up_.step(state, dt_s);
+                    if (swing_up_.aborted()) {
+                        enter_fault();
+                        return safe_action();
+                    }
+                    return action;
+                }
+                if (inside(state, config_.capture_entry_angle_rad,
+                           config_.capture_entry_pendulum_rate_rad_s,
+                           config_.capture_entry_arm_rate_rad_s)) {
+                    ++capture_ticks_;
+                } else {
+                    capture_ticks_ = 0U;
+                }
+                if (capture_ticks_ < config_.capture_dwell_ticks) {
+                    return capture_brake_action(state, dt_s);
+                }
+            } else {
+                if (!inside(state, config_.capture_exit_angle_rad,
+                            config_.capture_exit_pendulum_rate_rad_s,
+                            config_.capture_exit_arm_rate_rad_s)) {
+                    swing_up_.reset();
+                    mode_ = ControllerMode::swing_up;
+                    capture_ticks_ = 0U;
+                    const Action action = swing_up_.step(state, dt_s);
+                    if (swing_up_.aborted()) {
+                        enter_fault();
+                        return safe_action();
+                    }
+                    return action;
+                }
+                ++capture_ticks_;
+                if (capture_ticks_ < config_.capture_dwell_ticks) {
                     return safe_action();
                 }
-                return action;
-            }
-            ++capture_ticks_;
-            if (capture_ticks_ < config_.capture_dwell_ticks) {
-                return safe_action();
             }
             balance_.reset();
             mode_ = ControllerMode::balance;
@@ -310,6 +379,32 @@ public:
     }
 
 private:
+    /// Return whether all optional pre-LQR braking parameters are enabled.
+    static bool capture_brake_enabled(const SwingUpBalanceConfig& config) noexcept
+    {
+        return config.capture_brake_gain > 0.0;
+    }
+
+    /// Apply a rate-opposing, saturated, slew-limited pre-capture command.
+    Action capture_brake_action(const EstimatedState& state,
+                                const double dt_s) noexcept
+    {
+        const double requested = std::clamp(
+            config_.capture_brake_gain * state.pendulum_velocity_rad_s,
+            -config_.capture_brake_maximum_duty,
+            config_.capture_brake_maximum_duty);
+        const double maximum_change =
+            config_.capture_brake_maximum_duty_rate_per_s * dt_s;
+        const double duty = std::clamp(
+            requested, capture_brake_previous_duty_ - maximum_change,
+            capture_brake_previous_duty_ + maximum_change);
+        capture_brake_previous_duty_ = duty;
+        Action action {};
+        action.bridge_mode = BridgeMode::drive;
+        action.duty = duty;
+        return action;
+    }
+
     /// Return whether both position channels required in every mode are valid.
     static bool has_positions(const EstimatedState& state) noexcept
     {
@@ -365,13 +460,51 @@ private:
                 return false;
             }
         }
-        return config.capture_exit_angle_rad < 3.14159265358979323846 &&
+        const bool base_valid =
+               config.capture_exit_angle_rad < 3.14159265358979323846 &&
                config.capture_exit_angle_rad > config.capture_entry_angle_rad &&
                config.capture_exit_pendulum_rate_rad_s >
                    config.capture_entry_pendulum_rate_rad_s &&
                config.capture_exit_arm_rate_rad_s >
                    config.capture_entry_arm_rate_rad_s &&
                config.capture_dwell_ticks > 0U;
+        const double brake_values[] = {
+            config.capture_brake_entry_angle_rad,
+            config.capture_brake_entry_pendulum_rate_rad_s,
+            config.capture_brake_entry_arm_rate_rad_s,
+            config.capture_brake_exit_angle_rad,
+            config.capture_brake_exit_pendulum_rate_rad_s,
+            config.capture_brake_exit_arm_rate_rad_s,
+            config.capture_brake_gain,
+            config.capture_brake_maximum_duty,
+            config.capture_brake_maximum_duty_rate_per_s,
+            config.capture_brake_minimum_energy_scale,
+        };
+        bool any_brake = false;
+        for (const double value : brake_values) {
+            if (!std::isfinite(value) || value < 0.0) {
+                return false;
+            }
+            any_brake = any_brake || value > 0.0;
+        }
+        if (!any_brake) {
+            return base_valid;
+        }
+        for (const double value : brake_values) {
+            if (value <= 0.0) {
+                return false;
+            }
+        }
+        return base_valid &&
+               config.capture_brake_entry_angle_rad <
+                   config.capture_brake_exit_angle_rad &&
+               config.capture_brake_entry_pendulum_rate_rad_s <
+                   config.capture_brake_exit_pendulum_rate_rad_s &&
+               config.capture_brake_entry_arm_rate_rad_s <
+                   config.capture_brake_exit_arm_rate_rad_s &&
+               config.capture_brake_exit_angle_rad <
+                   3.14159265358979323846 &&
+               config.capture_brake_maximum_duty <= 1.0;
     }
 
     CaptureAwareSwingUpController swing_up_;
@@ -380,6 +513,7 @@ private:
     bool config_valid_ = false;
     ControllerMode mode_ = ControllerMode::fault;
     std::size_t capture_ticks_ = 0U;
+    double capture_brake_previous_duty_ = 0.0;
     std::int64_t first_capture_timestamp_ns_ = -1;
     std::int64_t balance_entry_timestamp_ns_ = -1;
     bool aborted_ = true;
