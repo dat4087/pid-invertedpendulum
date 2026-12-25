@@ -49,6 +49,11 @@ balance_maximum_duty: 0.4
 balance_maximum_duty_rate_per_s: 20.0
 # Matches the deployed physical profile selected from bidirectional handoffs.
 balance_pendulum_rate_gain_scale: 1.15
+# Physical A/B testing rejected the lower 0.85 steady gain. Retain the proven
+# 1.15 value continuously while qualifying live battery-voltage normalization.
+balance_steady_pendulum_rate_gain_scale: 1.15
+balance_rate_gain_hold_s: 0.0
+balance_rate_gain_transition_s: 0.0
 maximum_peak_current_a: 1.0
 maximum_final_upright_error_rad: 0.017453292519943295
 minimum_balance_duration_s: 5.0

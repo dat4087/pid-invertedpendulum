@@ -250,6 +250,11 @@ struct OutputLimits {
     double maximum_duty = 0.0;
     // Maximum absolute duty change per second. Zero prohibits DRIVE authority.
     double maximum_duty_slew_per_s = 0.0;
+    // Zero disables bus normalization. When enabled, controller duty is
+    // interpreted at nominal_bus_voltage_v and converted using measured bus.
+    double nominal_bus_voltage_v = 0.0;
+    double minimum_bus_voltage_v = 0.0;
+    double maximum_bus_voltage_v = 0.0;
 };
 
 /// Apply the final duty clamp and slew limit immediately before backend I/O.
@@ -266,6 +271,24 @@ public:
     {
         previous_duty_ = 0.0;
         previous_was_drive_ = false;
+        measured_bus_voltage_v_ = 0.0;
+        bus_voltage_valid_ = false;
+    }
+
+    /// Retain one valid in-range bus observation for the current release only.
+    void observe_raw_sample(const RawSample& sample) noexcept override
+    {
+        bus_voltage_valid_ = false;
+        if (limits_.nominal_bus_voltage_v == 0.0) {
+            return;
+        }
+        if (has_validity(sample.validity, Validity::battery_voltage) &&
+            std::isfinite(sample.battery_voltage_v) &&
+            sample.battery_voltage_v >= limits_.minimum_bus_voltage_v &&
+            sample.battery_voltage_v <= limits_.maximum_bus_voltage_v) {
+            measured_bus_voltage_v_ = sample.battery_voltage_v;
+            bus_voltage_valid_ = true;
+        }
     }
 
     // Normalize non-DRIVE duty and fail safe on malformed actions or timing;
@@ -289,8 +312,17 @@ public:
             return result;
         }
 
+        if (limits_.nominal_bus_voltage_v > 0.0 && !bus_voltage_valid_) {
+            reset();
+            return safe_action();
+        }
+
+        const double normalized = limits_.nominal_bus_voltage_v > 0.0
+            ? permitted.duty * limits_.nominal_bus_voltage_v /
+                  measured_bus_voltage_v_
+            : permitted.duty;
         const double bounded = std::clamp(
-            permitted.duty, -limits_.maximum_duty, limits_.maximum_duty);
+            normalized, -limits_.maximum_duty, limits_.maximum_duty);
         const double starting_duty = previous_was_drive_ ? previous_duty_ : 0.0;
         const double maximum_change = limits_.maximum_duty_slew_per_s * dt_s;
         const double limited = std::clamp(
@@ -322,12 +354,32 @@ private:
             limits.maximum_duty_slew_per_s = 0.0;
         }
         limits.maximum_duty = std::min(limits.maximum_duty, 1.0);
+        const bool normalization_disabled =
+            limits.nominal_bus_voltage_v == 0.0 &&
+            limits.minimum_bus_voltage_v == 0.0 &&
+            limits.maximum_bus_voltage_v == 0.0;
+        const bool normalization_valid =
+            std::isfinite(limits.nominal_bus_voltage_v) &&
+            std::isfinite(limits.minimum_bus_voltage_v) &&
+            std::isfinite(limits.maximum_bus_voltage_v) &&
+            limits.nominal_bus_voltage_v > 0.0 &&
+            limits.minimum_bus_voltage_v > 0.0 &&
+            limits.maximum_bus_voltage_v >= limits.nominal_bus_voltage_v &&
+            limits.nominal_bus_voltage_v >= limits.minimum_bus_voltage_v;
+        if (!normalization_disabled && !normalization_valid) {
+            limits.maximum_duty = 0.0;
+            limits.nominal_bus_voltage_v = 0.0;
+            limits.minimum_bus_voltage_v = 0.0;
+            limits.maximum_bus_voltage_v = 0.0;
+        }
         return limits;
     }
 
     OutputLimits limits_ {};
     double previous_duty_ = 0.0;
     bool previous_was_drive_ = false;
+    double measured_bus_voltage_v_ = 0.0;
+    bool bus_voltage_valid_ = false;
 };
 
 /// Preserve upstream requested-action telemetry while forcing final STANDBY.

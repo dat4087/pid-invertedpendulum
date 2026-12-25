@@ -215,6 +215,9 @@ SwingUpBalanceController make_swing_up_balance(
     const double positive_coulomb_compensation_v,
     const double negative_coulomb_compensation_v,
     const int pendulum_measurement_sign,
+    const double steady_pendulum_rate_gain_ratio,
+    const double rate_gain_hold_s,
+    const double rate_gain_transition_s,
     const double capture_entry_angle_rad,
     const double capture_entry_pendulum_rate_rad_s,
     const double capture_entry_arm_rate_rad_s,
@@ -272,6 +275,10 @@ SwingUpBalanceController make_swing_up_balance(
     balance.negative_coulomb_compensation_v =
         negative_coulomb_compensation_v;
     balance.pendulum_measurement_sign = pendulum_measurement_sign;
+    balance.steady_pendulum_rate_gain_ratio =
+        steady_pendulum_rate_gain_ratio;
+    balance.rate_gain_hold_s = rate_gain_hold_s;
+    balance.rate_gain_transition_s = rate_gain_transition_s;
 
     SwingUpBalanceConfig hybrid {};
     hybrid.capture_entry_angle_rad = capture_entry_angle_rad;
@@ -558,6 +565,9 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
              py::arg("positive_coulomb_compensation_v"),
              py::arg("negative_coulomb_compensation_v"),
              py::arg("pendulum_measurement_sign"),
+             py::arg("steady_pendulum_rate_gain_ratio"),
+             py::arg("rate_gain_hold_s"),
+             py::arg("rate_gain_transition_s"),
              py::arg("capture_entry_angle_rad"),
              py::arg("capture_entry_pendulum_rate_rad_s"),
              py::arg("capture_entry_arm_rate_rad_s"),

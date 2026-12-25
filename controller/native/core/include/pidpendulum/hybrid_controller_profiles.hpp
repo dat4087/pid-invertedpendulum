@@ -140,6 +140,11 @@ inline SwingUpBalanceController powered_hybrid_effective_v2_controller() noexcep
     // empirical rate-gain increase is the smallest replayed value that retains
     // braking authority throughout that captured local trajectory.
     balance.gain_voltage[3] *= 1.15;
+    // A physical A/B run rejected the lower 0.85 steady multiplier: the
+    // mechanism lost balance after 9.5 s. Retain the qualified gain throughout.
+    balance.steady_pendulum_rate_gain_ratio = 1.0;
+    balance.rate_gain_hold_s = 0.0;
+    balance.rate_gain_transition_s = 0.0;
     balance.pendulum_measurement_sign = 1;
     // Rate-aware observer initialization recovers the latest measured handoff
     // at the original reviewed 40% authority. Retain that lower cap rather

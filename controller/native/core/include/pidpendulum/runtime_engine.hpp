@@ -91,6 +91,7 @@ public:
 
         RuntimeStepResult result {};
         result.raw_sample = backend_.acquire();
+        limiter_.observe_raw_sample(result.raw_sample);
         result.estimated_state = estimator_.update(result.raw_sample, dt_s);
         result.requested_action = controller_.step(result.estimated_state, dt_s);
 

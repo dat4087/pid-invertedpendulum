@@ -439,6 +439,9 @@ class ObserverLqrBalanceController:
     positive_coulomb_compensation_v: float = 0.0
     negative_coulomb_compensation_v: float = 0.0
     pendulum_measurement_sign: int = 1
+    steady_pendulum_rate_gain_ratio: float = 1.0
+    rate_gain_hold_s: float = 0.0
+    rate_gain_transition_s: float = 0.0
     controller_id: str = "observer-lqr-balance-sim-v1"
 
     def __post_init__(self):
@@ -480,6 +483,15 @@ class ObserverLqrBalanceController:
             raise ValueError("observer Coulomb compensation consumes all authority")
         if self.pendulum_measurement_sign not in (-1, 1):
             raise ValueError("pendulum measurement sign must be -1 or +1")
+        schedule = (
+            self.steady_pendulum_rate_gain_ratio,
+            self.rate_gain_hold_s,
+            self.rate_gain_transition_s,
+        )
+        if any(not math.isfinite(value) or value < 0.0 for value in schedule):
+            raise ValueError("observer rate-gain schedule must be finite/nonnegative")
+        if self.steady_pendulum_rate_gain_ratio <= 0.0:
+            raise ValueError("steady pendulum-rate gain ratio must be positive")
         self.reset()
 
     @staticmethod
@@ -494,6 +506,7 @@ class ObserverLqrBalanceController:
         self._previous_voltage_v = 0.0
         self._previous_duty = 0.0
         self.requested_voltage_v = 0.0
+        self._balance_elapsed_s = 0.0
         self.aborted = False
 
     @property
@@ -569,7 +582,25 @@ class ObserverLqrBalanceController:
             self._previous_duty = 0.0
             self._previous_voltage_v = 0.0
             return Action()
-        self.requested_voltage_v = -float(self._k @ self._estimate)
+        # Preserve capture braking, then continuously reduce only the
+        # pendulum-rate term after the configured settling interval.
+        if self._balance_elapsed_s <= self.rate_gain_hold_s:
+            rate_gain_ratio = 1.0
+        elif self.rate_gain_transition_s == 0.0:
+            rate_gain_ratio = self.steady_pendulum_rate_gain_ratio
+        else:
+            progress = min(
+                1.0,
+                (self._balance_elapsed_s - self.rate_gain_hold_s)
+                / self.rate_gain_transition_s,
+            )
+            rate_gain_ratio = 1.0 + progress * (
+                self.steady_pendulum_rate_gain_ratio - 1.0
+            )
+        scheduled_gain = self._k.copy()
+        scheduled_gain[3] *= rate_gain_ratio
+        self.requested_voltage_v = -float(scheduled_gain @ self._estimate)
+        self._balance_elapsed_s += dt_s
         linear_voltage_v = max(
             -self.maximum_duty * self.bus_voltage_v,
             min(

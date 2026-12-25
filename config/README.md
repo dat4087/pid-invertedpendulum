@@ -87,8 +87,11 @@ design. The balance output adds direction-specific moving-Coulomb voltages
 derived from the identified drive ratios. Its versioned
 `balance_pendulum_rate_gain_scale` also mirrors the 1.15 multiplier deployed
 after bidirectional physical handoff tests, so regenerated simulations use the
-same final gain vector. Configuration still does not itself authorize a powered
-Blue run.
+same capture gain vector. A physical A/B test rejected the initially proposed
+0.85 steady multiplier after balance was lost at 9.5 seconds, so the maintained
+profile retains 1.15 continuously. The scheduling fields remain available for
+future bounded experiments. Configuration still does not itself authorize a
+powered Blue run.
 
 `motor_system_id/detached_arm_steady_decay.yaml` defines the follow-up compound
 drive experiment. Its 12 unsigned conditions cross six duty levels with COAST

@@ -753,6 +753,93 @@ BALANCE for the final 11.780 s through the experiment deadline, and ended at
 1.86/5.43 degrees and RMS duty was 15.0%. The estimator recorded at most one
 consecutive rejection and never lost validity.
 
+#### 6.1 Powered-balance oscillation baseline
+
+Frequency analysis of the final ten seconds of both successful runs identifies
+one repeatable fast mode. Pendulum position, estimated pendulum rate, arm rate,
+and applied duty all have their strongest component near 4.4 Hz. Pendulum-angle
+RMS over those detrended windows was 1.38 and 1.72 degrees; duty RMS was 14.4%
+and 16.1%. In contrast, the strongest arm-position components were below 0.7 Hz.
+The fast upright wobble and slow arm-reference drift are therefore distinct
+control problems. The shared fast component in measured position and duty is
+not consistent with isolated ADC noise; it is evidence of a closed-loop limit
+cycle or lightly damped local mode involving rate feedback, actuation, and
+unmodeled friction/backlash.
+
+The result is reproducible with `pixi run powered-balance-analysis LOG...`; the
+machine-readable local report is written to
+`results/powered-balance-baseline-20261225/spectrum.json`. This analysis removes
+only a fitted linear trend and uses a Hann-windowed FFT above 0.15 Hz.
+
+A nominal simulation-only sweep of the pendulum-rate gain multiplier from 0.75
+through 1.25 remained balanced in every tested case. It predicted the lowest
+steady angle RMS at 0.75--0.85, while the deployed 1.15 multiplier had been
+required by physical capture braking and produced the smallest final simulated
+error. Because the current plant model does not reproduce the measured
+closed-loop trajectories, this sweep does not authorize a gain change. The
+next bounded tuning candidate should preserve 1.15 during handoff and test a
+configurable reduction after a short, explicitly logged BALANCE settling
+interval. Compare unchanged and reduced steady gains using upright RMS, peak
+error, duty RMS, saturation fraction, arm drift, and the 4.4 Hz spectral peak;
+do not simultaneously change observer covariance or friction compensation.
+
+That candidate is now implemented identically in the Python and native C++
+controllers. The deployed profile holds the 1.15 capture multiplier for 0.75 s,
+then linearly ramps it to 0.85 over 0.75 s; all other gains, observer matrices,
+compensation, limits, and authority remain unchanged. The continuous ramp
+avoids introducing a motor-command step. In nominal characterized simulation,
+both implementations retain the same 8.525 s balance entry and pass acceptance.
+Over the final five seconds, native upright-error RMS improves from 0.328 to
+0.278 degrees (15%), while duty RMS changes from 6.83% to 6.97%. Python reports
+the same staged RMS within 0.002 degree. Because simulation does not reproduce
+the hardware's 4.4 Hz amplitude, this is a bounded hardware A/B candidate, not
+evidence that physical balance has already improved.
+
+The first staged-gain attempts used a freshly charged pack. Zero-command
+samples measured approximately 8.19--8.24 V, versus about 7.67 V in the two
+successful baseline runs. Brief 8.89 V values occurred during driven motion
+and are consistent with regenerative transients rather than resting 2S voltage.
+Because swing-up previously commanded raw duty, the fresh pack applied roughly
+7% more voltage at the same control output. One attempt handed off at 4.87
+rad/s and left BALANCE after 135 ms; another accumulated 465 CAPTURE releases
+without completing the three-release dwell. Neither reached the 0.75 s point
+where staged steady-state gain begins, so neither evaluates that change.
+
+The shared final output limiter now interprets controller duty at the 7.4 V
+design bus and applies `duty_physical = duty_design * 7.4 / battery_v` before
+the unchanged physical 40% magnitude and 20 duty/s slew limits. Missing or
+out-of-range battery data returns STANDBY. The nonlinear estimator separately
+uses measured bus voltage with the duty actually applied, preserving causal
+prediction. Simulation uses the same final conversion: nominal cases from
+7.4 through 8.5 V retain identical 8.495/8.525 s capture/balance timing, while
+peak physical duty falls from 40.0% at 7.4 V to 34.8% at 8.5 V. This makes the
+next powered repeat a voltage-normalization qualification before judging the
+staged steady-state gain.
+
+That normalized repeat handed off at +9.48 degrees and -2.02 rad/s, then
+exercised the complete 0.75 s hold and 0.75 s ramp. The 0.85 steady multiplier
+did not improve the physical result: balance lasted 9.50 s before crossing the
+25-degree exit, the dominant oscillation shifted from approximately 4.4 to
+3.58 Hz, and duty RMS rose to 19.5% over the balance interval. During the final
+2.4 s, upright-error RMS increased to 3.36 degrees and arm displacement grew to
+1.01 rad. The profile therefore withdraws the 0.85 schedule and restores the
+qualified continuous 1.15 multiplier. The next run qualifies voltage
+normalization alone; it must not be described as a steady-gain improvement.
+
+The isolated normalization run retained 1.15 continuously and completed all
+3,000 armed releases with zero faults or skipped deadlines. It handed off at
+-13.11 degrees, +2.56 rad/s pendulum rate, and +0.69 rad/s arm rate, then
+remained in BALANCE for the final 11.555 s. Zero-duty battery samples had an
+8.16 V median; the final limiter reduced peak physical duty to 38.9% while
+preserving the controller's design-bus voltage request. Final-second upright
+RMS was 1.59 degrees, peak error was 5.11 degrees, and duty RMS was 14.1%, all
+comparable to or slightly better than the two original 7.7 V baseline runs
+(1.76/1.89 degree RMS and 14.9/15.2% duty RMS). The strongest fast component
+was 3.90 Hz with 0.78-degree amplitude, versus 4.38/4.39 Hz and 0.88/0.73 degree
+in the baselines. This qualifies live-bus normalization across the observed
+fresh-pack condition; it does not yet demonstrate a material reduction of the
+fast balance oscillation.
+
 ## 7. Coupled mechanical characterization
 
 The maintained `attached-pendulum-system-id-v1` profile repeats the exact

@@ -59,6 +59,9 @@
     "balance_maximum_duty": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
     "balance_maximum_duty_rate_per_s": {"type": "number", "exclusiveMinimum": 0},
     "balance_pendulum_rate_gain_scale": {"type": "number", "exclusiveMinimum": 0},
+    "balance_steady_pendulum_rate_gain_scale": {"type": "number", "exclusiveMinimum": 0},
+    "balance_rate_gain_hold_s": {"type": "number", "minimum": 0},
+    "balance_rate_gain_transition_s": {"type": "number", "minimum": 0},
     "maximum_peak_current_a": {"type": "number", "exclusiveMinimum": 0},
     "maximum_final_upright_error_rad": {"type": "number", "exclusiveMinimum": 0},
     "minimum_balance_duration_s": {"type": "number", "exclusiveMinimum": 0}

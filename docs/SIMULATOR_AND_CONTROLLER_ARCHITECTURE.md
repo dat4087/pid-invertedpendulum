@@ -1175,6 +1175,7 @@ Backend.acquire()                         -> RawSample
 Calibration + Estimator.update(raw, dt)  -> EstimatedState
 Controller.step(state, dt)               -> requested Action
 SafetySupervisor.filter(state, action)   -> permitted Action
+OutputLimiter.observe_raw_sample(raw)    -> current bus context
 OutputLimiter.apply_limits(action, dt)   -> applied Action
 Backend.apply(action)
 ```
@@ -2384,6 +2385,15 @@ with driver-drop compensation added only after identification. The portable
 $V_{bus}$, unconstrained duty, limited duty, and the reason for every limit.
 If bus-voltage measurement is invalid, arming or continued balance is governed
 by the safety policy rather than a nominal-voltage substitution.
+
+The powered hybrid implementation now realizes this conversion at the shared
+final limiter. Existing controller outputs are interpreted at the characterized
+7.4 V design bus and converted as
+$d_{physical}=d_{design}(7.4/V_{bus})$ before the independent physical duty and
+slew caps. The attempted/applied telemetry therefore records physical duty.
+The nonlinear estimator predicts with that same physical duty and measured bus
+voltage. This placement normalizes swing-up, capture braking, and balance
+without allowing any individual control law to bypass the final limits.
 
 Classical LQR does not enforce voltage, current, arm-travel, or velocity
 constraints. The output limiter therefore applies, in order:

@@ -508,8 +508,10 @@ int run(const Options& options)
 #if defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
     StandbyOutputLimiter limiter;
 #elif defined(PIDPENDULUM_ANY_HYBRID_POWERED_RUNTIME)
-    // Both swing-up and balance remain inside the reviewed 40% envelope.
-    DutyOutputLimiter limiter(OutputLimits {0.40, 20.0});
+    // Interpret controller duty at the characterized 7.4 V design bus, then
+    // use the live battery measurement to preserve motor-terminal voltage.
+    // The independent physical 40% duty and 20 duty/s caps remain final.
+    DutyOutputLimiter limiter(OutputLimits {0.40, 20.0, 7.4, 6.5, 9.0});
 #elif defined(PIDPENDULUM_SENSOR_RUNTIME) ||                                \
     defined(PIDPENDULUM_MOTOR_STANDBY_RUNTIME)
     DutyOutputLimiter limiter(OutputLimits {0.0, 0.0});

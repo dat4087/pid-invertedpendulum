@@ -118,6 +118,7 @@ public:
         state_.fill(0.0);
         covariance_.fill(0.0);
         applied_action_ = Action {};
+        prediction_bus_voltage_v_ = config_.bus_voltage_v;
         initialized_ = false;
         last_pendulum_measurement_accepted_ = false;
         rejected_pendulum_measurement_count_ = 0;
@@ -186,6 +187,11 @@ public:
             has_validity(sample.validity, Validity::arm_encoder);
         const bool pendulum_read =
             has_validity(sample.validity, Validity::pendulum_adc);
+        if (has_validity(sample.validity, Validity::battery_voltage) &&
+            std::isfinite(sample.battery_voltage_v) &&
+            sample.battery_voltage_v > 0.0) {
+            prediction_bus_voltage_v_ = sample.battery_voltage_v;
+        }
         const std::uint16_t maximum_adc = static_cast<std::uint16_t>(
             (std::uint64_t {1} << config_.adc_bits) - 1U);
         const bool pendulum_at_endpoint =
@@ -857,7 +863,7 @@ private:
                                 config_.reduction_ratio * arm_velocity;
         double current = 0.0;
         if (applied_action_.bridge_mode == BridgeMode::drive) {
-            current = (applied_action_.duty * config_.bus_voltage_v - back_emf) /
+            current = (applied_action_.duty * prediction_bus_voltage_v_ - back_emf) /
                       (config_.resistance_ohm +
                        config_.driver_resistance_ohm);
         } else if (applied_action_.bridge_mode == BridgeMode::brake) {
@@ -887,7 +893,7 @@ private:
             const double coulomb = motion_direction >= 0.0
                 ? config_.effective_positive_drive_coulomb_rad_s2
                 : config_.effective_negative_drive_coulomb_rad_s2;
-            acceleration = gain * applied_action_.duty * config_.bus_voltage_v -
+            acceleration = gain * applied_action_.duty * prediction_bus_voltage_v_ -
                 config_.effective_drive_decay_per_s * arm_velocity -
                 coulomb * motion_direction;
             if (velocity_direction == 0.0 &&
@@ -1082,6 +1088,7 @@ private:
     Vector4 state_ {};
     Matrix4 covariance_ {};
     Action applied_action_ {};
+    double prediction_bus_voltage_v_ = 0.0;
     bool initialized_ = false;
     bool last_pendulum_measurement_accepted_ = false;
     std::uint64_t rejected_pendulum_measurement_count_ = 0;

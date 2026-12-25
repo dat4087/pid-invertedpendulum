@@ -185,6 +185,41 @@ void test_output_limiter_rejects_nonfinite_or_invalid_time()
            BridgeMode::standby);
 }
 
+// A fresh or depleted battery must not change the effective motor voltage for
+// a fixed controller request. Physical duty and slew limits remain final.
+void test_output_limiter_normalizes_live_bus_voltage()
+{
+    DutyOutputLimiter limiter(OutputLimits {0.4, 1000.0, 7.4, 6.5, 9.0});
+    Action requested {};
+    requested.bridge_mode = BridgeMode::drive;
+    requested.duty = 0.4;
+
+    RawSample fresh {};
+    fresh.validity = Validity::battery_voltage;
+    fresh.battery_voltage_v = 8.2;
+    limiter.observe_raw_sample(fresh);
+    Action result = limiter.apply_limits(requested, 0.005);
+    assert(std::abs(result.duty - 0.4 * 7.4 / 8.2) < 1e-12);
+    assert(std::abs(result.duty * 8.2 - 0.4 * 7.4) < 1e-12);
+
+    limiter.reset();
+    RawSample nominal = fresh;
+    nominal.battery_voltage_v = 7.4;
+    limiter.observe_raw_sample(nominal);
+    result = limiter.apply_limits(requested, 0.005);
+    assert(std::abs(result.duty - 0.4) < 1e-12);
+
+    // Missing or out-of-range battery data revokes DRIVE at this final boundary.
+    limiter.reset();
+    limiter.observe_raw_sample(RawSample {});
+    assert(limiter.apply_limits(requested, 0.005).bridge_mode ==
+           BridgeMode::standby);
+    fresh.battery_voltage_v = 9.1;
+    limiter.observe_raw_sample(fresh);
+    assert(limiter.apply_limits(requested, 0.005).bridge_mode ==
+           BridgeMode::standby);
+}
+
 // A shadow runtime must retain requested intent in RuntimeEngine telemetry but
 // independently guarantee that its final backend-facing action is STANDBY.
 void test_standby_output_limiter_removes_all_authority()
@@ -316,6 +351,7 @@ int main()
     test_safety_supervisor_latches_pendulum_overspeed();
     test_output_limiter_clamps_then_slews_and_resets_on_safe_mode();
     test_output_limiter_rejects_nonfinite_or_invalid_time();
+    test_output_limiter_normalizes_live_bus_voltage();
     test_standby_output_limiter_removes_all_authority();
     test_disabled_and_manual_controllers_reset_safe();
     test_bounded_pulse_completes_once_and_requires_safe_reset();

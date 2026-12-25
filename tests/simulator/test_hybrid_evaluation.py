@@ -75,6 +75,7 @@ def test_effective_v2_compensation_captures_and_balances_in_both_controllers():
     """Require Python/native v2 capture after identified Coulomb compensation."""
     config = load_hybrid_config("config/hybrid/hybrid_effective_v2.yaml")
     assert config.balance_pendulum_rate_gain_scale == pytest.approx(1.15)
+    assert config.balance_steady_pendulum_rate_gain_scale == pytest.approx(1.15)
     observer = load_upright_observer_config("config/balance/upright_observer.yaml")
     summaries = []
     for implementation in ("python", "native"):

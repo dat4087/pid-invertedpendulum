@@ -213,3 +213,29 @@ def test_observer_controller_adds_directional_coulomb_voltage():
     assert action.duty == pytest.approx(
         (controller.requested_voltage_v - 0.45) / controller.bus_voltage_v
     )
+
+
+def test_observer_controller_schedules_rate_gain_after_capture_hold():
+    """Keep capture damping, then ramp the rate term without a command step."""
+    controller = ObserverLqrBalanceController(
+        gain_voltage=(0.0, 0.0, 0.0, 1.0),
+        discrete_a=np.eye(4),
+        discrete_b_voltage=np.zeros(4),
+        correction_gain=np.zeros((4, 2)),
+        maximum_duty_rate_per_s=1_000.0,
+        steady_pendulum_rate_gain_ratio=0.5,
+        rate_gain_hold_s=0.005,
+        rate_gain_transition_s=0.005,
+    )
+    state = _valid_state(pendulum_velocity_rad_s=1.0)
+
+    controller.step(state, 0.005)
+    initial_voltage = controller.requested_voltage_v
+    controller.step(state, 0.005)
+    held_voltage = controller.requested_voltage_v
+    controller.step(state, 0.005)
+    steady_voltage = controller.requested_voltage_v
+
+    assert initial_voltage == pytest.approx(-1.0)
+    assert held_voltage == pytest.approx(-1.0)
+    assert steady_voltage == pytest.approx(-0.5)

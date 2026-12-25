@@ -130,6 +130,11 @@ cmd = "python -m pidpendulum.powered_hybrid_animation"
 env = { PYTHONPATH = "python:build/host/python" }
 description = "Render measured Blue swing-up and balance telemetry"
 
+[tasks.powered-balance-analysis]
+cmd = "python -m pidpendulum.powered_balance_analysis"
+env = { PYTHONPATH = "python" }
+description = "Measure oscillation spectra in powered upright-balance telemetry"
+
 [tasks.hybrid-robustness]
 cmd = "python -m pidpendulum.simulator.hybrid_robustness"
 env = { PYTHONPATH = "python:build/host/python" }

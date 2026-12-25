@@ -21,7 +21,11 @@ mkdir -p "$local_directory"
 
 remote_command=(
     cd pid-invertedpendulum '&&'
-    env PYTHONPATH=python python3 -m pidpendulum.powered_hybrid_runner
+    # librobotcontrol must open every PWM sysfs channel during initialization;
+    # some image revisions reject that operation despite gpio-group write bits.
+    # Use the board's noninteractive, explicitly configured sudo path and make
+    # the completed telemetry readable by the unprivileged SSH transfer below.
+    sudo -n env PYTHONPATH=python python3 -m pidpendulum.powered_hybrid_runner
     --executable build/hardware/beaglebone_blue/runtime/pidpendulum_powered_hybrid_effective_v2_runtime
     --runtime-config config/runtime/blue_powered_hybrid_effective_v2.yaml
     --output "$remote_log"
@@ -36,6 +40,8 @@ if [[ "$mode" == "execute" ]]; then
     # and logging from truncating the experiment before those samples execute.
     remote_command+=(--execute --countdown-s 3 --maximum-run-s 75)
 fi
+
+remote_command+=('&&' sudo -n chmod 0644 "$remote_log")
 
 ssh -o BatchMode=yes "$remote_host" "${remote_command[@]}"
 scp -q "$remote_host:$remote_log" "$local_log"

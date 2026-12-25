@@ -89,6 +89,9 @@ class HybridEvaluationConfig:
     balance_maximum_duty: float = 0.4
     balance_maximum_duty_rate_per_s: float = 20.0
     balance_pendulum_rate_gain_scale: float = 1.0
+    balance_steady_pendulum_rate_gain_scale: float = 1.0
+    balance_rate_gain_hold_s: float = 0.0
+    balance_rate_gain_transition_s: float = 0.0
     maximum_peak_current_a: float = 1.0
     maximum_final_upright_error_rad: float = math.radians(1.0)
     minimum_balance_duration_s: float = 5.0
@@ -130,6 +133,7 @@ class HybridEvaluationConfig:
             self.balance_maximum_duty,
             self.balance_maximum_duty_rate_per_s,
             self.balance_pendulum_rate_gain_scale,
+            self.balance_steady_pendulum_rate_gain_scale,
             self.maximum_peak_current_a,
             self.maximum_final_upright_error_rad,
             self.minimum_balance_duration_s,
@@ -140,6 +144,12 @@ class HybridEvaluationConfig:
             )
         if self.swing_arm_position_gain < 0.0 or self.swing_arm_velocity_gain < 0.0:
             raise ValueError("hybrid arm gains must be nonnegative")
+        schedule_times = (
+            self.balance_rate_gain_hold_s,
+            self.balance_rate_gain_transition_s,
+        )
+        if any(not math.isfinite(value) or value < 0.0 for value in schedule_times):
+            raise ValueError("balance rate-gain schedule times must be nonnegative")
         if self.capture_dwell_ticks < 1:
             raise ValueError("capture dwell must contain at least one release")
         if self.swing_maximum_duty > 1.0 or self.balance_maximum_duty > 1.0:
@@ -298,6 +308,54 @@ class _DelayedHybridController:
         return getattr(self.controller, name)
 
 
+class _BusVoltageNormalizedController:
+    """Mirror the native final limiter's live-bus duty conversion in simulation."""
+
+    def __init__(
+        self,
+        controller,
+        measured_bus_voltage_v,
+        nominal_bus_voltage_v=7.4,
+        maximum_duty=0.4,
+        maximum_duty_rate_per_s=20.0,
+    ):
+        self.controller = controller
+        self.measured_bus_voltage_v = measured_bus_voltage_v
+        self.nominal_bus_voltage_v = nominal_bus_voltage_v
+        self.maximum_duty = maximum_duty
+        self.maximum_duty_rate_per_s = maximum_duty_rate_per_s
+        self._previous_duty = 0.0
+
+    def reset(self):
+        """Reset both the hybrid law and final physical-duty slew history."""
+        self.controller.reset()
+        self._previous_duty = 0.0
+
+    def step(self, state, dt_s):
+        """Convert nominal duty to equal voltage at the simulated physical bus."""
+        from pidpendulum.contracts import Action, BridgeMode
+
+        requested = self.controller.step(state, dt_s)
+        if requested.bridge_mode is not BridgeMode.DRIVE:
+            self._previous_duty = 0.0
+            return requested
+        normalized = (
+            requested.duty * self.nominal_bus_voltage_v / self.measured_bus_voltage_v
+        )
+        bounded = max(-self.maximum_duty, min(self.maximum_duty, normalized))
+        maximum_change = self.maximum_duty_rate_per_s * dt_s
+        duty = max(
+            self._previous_duty - maximum_change,
+            min(self._previous_duty + maximum_change, bounded),
+        )
+        self._previous_duty = duty
+        return Action(bridge_mode=BridgeMode.DRIVE, duty=duty)
+
+    def __getattr__(self, name):
+        """Expose hybrid mode, timing, and abort diagnostics unchanged."""
+        return getattr(self.controller, name)
+
+
 def _build_controller(
     config,
     observer_config,
@@ -347,6 +405,12 @@ def _build_controller(
             else 0.0
         ),
         "pendulum_measurement_sign": 1,
+        "steady_pendulum_rate_gain_ratio": (
+            config.balance_steady_pendulum_rate_gain_scale
+            / config.balance_pendulum_rate_gain_scale
+        ),
+        "rate_gain_hold_s": config.balance_rate_gain_hold_s,
+        "rate_gain_transition_s": config.balance_rate_gain_transition_s,
     }
     swing_settings = {
         "pendulum_mass_kg": plant_parameters.pendulum_mass_kg,
@@ -508,10 +572,19 @@ def run_hybrid_evaluation(
         controller_implementation,
         nominal_plant,
         plant_profile_id,
-        case.bus_voltage_v,
+        7.4,
         effective_parameters,
     )
-    controller = _DelayedHybridController(base_controller, case.observation_delay_ticks)
+    delayed_controller = _DelayedHybridController(
+        base_controller, case.observation_delay_ticks
+    )
+    controller = _BusVoltageNormalizedController(
+        delayed_controller,
+        measured_bus_voltage_v=case.bus_voltage_v,
+        nominal_bus_voltage_v=7.4,
+        maximum_duty=config.balance_maximum_duty,
+        maximum_duty_rate_per_s=config.balance_maximum_duty_rate_per_s,
+    )
     if config.state_estimator == "nonlinear-model":
         estimator = NonlinearModelStateEstimator(
             sensor_parameters=sensor_parameters,

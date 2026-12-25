@@ -49,6 +49,11 @@ struct ObserverLqrBalanceConfig {
     double negative_coulomb_compensation_v = 0.0;
     // Map the installed pendulum measurement into the canonical LQR coordinate.
     int pendulum_measurement_sign = 1;
+    // Preserve capture braking, then ramp only the pendulum-rate term to this
+    // fraction after an explicitly configured settling interval.
+    double steady_pendulum_rate_gain_ratio = 1.0;
+    double rate_gain_hold_s = 0.0;
+    double rate_gain_transition_s = 0.0;
 };
 
 /// Run the deployable position observer, LQR feedback, and local output limits.
@@ -70,6 +75,7 @@ public:
         previous_voltage_v_ = 0.0;
         previous_duty_ = 0.0;
         requested_voltage_v_ = 0.0;
+        balance_elapsed_s_ = 0.0;
         reference_initialized_ = false;
         estimate_initialized_ = false;
         aborted_ = false;
@@ -154,11 +160,28 @@ public:
             abort();
             return safe_action();
         }
+        double rate_gain_ratio = 1.0;
+        if (balance_elapsed_s_ > config_.rate_gain_hold_s) {
+            if (config_.rate_gain_transition_s == 0.0) {
+                rate_gain_ratio = config_.steady_pendulum_rate_gain_ratio;
+            } else {
+                const double progress = std::clamp(
+                    (balance_elapsed_s_ - config_.rate_gain_hold_s) /
+                        config_.rate_gain_transition_s,
+                    0.0, 1.0);
+                rate_gain_ratio =
+                    1.0 + progress *
+                              (config_.steady_pendulum_rate_gain_ratio - 1.0);
+            }
+        }
         requested_voltage_v_ = 0.0;
         for (std::size_t index = 0; index < 4; ++index) {
-            requested_voltage_v_ -=
-                config_.gain_voltage[index] * estimate_[index];
+            const double scheduled_gain =
+                index == 3U ? config_.gain_voltage[index] * rate_gain_ratio
+                            : config_.gain_voltage[index];
+            requested_voltage_v_ -= scheduled_gain * estimate_[index];
         }
+        balance_elapsed_s_ += dt_s;
         const double maximum_voltage =
             config_.maximum_duty * config_.bus_voltage_v;
         const double linear_voltage = std::clamp(
@@ -238,6 +261,9 @@ private:
                nonnegative(config.negative_coulomb_compensation_v) &&
                (config.pendulum_measurement_sign == -1 ||
                 config.pendulum_measurement_sign == 1) &&
+               positive(config.steady_pendulum_rate_gain_ratio) &&
+               nonnegative(config.rate_gain_hold_s) &&
+               nonnegative(config.rate_gain_transition_s) &&
                config.positive_coulomb_compensation_v <
                    config.maximum_duty * config.bus_voltage_v &&
                config.negative_coulomb_compensation_v <
@@ -282,6 +308,7 @@ private:
     double previous_voltage_v_ = 0.0;
     double previous_duty_ = 0.0;
     double requested_voltage_v_ = 0.0;
+    double balance_elapsed_s_ = 0.0;
     bool config_valid_ = false;
     bool reference_initialized_ = false;
     bool estimate_initialized_ = false;

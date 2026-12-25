@@ -116,6 +116,10 @@ public:
     // duty or bypass configured slew limits.
     virtual void reset() noexcept = 0;
 
+    // Observe the same raw sample acquired for this release. Ordinary limiters
+    // ignore it; voltage-aware limiters use only explicitly valid bus data.
+    virtual void observe_raw_sample(const RawSample&) noexcept { }
+
     // Enforce numeric duty, slew, and model-based limits over positive dt_s.
     // The returned value is the only action eligible for Backend::apply().
     virtual Action apply_limits(const Action& permitted,
