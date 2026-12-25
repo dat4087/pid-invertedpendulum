@@ -257,6 +257,32 @@ def fit_terminal_parameters(trials, mode, direction):
     )
 
 
+def terminal_trajectory_rmse(trials, mode, direction, parameters):
+    """Evaluate fixed terminal parameters against moving trial trajectories."""
+    errors = []
+    for trial in trials:
+        if (
+            trial.terminal_mode != mode
+            or trial.direction != direction
+            or trial.trace.initial_speed_rad_s <= 0.1
+        ):
+            continue
+        trace = trial.trace
+        errors.append(
+            terminal_travel(
+                trace.initial_speed_rad_s,
+                trace.time_s,
+                parameters.decay_per_s,
+                parameters.coulomb_rad_s2,
+            )
+            - trace.travel_rad
+        )
+    if not errors:
+        raise ValueError("terminal validation requires a moving trajectory")
+    combined = np.concatenate(errors)
+    return float(np.sqrt(np.mean(combined**2)))
+
+
 def _steady_regression(trials, direction):
     """Fit steady speed against applied bus-voltage duty for one direction."""
     selected = [
@@ -279,6 +305,26 @@ def _steady_regression(trials, direction):
             / np.sum((speeds - np.mean(speeds)) ** 2)
         ),
     }
+
+
+def _steady_validation_rmse(trials, direction, regression):
+    """Evaluate a fixed moving-regime line on one independent trial block."""
+    selected = [
+        trial
+        for trial in trials
+        if trial.direction == direction and abs(trial.steady_speed_rad_s) > 0.1
+    ]
+    if not selected:
+        raise ValueError("steady-speed validation requires a moving trial")
+    predicted = np.array(
+        [
+            regression["slope_rad_s_per_v_duty"] * trial.duty * trial.mean_battery_v
+            + regression["intercept_rad_s"]
+            for trial in selected
+        ]
+    )
+    measured = np.array([trial.steady_speed_rad_s for trial in selected])
+    return float(np.sqrt(np.mean((predicted - measured) ** 2)))
 
 
 def _write_plots(output_directory, trials, steady, terminal):
@@ -358,14 +404,46 @@ def _write_plots(output_directory, trials, steady, terminal):
 def write_report(output_directory, trials):
     """Write CSV, JSON, Markdown, and plots without altering plant parameters."""
     output_directory.mkdir(parents=True, exist_ok=False)
+    training = tuple(trial for trial in trials if trial.block < 3)
+    holdout = tuple(trial for trial in trials if trial.block == 3)
     steady = {
         "positive": _steady_regression(trials, 1),
         "negative": _steady_regression(trials, -1),
+    }
+    training_steady = {
+        "positive": _steady_regression(training, 1),
+        "negative": _steady_regression(training, -1),
     }
     terminal = {
         (mode, direction): fit_terminal_parameters(trials, mode, direction)
         for mode in ("coast", "brake")
         for direction in (1, -1)
+    }
+    training_terminal = {
+        (mode, direction): fit_terminal_parameters(training, mode, direction)
+        for mode in ("coast", "brake")
+        for direction in (1, -1)
+    }
+    validation = {
+        "training_blocks": [1, 2],
+        "holdout_block": 3,
+        "steady_speed_holdout_rmse_rad_s": {
+            label: _steady_validation_rmse(holdout, direction, training_steady[label])
+            for label, direction in (("positive", 1), ("negative", -1))
+        },
+        "terminal_holdout_rmse_rad": {
+            f"{mode}_{'positive' if direction > 0 else 'negative'}": terminal_trajectory_rmse(
+                holdout, mode, direction, training_terminal[(mode, direction)]
+            )
+            for mode in ("coast", "brake")
+            for direction in (1, -1)
+        },
+        "training_terminal_parameters": {
+            f"{mode}_{'positive' if direction > 0 else 'negative'}": dataclasses.asdict(
+                parameters
+            )
+            for (mode, direction), parameters in training_terminal.items()
+        },
     }
     stalled = [trial.index for trial in trials if abs(trial.steady_speed_rad_s) <= 0.1]
     payload = {
@@ -380,6 +458,7 @@ def write_report(output_directory, trials):
             )
             for (mode, direction), parameters in terminal.items()
         },
+        "validation": validation,
     }
     (output_directory / "analysis.json").write_text(
         json.dumps(payload, indent=2, sort_keys=True) + "\n"
@@ -427,6 +506,26 @@ def write_report(output_directory, trials):
         )
     lines.extend(
         [
+            "",
+            "Blocks 1--2 were also fitted independently and block 3 was held out.",
+            "",
+            "| Holdout metric | Positive | Negative |",
+            "| --- | ---: | ---: |",
+            (
+                "| Steady-speed RMSE (rad/s) | "
+                f"{validation['steady_speed_holdout_rmse_rad_s']['positive']:.4f} | "
+                f"{validation['steady_speed_holdout_rmse_rad_s']['negative']:.4f} |"
+            ),
+            (
+                "| COAST trajectory RMSE (rad) | "
+                f"{validation['terminal_holdout_rmse_rad']['coast_positive']:.4f} | "
+                f"{validation['terminal_holdout_rmse_rad']['coast_negative']:.4f} |"
+            ),
+            (
+                "| BRAKE trajectory RMSE (rad) | "
+                f"{validation['terminal_holdout_rmse_rad']['brake_positive']:.4f} | "
+                f"{validation['terminal_holdout_rmse_rad']['brake_negative']:.4f} |"
+            ),
             "",
             "The fit is a lumped acceleration-domain description. Without measured current or",
             "independently changed inertia, it does not separately identify torque constant,",

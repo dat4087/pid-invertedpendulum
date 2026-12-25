@@ -818,6 +818,34 @@ the fitted gains and nominal inertias are not independently identifiable, but
 it makes a wholesale change to the mechanical equations particularly poorly
 supported.
 
+The promoted `detached-arm-identified-v2` profile implements that boundary.
+`CharacterizedMotor` evaluates direction-specific DRIVE, COAST, and BRAKE
+acceleration ratios and multiplies them by the documented reference inertia to
+produce generalized arm torque. The coupled Furuta mass matrix remains
+unchanged. Because empirical moving loss is already present in that torque,
+the characterized prediction path suppresses the plant's separate arm-viscous
+term; adding both would count the same loss twice. Electrical current remains
+the output of the provisional quasi-static winding model and is labeled as a
+diagnostic rather than the source of characterized torque.
+
+The same effective-drive predictor is available as an explicit option in the
+Python and native nonlinear estimators. It is not enabled implicitly: a caller
+must select the characterized profile so historical replay retains its exact
+model identity. Static breakaway also remains separate. At rest the simulator
+can clamp a command that cannot overcome nominal moving Coulomb loss, but it
+does not claim to reproduce the measured rotor-position dependence; the v2
+profile records the intermittent and reliable duty bands as evidence.
+
+The first v2 no-capture sweep showed that the legacy swing-up tuning does not
+transfer: no 10--35% case reached capture. A diagnostic 40% hybrid grid found
+capture candidates, but none met final balance acceptance; the best captured
+case retained about 1.20 degrees upright error. The likely missing controller
+feature is an inverse moving-Coulomb/breakaway mapping around zero LQR command.
+This compensation must preserve slew limits and observer input semantics in
+both Python and native implementations. Until that is reviewed, historical
+hybrid profiles continue to name their original ideal-drive model rather than
+claiming validation against v2.
+
 ### 7.3 Friction and rotation topology
 
 Begin with viscous friction. Add smooth Coulomb/Stribeck friction only after

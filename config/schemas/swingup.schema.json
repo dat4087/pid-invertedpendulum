@@ -4,11 +4,12 @@
   "title": "Simulation-only energy swing-up analysis",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "analysis_id", "plant_profile", "duty_limits", "arm_position_gains", "energy_gain", "arm_velocity_gain", "maximum_duty_rate_per_s", "duration_s", "control_period_s", "integration_step_s", "maximum_arm_velocity_rad_s", "capture_angle_rad", "capture_rate_rad_s"],
+  "required": ["schema_version", "analysis_id", "plant_profile", "drive_model", "duty_limits", "arm_position_gains", "energy_gain", "arm_velocity_gain", "maximum_duty_rate_per_s", "duration_s", "control_period_s", "integration_step_s", "maximum_arm_velocity_rad_s", "capture_angle_rad", "capture_rate_rad_s"],
   "properties": {
     "schema_version": {"description": "Analysis configuration format version.", "const": 1},
     "analysis_id": {"description": "Stable identity included in results.", "type": "string", "minLength": 1},
     "plant_profile": {"description": "Mechanical profile basename resolved from config/plant.", "type": "string", "minLength": 1},
+    "drive_model": {"description": "Explicit empirical drive profile used for nonlinear truth.", "const": "effective-characterized-v2"},
     "duty_limits": {"description": "Unique positive controller authority limits compared by the sweep.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}},
     "arm_position_gains": {"description": "Unique nonnegative arm-centering proportional gains in duty per radian.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "number", "minimum": 0}},
     "energy_gain": {"description": "Duty gain applied to normalized pendulum energy deficit.", "type": "number", "exclusiveMinimum": 0},

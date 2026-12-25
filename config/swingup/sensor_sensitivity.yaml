@@ -3,6 +3,7 @@
 schema_version: 1
 analysis_id: swing-up-sensor-sensitivity-v1
 plant_profile: restrained_decay_v1
+drive_model: effective-characterized-v2
 duty_limits: [0.2, 0.25, 0.35]
 arm_position_gains: [0.4]
 energy_gain: 1.0

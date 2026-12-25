@@ -68,6 +68,14 @@ fit from the completed 130-pulse run. It remains separate from the full Furuta
 duty gain and friction are identifiable only as acceleration ratios and cannot
 be converted uniquely into physical torque parameters.
 
+`detached_arm_model/identified_v2.yaml` preserves those DRIVE coefficients and
+adds direction-specific COAST and BRAKE loss from the 72-run steady-decay
+experiment. Its separate static-breakaway section records intermittent and
+reliable duty observations without pretending rotor-position-dependent
+stiction is one deterministic moving-friction coefficient. The v2 schema and
+simulator map acceleration to generalized torque through the documented
+reference inertia; current remains a separate provisional diagnostic.
+
 `attached_pendulum_arm_model/identified_v1.yaml` records the corresponding
 effective arm response with the pendulum attached near its hanging equilibrium.
 It is useful for local prediction and comparison, but it is not a substitute

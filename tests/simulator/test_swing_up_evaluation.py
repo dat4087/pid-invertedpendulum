@@ -33,7 +33,7 @@ def test_short_swing_up_sweep_is_deterministic_and_bounded():
 
 
 def test_energy_shaper_adds_pendulum_energy_from_downward_rest():
-    """Independently verify that the selected pumping sign adds, not removes, energy."""
+    """Verify characterized-drive pumping adds energy despite weaker authority."""
     config = SwingUpEvaluationConfig(
         analysis_id="test-energy-flow",
         duty_limits=(0.2,),
@@ -49,4 +49,4 @@ def test_energy_shaper_adds_pendulum_energy_from_downward_rest():
         capture_rate_rad_s=3.0,
     )
     summary, _trace = run_swing_up_evaluation(config)[0]
-    assert summary.maximum_pendulum_energy_fraction > 0.05
+    assert summary.maximum_pendulum_energy_fraction > 0.005

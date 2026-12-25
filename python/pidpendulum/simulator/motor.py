@@ -52,6 +52,55 @@ class MotorResult:
     arm_torque_n_m: float
 
 
+@dataclasses.dataclass(frozen=True)
+class EffectiveDriveParameters:
+    """Empirical bridge-aware arm acceleration mapped to generalized torque.
+
+    The identified values have acceleration units because current and effective
+    drivetrain inertia were not independently measured. ``reference_inertia``
+    maps those accelerations into torque for the verified coupled Furuta
+    equations; it does not claim that the bare arm inertia is the complete
+    physical drivetrain inertia. Static breakaway remains position-dependent
+    and outside this deterministic moving model.
+    """
+
+    reference_inertia_kg_m2: float = 0.001072867
+    positive_gain_rad_s2_per_v_duty: float = 14.115244
+    negative_gain_rad_s2_per_v_duty: float = 15.042724
+    drive_decay_per_s: float = 3.6780370
+    positive_drive_coulomb_rad_s2: float = 4.2073183
+    negative_drive_coulomb_rad_s2: float = 6.8048639
+    positive_coast_decay_per_s: float = 0.38133890
+    negative_coast_decay_per_s: float = 0.67698399
+    positive_coast_coulomb_rad_s2: float = 8.5137948
+    negative_coast_coulomb_rad_s2: float = 5.3180771
+    positive_brake_decay_per_s: float = 4.7564057
+    negative_brake_decay_per_s: float = 4.2100117
+    positive_brake_coulomb_rad_s2: float = 6.8435221
+    negative_brake_coulomb_rad_s2: float = 5.5397039
+
+    def validate(self):
+        """Reject nonfinite, negative, or zero scale assumptions."""
+        values = dataclasses.asdict(self)
+        if not all(math.isfinite(value) for value in values.values()):
+            raise ValueError("effective drive parameters must be finite")
+        if self.reference_inertia_kg_m2 <= 0.0:
+            raise ValueError("effective drive reference inertia must be positive")
+        gains = (
+            self.positive_gain_rad_s2_per_v_duty,
+            self.negative_gain_rad_s2_per_v_duty,
+        )
+        if any(value <= 0.0 for value in gains):
+            raise ValueError("effective drive gains must be positive")
+        excluded = {
+            "reference_inertia_kg_m2",
+            "positive_gain_rad_s2_per_v_duty",
+            "negative_gain_rad_s2_per_v_duty",
+        }
+        if any(value < 0.0 for name, value in values.items() if name not in excluded):
+            raise ValueError("effective drive losses must be nonnegative")
+
+
 class QuasiStaticMotor:
     """Average-PWM model with behaviorally distinct bridge modes.
 
@@ -95,6 +144,98 @@ class QuasiStaticMotor:
         # gearbox friction will be added only after characterization data exists.
         torque = p.reduction_ratio * p.torque_constant_n_m_a * current
         return MotorResult(action.bridge_mode, voltage, current, torque)
+
+
+class CharacterizedMotor:
+    """Bridge-aware effective torque model with separate current diagnostics.
+
+    The returned current and voltage come from ``QuasiStaticMotor`` and remain
+    provisional electrical diagnostics. Returned torque instead uses the
+    identified acceleration-domain model. This deliberate separation avoids
+    inventing motor current from evidence that did not measure it.
+
+    At exactly zero speed, DRIVE applies a deterministic static clamp whenever
+    its modeled forcing does not exceed moving Coulomb loss. Hardware breakaway
+    is position-dependent, so this clamp is only a conservative deterministic
+    boundary; the observed intermittent/reliable duty bands remain metadata in
+    the v2 characterization profile.
+    """
+
+    def __init__(self, effective_parameters=None, electrical_parameters=None):
+        self.effective_parameters = effective_parameters or EffectiveDriveParameters()
+        self.effective_parameters.validate()
+        self._electrical = QuasiStaticMotor(electrical_parameters)
+        # SimBackend and sensor construction use this common attribute for the
+        # active bus voltage. It intentionally refers to the electrical model.
+        self.parameters = self._electrical.parameters
+
+    @staticmethod
+    def _direction(value):
+        """Return a three-valued sign without a discontinuous signed zero."""
+        return 1 if value > 0.0 else (-1 if value < 0.0 else 0)
+
+    def _losses(self, bridge_mode, direction):
+        """Select direction- and bridge-specific moving loss coefficients."""
+        p = self.effective_parameters
+        positive = direction > 0
+        if bridge_mode in (BridgeMode.COAST, BridgeMode.STANDBY):
+            return (
+                p.positive_coast_decay_per_s
+                if positive
+                else p.negative_coast_decay_per_s,
+                p.positive_coast_coulomb_rad_s2
+                if positive
+                else p.negative_coast_coulomb_rad_s2,
+            )
+        if bridge_mode == BridgeMode.BRAKE:
+            return (
+                p.positive_brake_decay_per_s
+                if positive
+                else p.negative_brake_decay_per_s,
+                p.positive_brake_coulomb_rad_s2
+                if positive
+                else p.negative_brake_coulomb_rad_s2,
+            )
+        raise ValueError("terminal losses require COAST, STANDBY, or BRAKE")
+
+    def evaluate(self, action, arm_velocity_rad_s):
+        """Return electrical diagnostics and characterized generalized torque."""
+        electrical = self._electrical.evaluate(action, arm_velocity_rad_s)
+        p = self.effective_parameters
+        velocity_direction = self._direction(arm_velocity_rad_s)
+        if action.bridge_mode == BridgeMode.DRIVE:
+            command_direction = self._direction(action.duty)
+            motion_direction = velocity_direction or command_direction
+            gain = (
+                p.positive_gain_rad_s2_per_v_duty
+                if action.duty >= 0.0
+                else p.negative_gain_rad_s2_per_v_duty
+            )
+            coulomb = (
+                p.positive_drive_coulomb_rad_s2
+                if motion_direction >= 0
+                else p.negative_drive_coulomb_rad_s2
+            )
+            forcing = gain * action.duty * self.parameters.bus_voltage_v
+            acceleration = (
+                forcing
+                - p.drive_decay_per_s * arm_velocity_rad_s
+                - coulomb * motion_direction
+            )
+            # A sub-breakaway DRIVE command cannot accelerate opposite its own
+            # requested direction merely because the sliding-friction equation
+            # was evaluated at rest.
+            if velocity_direction == 0 and acceleration * command_direction <= 0.0:
+                acceleration = 0.0
+        elif velocity_direction:
+            decay, coulomb = self._losses(action.bridge_mode, velocity_direction)
+            acceleration = -decay * arm_velocity_rad_s - coulomb * velocity_direction
+        else:
+            acceleration = 0.0
+        return dataclasses.replace(
+            electrical,
+            arm_torque_n_m=p.reference_inertia_kg_m2 * acceleration,
+        )
 
 
 class InductiveDriveMotor:

@@ -6,7 +6,12 @@ import math
 import pytest
 from pidpendulum.contracts import Action, BridgeMode, Validity
 from pidpendulum.simulator.mechanics import PlantState, ReducedFurutaPlant
-from pidpendulum.simulator.motor import MotorParameters, QuasiStaticMotor
+from pidpendulum.simulator.motor import (
+    CharacterizedMotor,
+    EffectiveDriveParameters,
+    MotorParameters,
+    QuasiStaticMotor,
+)
 from pidpendulum.simulator.sensors import (
     NonlinearModelStateEstimator,
     QuantizedStateEstimator,
@@ -625,3 +630,55 @@ def test_estimator_rejects_duplicate_or_reversed_timestamps():
     estimator.update(sensors.sample(PlantState(), 1, 10, 7.4), 0.005)
     with pytest.raises(ValueError, match="timestamps"):
         estimator.update(sensors.sample(PlantState(), 2, 10, 7.4), 0.005)
+
+
+def test_characterized_motor_distinguishes_coast_and_brake_losses():
+    """Measured BRAKE damping must stop either rotation faster than COAST."""
+    motor = CharacterizedMotor()
+    for speed in (-10.0, 10.0):
+        coast = motor.evaluate(Action(bridge_mode=BridgeMode.COAST), speed)
+        brake = motor.evaluate(Action(bridge_mode=BridgeMode.BRAKE), speed)
+        assert coast.arm_torque_n_m * speed < 0.0
+        assert brake.arm_torque_n_m * speed < 0.0
+        assert abs(brake.arm_torque_n_m) > abs(coast.arm_torque_n_m)
+
+
+def test_characterized_motor_clamps_sub_breakaway_drive_at_rest():
+    """Sliding Coulomb loss must not make a weak command accelerate backward."""
+    electrical = MotorParameters(bus_voltage_v=1.0)
+    motor = CharacterizedMotor(electrical_parameters=electrical)
+    weak = motor.evaluate(Action(bridge_mode=BridgeMode.DRIVE, duty=0.1), 0.0)
+    strong = motor.evaluate(Action(bridge_mode=BridgeMode.DRIVE, duty=0.5), 0.0)
+    assert weak.arm_torque_n_m == 0.0
+    assert strong.arm_torque_n_m > 0.0
+
+
+def test_characterized_motor_maps_acceleration_through_reference_inertia():
+    """The empirical gain must enter coupled mechanics as generalized torque."""
+    effective = EffectiveDriveParameters()
+    electrical = MotorParameters(bus_voltage_v=8.0)
+    motor = CharacterizedMotor(effective, electrical)
+    result = motor.evaluate(Action(bridge_mode=BridgeMode.DRIVE, duty=-0.5), -2.0)
+    expected_acceleration = (
+        effective.negative_gain_rad_s2_per_v_duty * -4.0
+        - effective.drive_decay_per_s * -2.0
+        + effective.negative_drive_coulomb_rad_s2
+    )
+    assert result.arm_torque_n_m == pytest.approx(
+        effective.reference_inertia_kg_m2 * expected_acceleration
+    )
+
+
+def test_nonlinear_estimator_can_select_characterized_drive_prediction():
+    """Python estimator selection must mirror the optional native predictor."""
+    ideal = NonlinearModelStateEstimator()
+    characterized = NonlinearModelStateEstimator(
+        effective_drive_parameters=EffectiveDriveParameters()
+    )
+    drive = Action(bridge_mode=BridgeMode.DRIVE, duty=0.2)
+    ideal.observe_applied_action(drive)
+    characterized.observe_applied_action(drive)
+    state = (0.0, 0.0, 0.0, 0.0)
+    ideal_acceleration = ideal._derivative(state)[2]
+    characterized_acceleration = characterized._derivative(state)[2]
+    assert 0.0 < characterized_acceleration < ideal_acceleration

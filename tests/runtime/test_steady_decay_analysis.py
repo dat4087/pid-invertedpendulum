@@ -3,7 +3,13 @@
 import math
 
 import numpy as np
-from pidpendulum.steady_decay_analysis import terminal_travel
+from pidpendulum.steady_decay_analysis import (
+    TerminalParameters,
+    TerminalTrace,
+    TrialSummary,
+    terminal_trajectory_rmse,
+    terminal_travel,
+)
 
 
 def test_terminal_travel_stops_without_reversing():
@@ -29,3 +35,29 @@ def test_terminal_travel_rejects_nonphysical_parameters():
         except ValueError:
             continue
         raise AssertionError("nonphysical terminal parameters were accepted")
+
+
+def test_terminal_holdout_metric_uses_fixed_parameters():
+    """Holdout scoring must reproduce an exact trajectory without refitting it."""
+    times = np.linspace(0.0, 2.0, 41)
+    parameters = TerminalParameters(0.7, 5.0, 0.0)
+    trace = TerminalTrace(
+        initial_speed_rad_s=8.0,
+        time_s=times,
+        travel_rad=terminal_travel(8.0, times, 0.7, 5.0),
+    )
+    trial = TrialSummary(
+        index=49,
+        block=3,
+        duty=0.3,
+        terminal_mode="coast",
+        direction=1,
+        mean_battery_v=7.8,
+        steady_speed_rad_s=8.0,
+        prior_speed_rad_s=8.0,
+        stopping_travel_rad=float(trace.travel_rad[-1]),
+        time_to_95_percent_s=1.0,
+        residual_speed_rad_s=0.0,
+        trace=trace,
+    )
+    assert terminal_trajectory_rmse((trial,), "coast", 1, parameters) < 1.0e-12

@@ -17,7 +17,12 @@ import numpy as np
 from pidpendulum.contracts import EstimatedState, RawSample, Validity
 
 from .mechanics import MechanicalParameters, ReducedFurutaPlant
-from .motor import MotorParameters, QuasiStaticMotor
+from .motor import (
+    CharacterizedMotor,
+    EffectiveDriveParameters,
+    MotorParameters,
+    QuasiStaticMotor,
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -312,7 +317,16 @@ class NonlinearModelStateEstimator:
         pendulum_cyclic_reversal_samples=6,
         pendulum_endpoint_reanchor_samples=6,
         pendulum_endpoint_reanchor_excursion_counts=32,
+        effective_drive_parameters=None,
     ):
+        """Construct the estimator with explicit sensor and plant assumptions.
+
+        Supplying ``effective_drive_parameters`` selects the characterized v2
+        torque predictor. In that mode the internal Furuta plant disables its
+        separate arm-viscous term because the empirical bridge coefficients
+        already contain total detached-arm moving loss. Static breakaway is
+        not predicted by either estimator mode.
+        """
         self.parameters = sensor_parameters or SensorParameters()
         self.plant_parameters = plant_parameters or MechanicalParameters()
         self.motor_parameters = motor_parameters or MotorParameters()
@@ -422,8 +436,21 @@ class NonlinearModelStateEstimator:
         self.pendulum_endpoint_reanchor_excursion_counts = int(
             pendulum_endpoint_reanchor_excursion_counts
         )
-        self._plant = ReducedFurutaPlant(self.plant_parameters)
-        self._motor = QuasiStaticMotor(self.motor_parameters)
+        if effective_drive_parameters is None:
+            prediction_plant = self.plant_parameters
+            self._motor = QuasiStaticMotor(self.motor_parameters)
+        else:
+            if not isinstance(effective_drive_parameters, EffectiveDriveParameters):
+                raise TypeError(
+                    "effective drive prediction requires EffectiveDriveParameters"
+                )
+            prediction_plant = dataclasses.replace(
+                self.plant_parameters, arm_viscous_friction_n_m_s=0.0
+            )
+            self._motor = CharacterizedMotor(
+                effective_drive_parameters, self.motor_parameters
+            )
+        self._plant = ReducedFurutaPlant(prediction_plant)
         self.reset()
 
     def reset(self):

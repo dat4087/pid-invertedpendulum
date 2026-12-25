@@ -40,6 +40,28 @@ void initialization_and_action_prediction()
     assert(predicted.arm_velocity_rad_s > 0.0);
 }
 
+/// Select the characterized predictor without changing encoder correction.
+void characterized_drive_reduces_ideal_action_prediction()
+{
+    NonlinearStateEstimator ideal;
+    NonlinearStateEstimatorConfig config {};
+    config.use_characterized_drive = true;
+    NonlinearStateEstimator characterized(config);
+    ideal.update(sample(1, 3933), 0.005);
+    characterized.update(sample(1, 3933), 0.005);
+    Action drive {};
+    drive.bridge_mode = BridgeMode::drive;
+    drive.duty = 0.2;
+    ideal.observe_applied_action(drive);
+    characterized.observe_applied_action(drive);
+    const auto ideal_prediction = ideal.update(sample(2, 3933), 0.005);
+    const auto characterized_prediction =
+        characterized.update(sample(2, 3933), 0.005);
+    assert(characterized_prediction.arm_velocity_rad_s > 0.0);
+    assert(characterized_prediction.arm_velocity_rad_s <
+           ideal_prediction.arm_velocity_rad_s);
+}
+
 /// Verify a gross ADC innovation is rejected while prediction stays qualified.
 void implausible_adc_is_rejected_without_losing_prediction()
 {
@@ -197,6 +219,7 @@ void powered_gap_endpoint_dwell_preserves_prediction()
 int main()
 {
     initialization_and_action_prediction();
+    characterized_drive_reduces_ideal_action_prediction();
     implausible_adc_is_rejected_without_losing_prediction();
     encoder_anchor_rejects_model_invented_arm_motion();
     upper_track_samples_restore_expired_pendulum_prediction();

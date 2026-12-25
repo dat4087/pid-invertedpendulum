@@ -517,8 +517,35 @@ The fitted terminal equation is
 travel but only 3.39/3.88 rad of BRAKE travel, a 74--77% reduction. The
 terminal trajectory RMSE is 0.07--0.20 rad. These direction-specific results
 supersede the earlier weakly constrained shared COAST decay estimate for
-detached-arm terminal behavior, but they have not yet been propagated into
-the full coupled plant profile.
+detached-arm terminal behavior. They are promoted through the explicit v2
+effective-drive path below rather than changing historical coupled profiles.
+
+Randomized block 3 was then held out while blocks 1--2 fitted the promoted v2
+model. Holdout steady-speed RMSE was 0.490 rad/s positive and 0.607 rad/s
+negative. COAST trajectory RMSE was 0.106/0.210 rad and BRAKE was 0.077/0.160
+rad. The final all-block parameters and static-breakaway evidence are versioned
+in `config/detached_arm_model/identified_v2.yaml`.
+
+The coupled mapping multiplies the measured acceleration ratios by the same
+`0.001072867 kg m2` reference inertia used by the audited detached equations,
+then applies that generalized torque through the unchanged Furuta mass matrix.
+It predicts attached-pendulum local gains of 6.009 and 6.404 rad/s2 per
+volt-duty, versus independently measured 6.415 and 5.896. Agreement within
+6.3% and 8.6% supports this effective-drive boundary without claiming that the
+reference inertia is a separately measured complete drivetrain inertia.
+
+The no-capture swing-up sweep now selects this v2 drive explicitly. Its legacy
+10--35% authority grid reached only 0.77--1.36% of target pendulum energy and
+no capture, confirming that the prior tuning depended on ideal drive authority.
+An exploratory 60-case hybrid retuning grid at 40% duty produced no accepted
+case. Four candidates did reach CAPTURE/BALANCE; the earliest captured at
+8.555 s and remained balanced for 6.435 s, but finished 0.0209 rad (1.20
+degrees) from upright versus the 1-degree acceptance bound. This is consistent
+with uncompensated moving Coulomb loss/static breakaway near zero command.
+Accordingly, the effective drive and optional Python/native estimator predictor
+are promoted, but the historical hybrid profile is not silently relabeled v2.
+A reviewed balance friction-compensation design is required before rerunning
+and promoting hybrid tuning.
 
 ## 7. Coupled mechanical characterization
 

@@ -38,8 +38,8 @@ EXAMPLES = tuple(
 )
 
 
-def load_schema(kind):
-    """Load the schema corresponding to one versioned configuration directory."""
+def load_schema(kind, filename=None):
+    """Load the schema corresponding to one configuration kind and version."""
     # ``rstrip`` handles the historical plural directories, while analysis is
     # already singular and would otherwise be incorrectly reduced to analysi.
     # Most directory names are already exact schema stems. Preserve words such
@@ -49,6 +49,8 @@ def load_schema(kind):
         "experiments": "experiment",
         "scenarios": "scenario",
     }.get(kind, kind)
+    if kind == "detached_arm_model" and filename == "identified_v2.yaml":
+        schema_name = "detached_arm_model_v2"
     with (CONFIG_ROOT / "schemas" / f"{schema_name}.schema.json").open() as stream:
         return json.load(stream)
 
@@ -58,7 +60,7 @@ def test_committed_example_matches_schema(kind, filename):
     """Ensure every maintained example remains valid input to its declared API."""
     with (CONFIG_ROOT / kind / filename).open() as stream:
         instance = yaml.safe_load(stream)
-    jsonschema.Draft202012Validator(load_schema(kind)).validate(instance)
+    jsonschema.Draft202012Validator(load_schema(kind, filename)).validate(instance)
 
 
 @pytest.mark.parametrize("kind,filename", EXAMPLES)
@@ -66,6 +68,6 @@ def test_unknown_schema_version_is_rejected(kind, filename):
     """Prevent readers from silently accepting configuration semantics they lack."""
     with (CONFIG_ROOT / kind / filename).open() as stream:
         instance = yaml.safe_load(stream)
-    instance["schema_version"] = 2
+    instance["schema_version"] = 999
     with pytest.raises(jsonschema.ValidationError):
-        jsonschema.Draft202012Validator(load_schema(kind)).validate(instance)
+        jsonschema.Draft202012Validator(load_schema(kind, filename)).validate(instance)

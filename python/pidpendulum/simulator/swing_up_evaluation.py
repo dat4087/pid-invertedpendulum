@@ -22,6 +22,7 @@ import yaml
 from .backend import SimBackend
 from .controllers import EnergySwingUpController
 from .mechanics import MechanicalParameters, ReducedFurutaPlant
+from .motor import CharacterizedMotor, EffectiveDriveParameters
 from .runner import SimulationConfig, run_simulation
 from .sensors import SensorModel, SensorParameters
 
@@ -77,12 +78,15 @@ class SwingUpEvaluationConfig:
     maximum_arm_velocity_rad_s: float
     capture_angle_rad: float
     capture_rate_rad_s: float
+    drive_model: str = "effective-characterized-v2"
     sensor_cases: tuple = ()
 
     def validate(self):
         """Reject invalid sweep axes, timing ratios, and nested boundaries."""
         if not self.analysis_id:
             raise ValueError("analysis identity is required")
+        if self.drive_model != "effective-characterized-v2":
+            raise ValueError("swing-up evaluation requires the characterized v2 drive")
         if not self.duty_limits or len(set(self.duty_limits)) != len(self.duty_limits):
             raise ValueError("unique duty limits are required")
         if any(not 0.0 < value <= 1.0 for value in self.duty_limits):
@@ -145,8 +149,14 @@ def _upright_error(angle_rad):
 
 def _run_case(config, plant_parameters, sensor_case, duty_limit, arm_position_gain):
     """Run one case through the standard estimator/controller/backend pipeline."""
+    # EffectiveDriveParameters already contain total moving arm loss. Remove
+    # the historical independent viscous placeholder to avoid double-counting.
+    characterized_plant = dataclasses.replace(
+        plant_parameters, arm_viscous_friction_n_m_s=0.0
+    )
     backend = SimBackend(
-        plant=ReducedFurutaPlant(parameters=plant_parameters),
+        plant=ReducedFurutaPlant(parameters=characterized_plant),
+        motor=CharacterizedMotor(EffectiveDriveParameters()),
         sensors=SensorModel(sensor_case.sensor_parameters()),
         integration_step_s=config.integration_step_s,
     )

@@ -1,0 +1,51 @@
+schema_version: 2
+profile_id: detached-arm-identified-v2
+status: characterized
+provenance: >-
+  DRIVE gain, damping, and moving Coulomb loss come from the 130-pulse
+  detached-arm fit retained as identified-v1. Direction-specific COAST and
+  BRAKE loss comes from the 72-run detached-arm-steady-decay-v1 experiment on
+  2026-12-24. Blocks 1--2 trained the terminal fit and randomized block 3 was
+  held out before the final values below were refit using all three blocks.
+  No motor current or independent effective inertia was measured; every value
+  remains an acceleration-domain ratio rather than an independent torque term.
+moving_parameters:
+  positive_gain_rad_s2_per_v_duty: 14.115244
+  negative_gain_rad_s2_per_v_duty: 15.042724
+  drive_decay_per_s: 3.6780370
+  positive_drive_coulomb_rad_s2: 4.2073183
+  negative_drive_coulomb_rad_s2: 6.8048639
+  positive_coast_decay_per_s: 0.38133890
+  negative_coast_decay_per_s: 0.67698399
+  positive_coast_coulomb_rad_s2: 8.5137948
+  negative_coast_coulomb_rad_s2: 5.3180771
+  positive_brake_decay_per_s: 4.7564057
+  negative_brake_decay_per_s: 4.2100117
+  positive_brake_coulomb_rad_s2: 6.8435221
+  negative_brake_coulomb_rad_s2: 5.5397039
+static_breakaway:
+  # Breakaway depends on rotor/mechanism position. These observations are kept
+  # outside the deterministic moving equation rather than disguised as one
+  # fixed Coulomb threshold.
+  representation: observed-only-position-dependent
+  positive_reliable_duty_fraction: 0.12
+  negative_reliable_duty_fraction: 0.13
+  intermittent_duty_fractions: [0.10, 0.11]
+  long_plateau_stalled_trial_indices: [67]
+validation:
+  short_pulse_source_profile: detached-arm-identified-v1
+  steady_decay_source_profile: detached-arm-steady-decay-v1
+  steady_decay_training_blocks: [1, 2]
+  steady_decay_holdout_block: 3
+  positive_steady_holdout_rmse_rad_s: 0.48964803
+  negative_steady_holdout_rmse_rad_s: 0.60676377
+  positive_coast_holdout_rmse_rad: 0.10632486
+  negative_coast_holdout_rmse_rad: 0.20952239
+  positive_brake_holdout_rmse_rad: 0.07741454
+  negative_brake_holdout_rmse_rad: 0.15985904
+  # Mapping empirical torque through the unchanged Furuta mass matrix predicts
+  # the independently measured attached-pendulum local gains within 9%.
+  positive_attached_predicted_gain_rad_s2_per_v_duty: 6.009036
+  negative_attached_predicted_gain_rad_s2_per_v_duty: 6.403876
+  positive_attached_measured_gain_rad_s2_per_v_duty: 6.415
+  negative_attached_measured_gain_rad_s2_per_v_duty: 5.896

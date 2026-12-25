@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "detached_arm_model_v2.schema.json",
+  "title": "Direction- and bridge-aware lumped detached-arm model",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "profile_id", "status", "provenance", "moving_parameters", "static_breakaway", "validation"],
+  "properties": {
+    "schema_version": {"const": 2},
+    "profile_id": {"const": "detached-arm-identified-v2"},
+    "status": {"const": "characterized"},
+    "provenance": {"type": "string", "minLength": 1},
+    "moving_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["positive_gain_rad_s2_per_v_duty", "negative_gain_rad_s2_per_v_duty", "drive_decay_per_s", "positive_drive_coulomb_rad_s2", "negative_drive_coulomb_rad_s2", "positive_coast_decay_per_s", "negative_coast_decay_per_s", "positive_coast_coulomb_rad_s2", "negative_coast_coulomb_rad_s2", "positive_brake_decay_per_s", "negative_brake_decay_per_s", "positive_brake_coulomb_rad_s2", "negative_brake_coulomb_rad_s2"],
+      "properties": {
+        "positive_gain_rad_s2_per_v_duty": {"type": "number", "exclusiveMinimum": 0},
+        "negative_gain_rad_s2_per_v_duty": {"type": "number", "exclusiveMinimum": 0},
+        "drive_decay_per_s": {"type": "number", "minimum": 0},
+        "positive_drive_coulomb_rad_s2": {"type": "number", "minimum": 0},
+        "negative_drive_coulomb_rad_s2": {"type": "number", "minimum": 0},
+        "positive_coast_decay_per_s": {"type": "number", "minimum": 0},
+        "negative_coast_decay_per_s": {"type": "number", "minimum": 0},
+        "positive_coast_coulomb_rad_s2": {"type": "number", "minimum": 0},
+        "negative_coast_coulomb_rad_s2": {"type": "number", "minimum": 0},
+        "positive_brake_decay_per_s": {"type": "number", "minimum": 0},
+        "negative_brake_decay_per_s": {"type": "number", "minimum": 0},
+        "positive_brake_coulomb_rad_s2": {"type": "number", "minimum": 0},
+        "negative_brake_coulomb_rad_s2": {"type": "number", "minimum": 0}
+      }
+    },
+    "static_breakaway": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["representation", "positive_reliable_duty_fraction", "negative_reliable_duty_fraction", "intermittent_duty_fractions", "long_plateau_stalled_trial_indices"],
+      "properties": {
+        "representation": {"const": "observed-only-position-dependent"},
+        "positive_reliable_duty_fraction": {"const": 0.12},
+        "negative_reliable_duty_fraction": {"const": 0.13},
+        "intermittent_duty_fractions": {"const": [0.10, 0.11]},
+        "long_plateau_stalled_trial_indices": {"const": [67]}
+      }
+    },
+    "validation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["short_pulse_source_profile", "steady_decay_source_profile", "steady_decay_training_blocks", "steady_decay_holdout_block", "positive_steady_holdout_rmse_rad_s", "negative_steady_holdout_rmse_rad_s", "positive_coast_holdout_rmse_rad", "negative_coast_holdout_rmse_rad", "positive_brake_holdout_rmse_rad", "negative_brake_holdout_rmse_rad", "positive_attached_predicted_gain_rad_s2_per_v_duty", "negative_attached_predicted_gain_rad_s2_per_v_duty", "positive_attached_measured_gain_rad_s2_per_v_duty", "negative_attached_measured_gain_rad_s2_per_v_duty"],
+      "properties": {
+        "short_pulse_source_profile": {"const": "detached-arm-identified-v1"},
+        "steady_decay_source_profile": {"const": "detached-arm-steady-decay-v1"},
+        "steady_decay_training_blocks": {"const": [1, 2]},
+        "steady_decay_holdout_block": {"const": 3},
+        "positive_steady_holdout_rmse_rad_s": {"type": "number", "minimum": 0},
+        "negative_steady_holdout_rmse_rad_s": {"type": "number", "minimum": 0},
+        "positive_coast_holdout_rmse_rad": {"type": "number", "minimum": 0},
+        "negative_coast_holdout_rmse_rad": {"type": "number", "minimum": 0},
+        "positive_brake_holdout_rmse_rad": {"type": "number", "minimum": 0},
+        "negative_brake_holdout_rmse_rad": {"type": "number", "minimum": 0},
+        "positive_attached_predicted_gain_rad_s2_per_v_duty": {"type": "number", "exclusiveMinimum": 0},
+        "negative_attached_predicted_gain_rad_s2_per_v_duty": {"type": "number", "exclusiveMinimum": 0},
+        "positive_attached_measured_gain_rad_s2_per_v_duty": {"type": "number", "exclusiveMinimum": 0},
+        "negative_attached_measured_gain_rad_s2_per_v_duty": {"type": "number", "exclusiveMinimum": 0}
+      }
+    }
+  }
+}

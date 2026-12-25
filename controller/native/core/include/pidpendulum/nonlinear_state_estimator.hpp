@@ -48,6 +48,27 @@ struct NonlinearStateEstimatorConfig {
     double driver_resistance_ohm = 0.30;
     double brake_resistance_ohm = 0.30;
 
+    // Optional effective-drive prediction. These acceleration-domain values
+    // come from detached-arm encoder evidence without current measurement.
+    // The reference inertia maps them into generalized torque for the coupled
+    // Furuta equations; enabling this mode also suppresses the separate arm
+    // viscous term because moving loss is already included below.
+    bool use_characterized_drive = false;
+    double effective_reference_inertia_kg_m2 = 0.001072867;
+    double effective_positive_gain_rad_s2_per_v_duty = 14.115244;
+    double effective_negative_gain_rad_s2_per_v_duty = 15.042724;
+    double effective_drive_decay_per_s = 3.6780370;
+    double effective_positive_drive_coulomb_rad_s2 = 4.2073183;
+    double effective_negative_drive_coulomb_rad_s2 = 6.8048639;
+    double effective_positive_coast_decay_per_s = 0.38133890;
+    double effective_negative_coast_decay_per_s = 0.67698399;
+    double effective_positive_coast_coulomb_rad_s2 = 8.5137948;
+    double effective_negative_coast_coulomb_rad_s2 = 5.3180771;
+    double effective_positive_brake_decay_per_s = 4.7564057;
+    double effective_negative_brake_decay_per_s = 4.2100117;
+    double effective_positive_brake_coulomb_rad_s2 = 6.8435221;
+    double effective_negative_brake_coulomb_rad_s2 = 5.5397039;
+
     std::array<double, 4> process_covariance_diagonal {
         1e-7, 2e-6, 2e-3, 2e-2};
     std::array<double, 2> measurement_covariance_diagonal {3.4e-5,
@@ -378,7 +399,7 @@ private:
             c.pendulum_electrical_span_rad >= 2.0 * pi) {
             return false;
         }
-        const std::array<double, 22> positive_values {
+        const std::array<double, 25> positive_values {
             c.arm_inertia_kg_m2,
             c.pendulum_mass_kg,
             c.arm_radius_m,
@@ -393,6 +414,9 @@ private:
             c.bus_voltage_v,
             c.driver_resistance_ohm,
             c.brake_resistance_ohm,
+            c.effective_reference_inertia_kg_m2,
+            c.effective_positive_gain_rad_s2_per_v_duty,
+            c.effective_negative_gain_rad_s2_per_v_duty,
             c.process_covariance_diagonal[0],
             c.process_covariance_diagonal[1],
             c.process_covariance_diagonal[2],
@@ -405,6 +429,25 @@ private:
             if (!positive(value)) {
                 return false;
             }
+        }
+        const std::array<double, 9> effective_losses {
+            c.effective_drive_decay_per_s,
+            c.effective_positive_drive_coulomb_rad_s2,
+            c.effective_negative_drive_coulomb_rad_s2,
+            c.effective_positive_coast_decay_per_s,
+            c.effective_negative_coast_decay_per_s,
+            c.effective_positive_coast_coulomb_rad_s2,
+            c.effective_negative_coast_coulomb_rad_s2,
+            c.effective_positive_brake_decay_per_s,
+            c.effective_negative_brake_decay_per_s};
+        for (const double value : effective_losses) {
+            if (!nonnegative(value)) {
+                return false;
+            }
+        }
+        if (!nonnegative(c.effective_positive_brake_coulomb_rad_s2) ||
+            !nonnegative(c.effective_negative_brake_coulomb_rad_s2)) {
+            return false;
         }
         const std::uint64_t maximum_adc =
             (std::uint64_t {1} << c.adc_bits) - 1U;
@@ -731,6 +774,9 @@ private:
     /// Evaluate quasi-static output torque from the last established action.
     double motor_torque(const double arm_velocity) const noexcept
     {
+        if (config_.use_characterized_drive) {
+            return characterized_motor_torque(arm_velocity);
+        }
         const double back_emf = config_.back_emf_v_s_rad *
                                 config_.reduction_ratio * arm_velocity;
         double current = 0.0;
@@ -744,6 +790,56 @@ private:
         }
         return config_.reduction_ratio * config_.torque_constant_n_m_a *
                current;
+    }
+
+    /// Map characterized detached-arm acceleration into generalized torque.
+    double characterized_motor_torque(const double arm_velocity) const noexcept
+    {
+        const double velocity_direction =
+            arm_velocity > 0.0 ? 1.0 : (arm_velocity < 0.0 ? -1.0 : 0.0);
+        double acceleration = 0.0;
+        if (applied_action_.bridge_mode == BridgeMode::drive) {
+            const double command_direction = applied_action_.duty > 0.0
+                ? 1.0
+                : (applied_action_.duty < 0.0 ? -1.0 : 0.0);
+            const double motion_direction = velocity_direction != 0.0
+                ? velocity_direction
+                : command_direction;
+            const double gain = applied_action_.duty >= 0.0
+                ? config_.effective_positive_gain_rad_s2_per_v_duty
+                : config_.effective_negative_gain_rad_s2_per_v_duty;
+            const double coulomb = motion_direction >= 0.0
+                ? config_.effective_positive_drive_coulomb_rad_s2
+                : config_.effective_negative_drive_coulomb_rad_s2;
+            acceleration = gain * applied_action_.duty * config_.bus_voltage_v -
+                config_.effective_drive_decay_per_s * arm_velocity -
+                coulomb * motion_direction;
+            if (velocity_direction == 0.0 &&
+                acceleration * command_direction <= 0.0) {
+                acceleration = 0.0;
+            }
+        } else if (velocity_direction != 0.0) {
+            const bool positive_velocity = velocity_direction > 0.0;
+            const bool braking =
+                applied_action_.bridge_mode == BridgeMode::brake;
+            const double decay = braking
+                ? (positive_velocity
+                       ? config_.effective_positive_brake_decay_per_s
+                       : config_.effective_negative_brake_decay_per_s)
+                : (positive_velocity
+                       ? config_.effective_positive_coast_decay_per_s
+                       : config_.effective_negative_coast_decay_per_s);
+            const double coulomb = braking
+                ? (positive_velocity
+                       ? config_.effective_positive_brake_coulomb_rad_s2
+                       : config_.effective_negative_brake_coulomb_rad_s2)
+                : (positive_velocity
+                       ? config_.effective_positive_coast_coulomb_rad_s2
+                       : config_.effective_negative_coast_coulomb_rad_s2);
+            acceleration =
+                -decay * arm_velocity - coulomb * velocity_direction;
+        }
+        return config_.effective_reference_inertia_kg_m2 * acceleration;
     }
 
     /// Evaluate the characterized nonlinear four-state Furuta derivative.
@@ -768,7 +864,9 @@ private:
         const double base_rhs =
             -b * sine_double * theta_dot * alpha_dot +
             c * sine * alpha_dot * alpha_dot -
-            config_.arm_viscous_friction_n_m_s * theta_dot +
+            (config_.use_characterized_drive
+                 ? 0.0
+                 : config_.arm_viscous_friction_n_m_s * theta_dot) +
             motor_torque(theta_dot);
         const double pendulum_rhs =
             0.5 * b * sine_double * theta_dot * theta_dot - d * sine -

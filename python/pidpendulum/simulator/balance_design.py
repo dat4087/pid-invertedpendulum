@@ -20,7 +20,12 @@ from scipy.signal import cont2discrete
 from pidpendulum.contracts import Action, BridgeMode
 
 from .mechanics import MechanicalParameters, ReducedFurutaPlant
-from .motor import MotorParameters, QuasiStaticMotor
+from .motor import (
+    CharacterizedMotor,
+    EffectiveDriveParameters,
+    MotorParameters,
+    QuasiStaticMotor,
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -83,12 +88,22 @@ def load_balance_plant_profile(path):
     return parameters, profile_id
 
 
-def nonlinear_voltage_dynamics(state, voltage_v, plant_parameters, motor_parameters):
+def nonlinear_voltage_dynamics(
+    state,
+    voltage_v,
+    plant_parameters,
+    motor_parameters,
+    effective_drive_parameters=None,
+):
     """Evaluate nonlinear four-state dynamics for average terminal voltage."""
     if abs(voltage_v) > motor_parameters.bus_voltage_v:
         raise ValueError("linearization voltage must remain within the modeled bus")
     plant = ReducedFurutaPlant(parameters=plant_parameters)
-    motor = QuasiStaticMotor(parameters=motor_parameters)
+    motor = (
+        CharacterizedMotor(effective_drive_parameters, motor_parameters)
+        if effective_drive_parameters is not None
+        else QuasiStaticMotor(parameters=motor_parameters)
+    )
     duty = voltage_v / motor_parameters.bus_voltage_v
     motor_result = motor.evaluate(
         Action(bridge_mode=BridgeMode.DRIVE, duty=duty), float(state[2])
@@ -101,6 +116,7 @@ def linearize_upright(
     motor_parameters=None,
     state_perturbations=(1e-6, 1e-6, 1e-6, 1e-6),
     voltage_perturbation_v=1e-6,
+    effective_drive_parameters=None,
 ):
     """Return central-difference continuous Jacobians at upright equilibrium."""
     plant_parameters = plant_parameters or MechanicalParameters()
@@ -117,7 +133,11 @@ def linearize_upright(
     def dynamics(state, voltage):
         """Bind selected parameter profiles for Jacobian evaluation."""
         return nonlinear_voltage_dynamics(
-            state, voltage, plant_parameters, motor_parameters
+            state,
+            voltage,
+            plant_parameters,
+            motor_parameters,
+            effective_drive_parameters,
         )
 
     continuous_a = np.column_stack(
@@ -146,6 +166,7 @@ def design_discrete_lqr(
     voltage_cost=1.0 / (3.7**2),
     plant_profile_id="unspecified",
     omit_coulomb_friction_from_linearization=True,
+    effective_drive_parameters=None,
 ):
     """Design and verify exact-ZOH discrete LQR feedback in volts.
 
@@ -171,8 +192,26 @@ def design_discrete_lqr(
             plant_parameters, pendulum_coulomb_friction_n_m=0.0
         )
         friction_policy = "omit-coulomb-retain-viscous"
+    linearization_drive = effective_drive_parameters
+    if effective_drive_parameters is not None:
+        if not isinstance(effective_drive_parameters, EffectiveDriveParameters):
+            raise TypeError("effective LQR design requires EffectiveDriveParameters")
+        # Static/sliding Coulomb loss has no unique derivative at zero. Remove
+        # it from the local design while retaining measured drive damping and
+        # voltage gain; nonlinear truth keeps the complete v2 model.
+        linearization_drive = dataclasses.replace(
+            effective_drive_parameters,
+            positive_drive_coulomb_rad_s2=0.0,
+            negative_drive_coulomb_rad_s2=0.0,
+        )
+        linearization_plant = dataclasses.replace(
+            linearization_plant, arm_viscous_friction_n_m_s=0.0
+        )
+        friction_policy = "effective-v2-omit-drive-coulomb"
     continuous_a, continuous_b, residual = linearize_upright(
-        linearization_plant, motor_parameters
+        linearization_plant,
+        motor_parameters,
+        effective_drive_parameters=linearization_drive,
     )
     discrete_a, discrete_b, _c, _d, _dt = cont2discrete(
         (continuous_a, continuous_b, np.eye(4), np.zeros((4, 1))),
