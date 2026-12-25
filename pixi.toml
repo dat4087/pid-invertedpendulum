@@ -125,6 +125,11 @@ cmd = "python -m pidpendulum.simulator.hybrid_animation"
 env = { PYTHONPATH = "python:build/host/python" }
 description = "Render simulation-only swing-up through balance handoff"
 
+[tasks.powered-hybrid-animation]
+cmd = "python -m pidpendulum.powered_hybrid_animation"
+env = { PYTHONPATH = "python:build/host/python" }
+description = "Render measured Blue swing-up and balance telemetry"
+
 [tasks.hybrid-robustness]
 cmd = "python -m pidpendulum.simulator.hybrid_robustness"
 env = { PYTHONPATH = "python:build/host/python" }

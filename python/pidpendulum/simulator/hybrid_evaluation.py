@@ -12,6 +12,7 @@ import dataclasses
 import math
 import pathlib
 
+import numpy as np
 import yaml
 
 from pidpendulum.contracts import ControllerMode
@@ -87,6 +88,7 @@ class HybridEvaluationConfig:
     capture_energy_gain: float = 0.0
     balance_maximum_duty: float = 0.4
     balance_maximum_duty_rate_per_s: float = 20.0
+    balance_pendulum_rate_gain_scale: float = 1.0
     maximum_peak_current_a: float = 1.0
     maximum_final_upright_error_rad: float = math.radians(1.0)
     minimum_balance_duration_s: float = 5.0
@@ -127,6 +129,7 @@ class HybridEvaluationConfig:
             self.capture_exit_arm_rate_rad_s,
             self.balance_maximum_duty,
             self.balance_maximum_duty_rate_per_s,
+            self.balance_pendulum_rate_gain_scale,
             self.maximum_peak_current_a,
             self.maximum_final_upright_error_rad,
             self.minimum_balance_duration_s,
@@ -316,8 +319,12 @@ def _build_controller(
         observer_config.process_covariance_diagonal,
         observer_config.measurement_covariance_diagonal,
     )
+    gain_voltage = np.asarray(design.gain_voltage, dtype=float).copy()
+    # This versioned multiplier mirrors the deployed physical profile without
+    # changing the underlying LQR design artifact or its other three gains.
+    gain_voltage[3] *= config.balance_pendulum_rate_gain_scale
     balance_settings = {
-        "gain_voltage": design.gain_voltage,
+        "gain_voltage": tuple(gain_voltage),
         "discrete_a": design.discrete_a,
         "discrete_b_voltage": design.discrete_b_voltage,
         "correction_gain": observer.correction_gain,

@@ -84,8 +84,11 @@ for the nonlinear coupled plant model used by swing-up and balance simulation.
 `hybrid/hybrid_effective_v2.yaml` is the first accepted coupled candidate using
 the v2 effective drive in nonlinear truth, estimator prediction, and LQR
 design. The balance output adds direction-specific moving-Coulomb voltages
-derived from the identified drive ratios. It remains simulation-only and does
-not authorize a powered Blue run.
+derived from the identified drive ratios. Its versioned
+`balance_pendulum_rate_gain_scale` also mirrors the 1.15 multiplier deployed
+after bidirectional physical handoff tests, so regenerated simulations use the
+same final gain vector. Configuration still does not itself authorize a powered
+Blue run.
 
 `motor_system_id/detached_arm_steady_decay.yaml` defines the follow-up compound
 drive experiment. Its 12 unsigned conditions cross six duty levels with COAST

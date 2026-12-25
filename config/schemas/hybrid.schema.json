@@ -14,7 +14,7 @@
     "capture_entry_arm_rate_rad_s", "capture_exit_angle_rad",
     "capture_exit_pendulum_rate_rad_s", "capture_exit_arm_rate_rad_s",
     "capture_dwell_ticks", "balance_maximum_duty",
-    "balance_maximum_duty_rate_per_s", "maximum_peak_current_a",
+    "balance_maximum_duty_rate_per_s", "balance_pendulum_rate_gain_scale", "maximum_peak_current_a",
     "maximum_final_upright_error_rad", "minimum_balance_duration_s"
   ],
   "properties": {
@@ -58,6 +58,7 @@
     "capture_energy_gain": {"type": "number", "minimum": 0},
     "balance_maximum_duty": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
     "balance_maximum_duty_rate_per_s": {"type": "number", "exclusiveMinimum": 0},
+    "balance_pendulum_rate_gain_scale": {"type": "number", "exclusiveMinimum": 0},
     "maximum_peak_current_a": {"type": "number", "exclusiveMinimum": 0},
     "maximum_final_upright_error_rad": {"type": "number", "exclusiveMinimum": 0},
     "minimum_balance_duration_s": {"type": "number", "exclusiveMinimum": 0}

@@ -31,6 +31,7 @@ capture_exit_arm_rate_rad_s: 7.0
 capture_dwell_ticks: 3
 balance_maximum_duty: 0.4
 balance_maximum_duty_rate_per_s: 20.0
+balance_pendulum_rate_gain_scale: 1.0
 maximum_peak_current_a: 1.0
 maximum_final_upright_error_rad: 0.017453292519943295
 minimum_balance_duration_s: 5.0

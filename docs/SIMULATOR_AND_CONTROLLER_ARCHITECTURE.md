@@ -937,8 +937,9 @@ The first powered run with rate-aware initialization completed its full
 off: its best three-release upright window required 4.824 rad/s while the entry
 limit remained 2.5 rad/s. Repeating the threshold analysis with rate-aware
 initialization changes the result. Nominal native simulation remains balanced
-through 5.5 rad/s entry, and 5.0/6.0 rad/s entry/exit gives exact Python/native
-parity and 5/17 fixed uncertainty cases accepted. The three-release dwell,
+through 5.5 rad/s entry, and 5.0/6.0 rad/s entry/exit gives matching
+Python/native acceptance and 5/17 fixed uncertainty cases accepted. The
+three-release dwell,
 angle boundary, arm-rate boundary, and 40% output envelope remain unchanged.
 
 The first 5 rad/s physical handoff then separated position and rate polarity.
@@ -953,8 +954,9 @@ showed insufficient damping ratio: rate fell from -4.45 to roughly -2.1 rad/s
 before position feedback reduced duty and the pendulum continued past the exit
 angle. The physical profile therefore applies a provisional 1.15 multiplier to
 the pendulum-rate gain, the smallest captured-trajectory replay value that
-maintains braking authority. This is empirical local tuning; the canonical
-simulation design and all physical output limits remain unchanged.
+maintains braking authority. This is empirical local tuning; it is represented
+by the shared versioned hybrid configuration without changing physical output
+limits or the underlying LQR design artifact.
 
 At -11.69 degrees and +3.96 rad/s, that profile correctly braked through zero
 but its reversed position term kept commanding negative duty and drove the
