@@ -1,7 +1,7 @@
 schema_version: 1
 sprint_id: S001
 title: Reproducible model-learning foundations
-status: InProgress
+status: Completed
 owner_role: Project owner
 integration_owner: S001.WS05
 workstreams:
@@ -28,4 +28,4 @@ workstreams:
   - id: S001.WS06
     specification: workstreams/WS06-independent-review.md
     depends_on: [S001.WS05]
-    status: InProgress
+    status: Completed

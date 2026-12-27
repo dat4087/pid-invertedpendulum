@@ -42,3 +42,10 @@ tests, 17 native tests, and 50 runtime-integration tests passed; 7 tests were
 skipped. This acceptance did not read `results/`, use DVC state, contact hardware,
 or access the network.
 
+After final-review correction, commit `b63415f` repeated the same clean offline
+procedure. It passed 11 smoke tests and the full suite (336 Python, 17 native, and
+50 runtime-integration tests; 7 skipped). Two smoke runs had identical deterministic
+projections and reported the seven pinned WS04 input identities. Independent adverse
+testing changed each pinned input and confirmed all seven substitutions were rejected
+before semantic validation or simulation.
+

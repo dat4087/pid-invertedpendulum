@@ -1,6 +1,6 @@
 # S001 — Reproducible model-learning foundations
 
-Status: `InProgress`
+Status: `Completed`
 
 Owner: Project owner
 
@@ -117,7 +117,7 @@ but not the committed simulator smoke path.
 | `S001.WS03` | Scalar rollout contract and deterministic fixtures | None | Completed |
 | `S001.WS04` | Independent contract/custody freeze review | WS01–WS03 | Completed |
 | `S001.WS05` | Contract integration and interoperability smoke path | WS02–WS04 | Completed |
-| `S001.WS06` | Independent final integration review and disposition | WS05 | InProgress |
+| `S001.WS06` | Independent final integration review and disposition | WS05 | Completed |
 
 WS01 and WS03 may run in parallel. WS02 waits for the inventory boundary. WS04
 freezes custody, schemas, fixtures, and tolerances before WS05 integration begins.
@@ -176,4 +176,18 @@ obligations; do not silently expand S001 into later stages.
 
 ## Completion summary
 
-Pending.
+Completed with disposition `ReproduciblePhysicalInputs`. The exact 401-source
+physical boundary is stored by DVC pointer and was restored into clean workspaces
+with every source hash verified. All legacy sources remain inspected, unassigned,
+and ineligible for an untouched-holdout claim.
+
+The frozen scalar reference, dataset/run contracts, and hardware-free smoke path
+passed independent foundation and final reviews. The final reviewed implementation
+commit is `b63415f5a56e0a3c99ac4a875564c6b96a8fd949`. A fresh Git archive installed
+offline, produced equal deterministic records across two smoke runs, rejected all
+seven frozen-input substitutions, and passed 336 Python, 17 native, and 50 runtime
+integration tests; 7 tests were skipped.
+
+S001 establishes reproducible foundations and interoperability only. Dataset
+suitability, physical-model accuracy, learned residual feasibility, accelerated
+backend selection, and controller promotion remain later-sprint decisions.
