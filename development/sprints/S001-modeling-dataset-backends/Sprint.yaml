@@ -1,47 +1,31 @@
 schema_version: 1
 sprint_id: S001
-title: Physics-plus-residual modeling feasibility
+title: Reproducible model-learning foundations
 status: Planned
 owner_role: Project owner
-integration_owner: S001.WS06
+integration_owner: S001.WS05
 workstreams:
   - id: S001.WS01
-    specification: workstreams/WS01-dataset-contract.md
+    specification: workstreams/WS01-data-inventory.md
     depends_on: []
     status: Planned
   - id: S001.WS02
-    specification: workstreams/WS02-reference-rollout.md
-    depends_on: []
-    status: Planned
-  - id: S001.WS03
-    specification: workstreams/WS03-parallel-cpu.md
-    depends_on: [S001.WS01, S001.WS02]
-    status: Planned
-  - id: S001.WS04
-    specification: workstreams/WS04-pytorch-mps.md
-    depends_on: [S001.WS01, S001.WS02, S001.WS09]
-    status: Planned
-  - id: S001.WS05
-    specification: workstreams/WS05-mojo-max.md
-    depends_on: [S001.WS01, S001.WS02, S001.WS09]
-    status: Planned
-  - id: S001.WS06
-    specification: workstreams/WS06-conformance-benchmark.md
-    depends_on: [S001.WS01, S001.WS02, S001.WS03, S001.WS04, S001.WS05, S001.WS08, S001.WS09, S001.WS10]
-    status: Planned
-  - id: S001.WS07
-    specification: workstreams/WS07-independent-review.md
-    depends_on: [S001.WS06]
-    status: Planned
-  - id: S001.WS08
-    specification: workstreams/WS08-dataset-suitability.md
+    specification: workstreams/WS02-dataset-contract.md
     depends_on: [S001.WS01]
     status: Planned
-  - id: S001.WS09
-    specification: workstreams/WS09-learned-residual-contract.md
-    depends_on: [S001.WS02, S001.WS08]
+  - id: S001.WS03
+    specification: workstreams/WS03-reference-rollout.md
+    depends_on: []
     status: Planned
-  - id: S001.WS10
-    specification: workstreams/WS10-pytorch-residual-baseline.md
-    depends_on: [S001.WS01, S001.WS02, S001.WS04, S001.WS08, S001.WS09]
+  - id: S001.WS04
+    specification: workstreams/WS04-foundation-freeze-review.md
+    depends_on: [S001.WS01, S001.WS02, S001.WS03]
+    status: Planned
+  - id: S001.WS05
+    specification: workstreams/WS05-interoperability-smoke.md
+    depends_on: [S001.WS02, S001.WS03, S001.WS04]
+    status: Planned
+  - id: S001.WS06
+    specification: workstreams/WS06-independent-review.md
+    depends_on: [S001.WS05]
     status: Planned

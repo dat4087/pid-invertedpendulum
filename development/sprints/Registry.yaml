@@ -1,8 +1,28 @@
 schema_version: 1
-next_id: S002
+next_id: S006
 sprints:
   - id: S001
-    title: Physics-plus-residual modeling feasibility
+    title: Reproducible model-learning foundations
     path: development/sprints/S001-modeling-dataset-backends/README.md
+    owner_role: Project owner
+    status: Planned
+  - id: S002
+    title: Physical dataset qualification
+    path: development/sprints/S002-physical-dataset-qualification/README.md
+    owner_role: Project owner
+    status: Planned
+  - id: S003
+    title: Physics-plus-residual feasibility
+    path: development/sprints/S003-residual-feasibility/README.md
+    owner_role: Project owner
+    status: Planned
+  - id: S004
+    title: Compute and framework scaling
+    path: development/sprints/S004-compute-scaling/README.md
+    owner_role: Project owner
+    status: Planned
+  - id: S005
+    title: Integrated evaluation and next-platform decision
+    path: development/sprints/S005-integrated-decision/README.md
     owner_role: Project owner
     status: Planned

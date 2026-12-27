@@ -1,0 +1,11 @@
+# Add patterns of files dvc should ignore, which could improve
+# the performance. Learn more at
+# https://dvc.org/doc/user-guide/dvcignore
+
+# Working outputs and developer environments are not canonical DVC inputs. Legacy
+# evidence moves into data/ only after inventory and review.
+/build/
+/results/
+/.pixi/
+/.pytest_cache/
+/.ruff_cache/

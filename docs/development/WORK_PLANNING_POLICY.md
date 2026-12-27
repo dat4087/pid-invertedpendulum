@@ -130,6 +130,12 @@ Status changes when reality changes. Blocked and rejected work preserves useful
 outputs, failed assumptions, and reconsideration conditions. Completion does not
 imply model or hardware promotion; promotion is a separate evidence state.
 
+A multi-sprint roadmap may register later sprints as `Planned` while marking their
+specification maturity `Provisional`. Such a sprint records only its objective,
+entry evidence, expected dispositions, and update triggers. It is not independently
+delegable and cannot transition to `Ready` until prior-sprint evidence has been used
+to create complete workstream prompts, ownership, commands, and binary gates.
+
 ## 6. Parallel ownership and integration
 
 Parallel workstreams have disjoint write ownership or an explicit shared-file

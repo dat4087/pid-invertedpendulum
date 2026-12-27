@@ -19,6 +19,11 @@ Coordinated modeling and compute work follows the lightweight
 [workstream](docs/templates/WORKSTREAM_TEMPLATE.md), and
 [experiment](docs/templates/EXPERIMENT_SPEC_TEMPLATE.md) templates.
 
+Large experimental artifacts use the documented
+[DVC data-storage workflow](docs/DATA_STORAGE_AND_DVC.md). Git stores manifests,
+schemas, annotations, and DVC pointers; a private DVC remote stores immutable data
+bytes. Source-only checks do not require downloading physical measurements.
+
 ## Repository provenance
 
 This project was derived from

@@ -20,3 +20,10 @@ The canonical agent prompt for a delegated workstream lives in that workstream's
 `Agent prompt` section. Do not rely on conversational history as the only scope
 record. Completed and rejected sprint directories remain so decisions and negative
 evidence remain discoverable.
+
+Multi-sprint research programs may keep a roadmap in this directory. A later sprint
+may be registered as `Planned` with `Specification maturity: Provisional` when its
+objective, entry gate, possible dispositions, and update triggers are known but its
+executable workstreams depend on earlier evidence. A provisional specification is
+not delegable and cannot become `Ready`; refine only the next sprint after its
+predecessor's independent review.

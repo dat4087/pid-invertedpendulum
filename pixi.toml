@@ -17,6 +17,7 @@ matplotlib = ">=3.9,<4"
 control = ">=0.10,<0.11"
 pyyaml = ">=6,<7"
 jsonschema = ">=4,<5"
+dvc = ">=3,<4"
 
 # Host development, testing, formatting, and native configuration.
 pytest = ">=8,<10"
@@ -65,6 +66,14 @@ description = "Lint Python sources"
 [tasks.check-docs]
 cmd = "python tools/check_documentation.py"
 description = "Require documentation on public Python, native-core types, and tests"
+
+[tasks.data-status]
+cmd = "dvc status"
+description = "Show whether versioned data pointers differ from the local DVC cache"
+
+[tasks.data-pull]
+cmd = "dvc pull"
+description = "Retrieve versioned datasets from the configured private DVC remote"
 
 [tasks.check]
 depends-on = ["format-check", "lint", "check-docs", "test-host", "test-native", "test-runtime-integration"]
