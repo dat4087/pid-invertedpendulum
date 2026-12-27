@@ -112,6 +112,14 @@ void test_directional_coulomb_voltage_compensation()
     const double expected =
         (controller.requested_voltage_v() - 0.45) / config.bus_voltage_v;
     assert(std::abs(negative.duty - expected) < 1.0e-12);
+    double term_sum = 0.0;
+    for (const double term : controller.feedback_voltage_terms()) {
+        term_sum += term;
+    }
+    assert(std::abs(term_sum - controller.requested_voltage_v()) < 1.0e-12);
+    assert(controller.limited_linear_voltage_v() ==
+           controller.requested_voltage_v());
+    assert(std::abs(controller.compensation_voltage_v() + 0.45) < 1.0e-12);
 }
 
 } // namespace

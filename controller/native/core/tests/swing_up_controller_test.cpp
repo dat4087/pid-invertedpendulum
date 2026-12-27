@@ -150,6 +150,57 @@ void test_capture_brake_requires_configured_minimum_energy()
     assert(controller.mode() == ControllerMode::capture);
 }
 
+// Passive capture must remain latched after leaving the broad upright angle
+// window, command a true electrical coast, and resume swing-up only when its
+// explicit timeout expires. This is the behavior needed to remove energy from
+// the measured repeated-loop pattern without replenishing it on each turn.
+void test_capture_coast_latches_across_angle_exit_until_timeout()
+{
+    SwingUpBalanceConfig hybrid {};
+    hybrid.capture_brake_entry_angle_rad = 0.35;
+    hybrid.capture_brake_entry_pendulum_rate_rad_s = 10.0;
+    hybrid.capture_brake_entry_arm_rate_rad_s = 6.0;
+    hybrid.capture_brake_exit_angle_rad = 1.4;
+    hybrid.capture_brake_exit_pendulum_rate_rad_s = 16.0;
+    hybrid.capture_brake_exit_arm_rate_rad_s = 9.0;
+    hybrid.capture_brake_gain = 0.005;
+    hybrid.capture_brake_maximum_duty = 0.2;
+    hybrid.capture_brake_maximum_duty_rate_per_s = 20.0;
+    hybrid.capture_brake_minimum_energy_scale = 1.0;
+    hybrid.capture_coast_enabled = true;
+    hybrid.capture_coast_timeout_s = 0.015;
+    hybrid.capture_coast_maximum_pendulum_rate_rad_s = 35.0;
+    hybrid.capture_coast_maximum_arm_rate_rad_s = 15.0;
+    SwingUpBalanceController controller({}, balance_config(), hybrid);
+    constexpr double pi = 3.14159265358979323846;
+
+    Action action = controller.step(state(0.0, pi - 0.3, 0.0, 4.0), 0.005);
+    assert(controller.mode() == ControllerMode::capture);
+    assert(action.bridge_mode == BridgeMode::coast);
+
+    // Downward is far outside the former 80-degree exit, but coast remains
+    // latched and does not invoke the energy-shaping child on this rotation.
+    action = controller.step(state(0.0, 0.0, 0.0, 0.0), 0.005);
+    assert(controller.mode() == ControllerMode::capture);
+    assert(action.bridge_mode == BridgeMode::coast);
+    action = controller.step(state(0.0, 0.0, 0.0, 0.0), 0.005);
+    assert(controller.mode() == ControllerMode::capture);
+    assert(action.bridge_mode == BridgeMode::coast);
+
+    action = controller.step(state(0.0, 0.0, 0.0, 0.0), 0.005);
+    assert(controller.mode() == ControllerMode::swing_up);
+    assert(action.bridge_mode == BridgeMode::drive);
+
+    controller.reset();
+    controller.step(state(0.0, pi - 0.3, 0.0, 4.0), 0.005);
+    action = controller.step(state(0.0, 0.0, 0.0, 16.1), 0.005);
+    assert(controller.mode() == ControllerMode::capture);
+    assert(action.bridge_mode == BridgeMode::coast);
+    action = controller.step(state(0.0, 0.0, 0.0, 35.1), 0.005);
+    assert(controller.mode() == ControllerMode::fault);
+    assert(action.bridge_mode == BridgeMode::standby);
+}
+
 // The deployment shadow profile must remain constructible and begin with the
 // nominal 10 duty/s slew applied to its versioned 0.06 startup request.
 void test_nominal_hybrid_shadow_profile_starts_without_authority_assumptions()
@@ -204,22 +255,36 @@ void test_effective_v2_profile_has_reviewed_authority()
 
 // The energy-gated physical profile still requires three coherent releases.
 // CAPTURE may brake, but one eligible sample cannot grant observer/LQR authority.
-void test_effective_v2_profile_uses_looser_rate_with_capture_dwell()
+void test_effective_v2_profile_uses_qualified_rate_with_capture_dwell()
 {
     SwingUpBalanceController controller =
         powered_hybrid_effective_v2_controller();
-    const EstimatedState eligible = state(0.0, std::acos(-1.0), 0.1, 4.9);
+    const EstimatedState too_fast = state(0.0, std::acos(-1.0), 0.1, 4.0);
+    for (int tick = 0; tick < 3; ++tick) {
+        controller.step(too_fast, 0.005);
+    }
+    assert(controller.mode() == ControllerMode::capture);
+    controller.reset();
+    const EstimatedState eligible =
+        state(0.0, std::acos(-1.0) + 0.23, 0.1, -3.4);
     Action action = controller.step(eligible, 0.005);
     assert(controller.mode() == ControllerMode::capture);
-    assert(action.bridge_mode == BridgeMode::drive);
-    assert(action.duty > 0.0);
+    assert(action.bridge_mode == BridgeMode::coast);
     action = controller.step(eligible, 0.005);
     assert(controller.mode() == ControllerMode::capture);
-    assert(action.bridge_mode == BridgeMode::drive);
-    assert(action.duty > 0.0);
+    assert(action.bridge_mode == BridgeMode::coast);
     controller.step(eligible, 0.005);
     assert(controller.mode() == ControllerMode::balance);
     assert(!controller.aborted());
+
+    controller.reset();
+    const EstimatedState too_late =
+        state(0.0, std::acos(-1.0) + 0.04, -0.2, -2.9);
+    for (int tick = 0; tick < 4; ++tick) {
+        action = controller.step(too_late, 0.005);
+        assert(action.bridge_mode == BridgeMode::coast);
+    }
+    assert(controller.mode() == ControllerMode::capture);
 }
 
 // Protect the rate-aware slice's retained 40% balance authority and 20 duty/s
@@ -229,7 +294,7 @@ void test_effective_v2_profile_retains_reviewed_balance_authority()
     SwingUpBalanceController controller =
         powered_hybrid_effective_v2_controller();
     const double pi = std::acos(-1.0);
-    const EstimatedState eligible = state(0.0, pi, 0.1, 4.9);
+    const EstimatedState eligible = state(0.0, pi + 0.23, 0.1, -3.4);
     controller.step(eligible, 0.005);
     controller.step(eligible, 0.005);
     controller.step(eligible, 0.005);
@@ -247,6 +312,82 @@ void test_effective_v2_profile_retains_reviewed_balance_authority()
     assert(!controller.aborted());
 }
 
+// The dedicated identification variant shares all qualified swing and safety
+// settings but must never transfer actuator authority to BALANCE.
+void test_capture_identification_profile_holds_true_coast()
+{
+    SwingUpBalanceController controller =
+        powered_hybrid_effective_v2_controller(true);
+    const double pi = std::acos(-1.0);
+    // At upright, -6.1 rad/s is approximately 1.10 times target energy and
+    // matches the empirically natural first negative-direction condition.
+    const EstimatedState eligible = state(0.0, pi, 0.1, -6.1);
+    for (int tick = 0; tick < 20; ++tick) {
+        const Action action = controller.step(eligible, 0.005);
+        assert(controller.mode() == ControllerMode::capture);
+        assert(action.bridge_mode == BridgeMode::coast);
+    }
+    for (int tick = 20; tick < 1'002; ++tick) {
+        controller.step(eligible, 0.005);
+    }
+    assert(controller.mode() == ControllerMode::swing_up);
+    assert(controller.identification_condition_index() == 1U);
+    assert(!controller.aborted());
+}
+
+// Qualification accepts one empirically reachable negative release, records a
+// full passive coast, and then remains electrically disconnected without
+// advancing into the unqualified matrix or BALANCE.
+void test_capture_identification_qualification_stops_after_first_condition()
+{
+    SwingUpBalanceController controller =
+        powered_hybrid_effective_v2_controller(true, true);
+    const double pi = std::acos(-1.0);
+    assert(controller.identification_condition_index() == 0U);
+    assert(controller.identification_target_direction() == -1);
+    assert(std::abs(controller.identification_target_energy_scale() - 1.04) <
+           1e-12);
+
+    // A positive-going or substantially over-energy approach cannot release.
+    controller.step(state(0.0, pi, 0.1, 5.9), 0.005);
+    assert(controller.mode() == ControllerMode::swing_up);
+    controller.step(state(0.0, pi, 0.1, -6.1), 0.005);
+    assert(controller.mode() == ControllerMode::swing_up);
+
+    const EstimatedState eligible = state(0.0, pi, 0.1, -3.87);
+    controller.step(eligible, 0.005);
+    assert(controller.mode() == ControllerMode::capture);
+    for (int tick = 1; tick < 1'002; ++tick) {
+        const Action action = controller.step(eligible, 0.005);
+        assert(action.bridge_mode == BridgeMode::coast);
+    }
+    assert(controller.identification_complete());
+    assert(controller.identification_condition_index() == 0U);
+    assert(controller.mode() == ControllerMode::capture);
+    assert(!controller.aborted());
+
+    SwingUpBalanceController positive =
+        powered_hybrid_effective_v2_controller(true, true, 1);
+    assert(positive.identification_target_direction() == 1);
+    positive.step(state(0.0, pi, 0.1, -3.87), 0.005);
+    assert(positive.mode() == ControllerMode::swing_up);
+    const Action positive_release =
+        positive.step(state(0.0, pi, 0.1, 3.87), 0.005);
+    assert(positive.mode() == ControllerMode::capture);
+    assert(positive_release.bridge_mode == BridgeMode::coast);
+
+    SwingUpBalanceController higher_energy =
+        powered_hybrid_effective_v2_controller(true, true, -1, 1.10);
+    assert(std::abs(higher_energy.identification_target_energy_scale() - 1.10) <
+           1e-12);
+    higher_energy.step(state(0.0, pi, 0.1, -3.87), 0.005);
+    assert(higher_energy.mode() == ControllerMode::swing_up);
+    const Action higher_release =
+        higher_energy.step(state(0.0, pi, 0.1, -6.1), 0.005);
+    assert(higher_energy.mode() == ControllerMode::capture);
+    assert(higher_release.bridge_mode == BridgeMode::coast);
+}
+
 // Preserve the empirical physical mapping: a slightly negative upright error
 // moving farther negative needs positive drive. Reflecting the whole pendulum
 // coordinate incorrectly reversed rate feedback and requested negative drive.
@@ -256,13 +397,13 @@ void test_effective_v2_profile_separates_position_and_rate_polarity()
         powered_hybrid_effective_v2_controller();
     const double pi = std::acos(-1.0);
     const EstimatedState measured_handoff =
-        state(0.0, pi - 0.074, -0.79, -4.29);
+        state(0.0, pi + 0.229, -0.33, -2.69);
     controller.step(measured_handoff, 0.005);
     controller.step(measured_handoff, 0.005);
     const Action action = controller.step(measured_handoff, 0.005);
     assert(controller.mode() == ControllerMode::balance);
     assert(action.bridge_mode == BridgeMode::drive);
-    assert(action.duty > 0.0);
+    assert(action.duty < 0.0);
     assert(!controller.aborted());
 
     Action braking = action;
@@ -275,11 +416,11 @@ void test_effective_v2_profile_separates_position_and_rate_polarity()
     SwingUpBalanceController opposite =
         powered_hybrid_effective_v2_controller();
     const EstimatedState opposite_handoff =
-        state(0.0, pi - 0.204, 0.64, 3.96);
+        state(0.0, pi - 0.229, 0.69, 2.55);
     opposite.step(opposite_handoff, 0.005);
     opposite.step(opposite_handoff, 0.005);
     Action reversal = opposite.step(opposite_handoff, 0.005);
-    assert(reversal.duty < 0.0);
+    assert(reversal.duty > 0.0);
     for (int tick = 0; tick < 20; ++tick) {
         reversal = opposite.step(state(0.0, pi - 0.18, 0.0, 0.0), 0.005);
     }
@@ -297,11 +438,14 @@ int main()
     test_hybrid_capture_dwell_and_balance_handoff();
     test_hybrid_capture_loss_and_invalid_rate_fail_closed();
     test_capture_brake_requires_configured_minimum_energy();
+    test_capture_coast_latches_across_angle_exit_until_timeout();
     test_nominal_hybrid_shadow_profile_starts_without_authority_assumptions();
     test_first_powered_profile_has_reviewed_swing_authority();
     test_effective_v2_profile_has_reviewed_authority();
-    test_effective_v2_profile_uses_looser_rate_with_capture_dwell();
+    test_effective_v2_profile_uses_qualified_rate_with_capture_dwell();
     test_effective_v2_profile_retains_reviewed_balance_authority();
+    test_capture_identification_profile_holds_true_coast();
+    test_capture_identification_qualification_stops_after_first_condition();
     test_effective_v2_profile_separates_position_and_rate_polarity();
     return 0;
 }

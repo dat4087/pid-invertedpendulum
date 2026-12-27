@@ -75,6 +75,9 @@ public:
         previous_voltage_v_ = 0.0;
         previous_duty_ = 0.0;
         requested_voltage_v_ = 0.0;
+        limited_linear_voltage_v_ = 0.0;
+        compensation_voltage_v_ = 0.0;
+        feedback_voltage_terms_.fill(0.0);
         balance_elapsed_s_ = 0.0;
         reference_initialized_ = false;
         estimate_initialized_ = false;
@@ -179,13 +182,16 @@ public:
             const double scheduled_gain =
                 index == 3U ? config_.gain_voltage[index] * rate_gain_ratio
                             : config_.gain_voltage[index];
-            requested_voltage_v_ -= scheduled_gain * estimate_[index];
+            feedback_voltage_terms_[index] =
+                -scheduled_gain * estimate_[index];
+            requested_voltage_v_ += feedback_voltage_terms_[index];
         }
         balance_elapsed_s_ += dt_s;
         const double maximum_voltage =
             config_.maximum_duty * config_.bus_voltage_v;
         const double linear_voltage = std::clamp(
             requested_voltage_v_, -maximum_voltage, maximum_voltage);
+        limited_linear_voltage_v_ = linear_voltage;
         double physical_voltage = 0.0;
         if (linear_voltage > 0.0) {
             physical_voltage =
@@ -194,6 +200,7 @@ public:
             physical_voltage =
                 linear_voltage - config_.negative_coulomb_compensation_v;
         }
+        compensation_voltage_v_ = physical_voltage - linear_voltage;
         double requested_duty = physical_voltage / config_.bus_voltage_v;
         requested_duty = std::clamp(requested_duty, -config_.maximum_duty,
                                     config_.maximum_duty);
@@ -226,6 +233,21 @@ public:
     bool aborted() const noexcept { return aborted_; }
     /// Return the unconstrained voltage request from the most recent valid step.
     double requested_voltage_v() const noexcept { return requested_voltage_v_; }
+    /// Return signed -Kx voltage contributions in canonical state order.
+    const std::array<double, 4>& feedback_voltage_terms() const noexcept
+    {
+        return feedback_voltage_terms_;
+    }
+    /// Return feedback voltage after the controller-local authority clamp.
+    double limited_linear_voltage_v() const noexcept
+    {
+        return limited_linear_voltage_v_;
+    }
+    /// Return the signed moving-Coulomb voltage added after linear feedback.
+    double compensation_voltage_v() const noexcept
+    {
+        return compensation_voltage_v_;
+    }
     /// Return the canonical observer error state for telemetry and parity tests.
     const std::array<double, 4>& estimated_state() const noexcept
     {
@@ -308,6 +330,9 @@ private:
     double previous_voltage_v_ = 0.0;
     double previous_duty_ = 0.0;
     double requested_voltage_v_ = 0.0;
+    double limited_linear_voltage_v_ = 0.0;
+    double compensation_voltage_v_ = 0.0;
+    std::array<double, 4> feedback_voltage_terms_ {};
     double balance_elapsed_s_ = 0.0;
     bool config_valid_ = false;
     bool reference_initialized_ = false;

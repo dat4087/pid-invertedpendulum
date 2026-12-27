@@ -222,6 +222,15 @@ def test_native_observer_lqr_matches_python_reference_sample_by_sample():
         assert native.requested_voltage_v == pytest.approx(
             reference.requested_voltage_v, abs=2e-13
         )
+        assert native.feedback_voltage_terms == pytest.approx(
+            reference.feedback_voltage_terms, abs=2e-13
+        )
+        assert native.limited_linear_voltage_v == pytest.approx(
+            reference.limited_linear_voltage_v, abs=2e-13
+        )
+        assert native.compensation_voltage_v == pytest.approx(
+            reference.compensation_voltage_v, abs=2e-13
+        )
         assert native.estimated_state_vector == pytest.approx(
             reference.estimated_state_vector, abs=2e-13
         )

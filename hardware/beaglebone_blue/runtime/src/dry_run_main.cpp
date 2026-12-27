@@ -73,6 +73,10 @@ void install_signal_handlers()
 struct Options {
     RuntimeProcessConfig runtime {};
     bool arm_excitation = false;
+    bool capture_identification = false;
+    bool capture_identification_qualification = false;
+    int capture_identification_direction = -1;
+    double capture_identification_energy_scale = 1.04;
     std::string log_path {};
     std::string excitation_profile {"pos2p5"};
 };
@@ -115,6 +119,52 @@ Options parse_options(const int argc, char* argv[])
 #endif
         } else if (argument == "--log" && index + 1 < argc) {
             options.log_path = argv[++index];
+        } else if (argument == "--capture-identification") {
+#if defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
+            options.capture_identification = true;
+#else
+            throw std::runtime_error(
+                "capture identification requires effective-v2 runtime");
+#endif
+        } else if (argument == "--capture-identification-qualification") {
+#if defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
+            options.capture_identification = true;
+            options.capture_identification_qualification = true;
+#else
+            throw std::runtime_error(
+                "capture identification qualification requires effective-v2 runtime");
+#endif
+        } else if (argument == "--capture-identification-direction" &&
+                   index + 1 < argc) {
+#if defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
+            const std::string direction = argv[++index];
+            if (direction == "negative") {
+                options.capture_identification_direction = -1;
+            } else if (direction == "positive") {
+                options.capture_identification_direction = 1;
+            } else {
+                throw std::runtime_error(
+                    "capture identification direction must be positive or negative");
+            }
+#else
+            throw std::runtime_error(
+                "capture identification direction requires effective-v2 runtime");
+#endif
+        } else if (argument == "--capture-identification-energy-scale" &&
+                   index + 1 < argc) {
+#if defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
+            options.capture_identification_energy_scale =
+                std::stod(argv[++index]);
+            if (!std::isfinite(options.capture_identification_energy_scale) ||
+                options.capture_identification_energy_scale < 1.0 ||
+                options.capture_identification_energy_scale > 1.25) {
+                throw std::runtime_error(
+                    "capture identification energy scale must be 1.0 through 1.25");
+            }
+#else
+            throw std::runtime_error(
+                "capture identification energy requires effective-v2 runtime");
+#endif
         } else if (argument == "--excitation-profile" && index + 1 < argc) {
 #if defined(PIDPENDULUM_MOTOR_EXCURSION_RUNTIME)
             options.excitation_profile = argv[++index];
@@ -134,6 +184,10 @@ Options parse_options(const int argc, char* argv[])
                 "[--ticks N] [--lock PATH] [--socket PATH] "
                 "[--controller pulse|arm-excitation] "
                 "[--log PATH] "
+                "[--capture-identification] "
+                "[--capture-identification-qualification] "
+                "[--capture-identification-direction positive|negative] "
+                "[--capture-identification-energy-scale SCALE] "
                 "[--excitation-profile NAME] "
                 "[--require-realtime] "
                 "[--deadline-tolerance-ms N]");
@@ -470,7 +524,11 @@ int run(const Options& options)
     SwingUpBalanceController powered_hybrid_controller =
         first_powered_hybrid_controller();
     SwingUpBalanceController powered_hybrid_effective_v2_controller_instance =
-        powered_hybrid_effective_v2_controller();
+        powered_hybrid_effective_v2_controller(
+            options.capture_identification,
+            options.capture_identification_qualification,
+            options.capture_identification_direction,
+            options.capture_identification_energy_scale);
 #if defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
     Controller& selected_controller =
         powered_hybrid_effective_v2_controller_instance;
@@ -487,6 +545,16 @@ int run(const Options& options)
     Controller& selected_controller =
         options.arm_excitation ? static_cast<Controller&>(excitation_controller)
                                : static_cast<Controller&>(controller);
+#endif
+    const SwingUpBalanceController* diagnostic_hybrid =
+#if defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
+        &powered_hybrid_effective_v2_controller_instance;
+#elif defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
+        &powered_hybrid_controller;
+#elif defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
+        &hybrid_shadow_controller;
+#else
+        nullptr;
 #endif
     StateSafetySupervisor safety(SafetyPolicy {
 #if defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME) ||                           \
@@ -552,7 +620,9 @@ int run(const Options& options)
 #elif defined(PIDPENDULUM_HYBRID_SHADOW_RUNTIME)
                 "native-hybrid-sensor-shadow-v1",
 #elif defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
-                "powered-hybrid-effective-v2",
+                options.capture_identification
+                    ? "capture-coast-identification-v1"
+                    : "powered-hybrid-effective-v2",
 #elif defined(PIDPENDULUM_HYBRID_POWERED_RUNTIME)
                 "first-powered-hybrid-20pct-v1",
 #elif defined(PIDPENDULUM_SENSOR_RUNTIME)
@@ -642,9 +712,13 @@ int run(const Options& options)
     std::uint64_t completed_ticks = 0;
 #if defined(PIDPENDULUM_ANY_HYBRID_POWERED_RUNTIME)
     std::uint64_t powered_armed_ticks = 0;
-    constexpr std::uint64_t maximum_powered_armed_ticks =
+    const std::uint64_t maximum_powered_armed_ticks =
 #if defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
-        3'000; // 15.0 s: nominal capture plus a bounded balance observation.
+        options.capture_identification
+            ? (options.capture_identification_qualification
+                   ? 4'000U // 20 s: acquisition plus one five-second coast.
+                   : 12'000U) // 60 s: six scheduled identification legs.
+            : 3'000U; // 15 s ordinary capture plus balance observation.
 #else
         1'800; // 9.0 s historical first-powered envelope.
 #endif
@@ -757,6 +831,36 @@ int run(const Options& options)
                     ? excitation_controller.target_velocity_rad_s()
                     : 0.0;
 #endif
+#if defined(PIDPENDULUM_HYBRID_EFFECTIVE_V2_RUNTIME)
+            if (options.capture_identification) {
+                record.identification_condition_index =
+                    powered_hybrid_effective_v2_controller_instance
+                        .identification_condition_index();
+                record.identification_target_direction =
+                    powered_hybrid_effective_v2_controller_instance
+                        .identification_target_direction();
+                record.identification_target_energy_scale =
+                    powered_hybrid_effective_v2_controller_instance
+                        .identification_target_energy_scale();
+                record.identification_complete =
+                    powered_hybrid_effective_v2_controller_instance
+                        .identification_complete();
+            }
+#endif
+            if (diagnostic_hybrid != nullptr &&
+                diagnostic_hybrid->mode() == ControllerMode::balance) {
+                const ObserverLqrBalanceController& balance =
+                    diagnostic_hybrid->balance_controller();
+                record.balance_observer_state = balance.estimated_state();
+                record.balance_feedback_voltage_terms =
+                    balance.feedback_voltage_terms();
+                record.balance_requested_voltage_v =
+                    balance.requested_voltage_v();
+                record.balance_limited_linear_voltage_v =
+                    balance.limited_linear_voltage_v();
+                record.balance_compensation_voltage_v =
+                    balance.compensation_voltage_v();
+            }
             if (diagnostic_estimator != nullptr) {
                 record.pendulum_innovation_rad =
                     diagnostic_estimator->last_pendulum_innovation_rad();

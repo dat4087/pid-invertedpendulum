@@ -340,6 +340,21 @@ class NativeObserverLqrBalanceController:
         """Return the native observer state or None before initialization."""
         return self._controller.estimated_state
 
+    @property
+    def feedback_voltage_terms(self):
+        """Return signed native -Kx terms in canonical state order."""
+        return self._controller.feedback_voltage_terms
+
+    @property
+    def limited_linear_voltage_v(self):
+        """Return the native feedback request after local voltage limiting."""
+        return self._controller.limited_linear_voltage_v
+
+    @property
+    def compensation_voltage_v(self):
+        """Return signed moving-friction voltage added after feedback."""
+        return self._controller.compensation_voltage_v
+
     def reset(self):
         """Clear capture reference, observer, prior command, and abort latch."""
         self._controller.reset()
@@ -428,6 +443,7 @@ class NativeSwingUpBalanceController:
         capture_exit_pendulum_rate_rad_s=1.5,
         capture_exit_arm_rate_rad_s=7.0,
         capture_dwell_ticks=3,
+        capture_minimum_upright_lead_time_s=0.0,
         capture_brake_entry_angle_rad=0.0,
         capture_brake_entry_pendulum_rate_rad_s=0.0,
         capture_brake_entry_arm_rate_rad_s=0.0,
@@ -438,6 +454,10 @@ class NativeSwingUpBalanceController:
         capture_brake_maximum_duty=0.0,
         capture_brake_maximum_duty_rate_per_s=0.0,
         capture_brake_minimum_energy_scale=0.0,
+        capture_coast_enabled=False,
+        capture_coast_timeout_s=0.0,
+        capture_coast_maximum_pendulum_rate_rad_s=0.0,
+        capture_coast_maximum_arm_rate_rad_s=0.0,
     ):
         """Copy both child designs and hybrid hysteresis into native storage."""
         self._controller = _native.SwingUpBalanceController(
@@ -483,6 +503,7 @@ class NativeSwingUpBalanceController:
             capture_exit_pendulum_rate_rad_s,
             capture_exit_arm_rate_rad_s,
             capture_dwell_ticks,
+            capture_minimum_upright_lead_time_s,
             capture_brake_entry_angle_rad,
             capture_brake_entry_pendulum_rate_rad_s,
             capture_brake_entry_arm_rate_rad_s,
@@ -493,6 +514,10 @@ class NativeSwingUpBalanceController:
             capture_brake_maximum_duty,
             capture_brake_maximum_duty_rate_per_s,
             capture_brake_minimum_energy_scale,
+            capture_coast_enabled,
+            capture_coast_timeout_s,
+            capture_coast_maximum_pendulum_rate_rad_s,
+            capture_coast_maximum_arm_rate_rad_s,
         )
         self.mode_history = []
 

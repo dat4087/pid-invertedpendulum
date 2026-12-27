@@ -76,6 +76,13 @@ def test_effective_v2_compensation_captures_and_balances_in_both_controllers():
     config = load_hybrid_config("config/hybrid/hybrid_effective_v2.yaml")
     assert config.balance_pendulum_rate_gain_scale == pytest.approx(1.15)
     assert config.balance_steady_pendulum_rate_gain_scale == pytest.approx(1.15)
+    assert config.capture_entry_pendulum_rate_rad_s == pytest.approx(3.5)
+    assert config.capture_brake_gain == pytest.approx(0.0075)
+    assert config.capture_coast_enabled
+    assert config.capture_coast_timeout_s == pytest.approx(3.0)
+    assert config.capture_coast_maximum_pendulum_rate_rad_s == pytest.approx(35.0)
+    assert config.capture_coast_maximum_arm_rate_rad_s == pytest.approx(15.0)
+    assert config.capture_minimum_upright_lead_time_s == pytest.approx(0.06)
     observer = load_upright_observer_config("config/balance/upright_observer.yaml")
     summaries = []
     for implementation in ("python", "native"):

@@ -30,6 +30,10 @@ struct CharacterizationLogRecord {
     bool recipe_aborted = false;
     double elapsed_drive_s = 0.0;
     std::uint8_t controller_phase = 0;
+    std::uint64_t identification_condition_index = 0;
+    int identification_target_direction = 0;
+    double identification_target_energy_scale = 0.0;
+    bool identification_complete = false;
     double target_arm_position_rad = 0.0;
     double target_arm_velocity_rad_s = 0.0;
     double pendulum_innovation_rad = 0.0;
@@ -38,6 +42,13 @@ struct CharacterizationLogRecord {
     bool pendulum_prediction_valid = false;
     std::uint64_t pendulum_reacquisition_progress = 0;
     std::uint64_t completed_pendulum_reacquisitions = 0;
+    // Local balance diagnostics use canonical state order: arm position,
+    // pendulum position, arm rate, and pendulum rate.
+    std::array<double, 4> balance_observer_state {};
+    std::array<double, 4> balance_feedback_voltage_terms {};
+    double balance_requested_voltage_v = 0.0;
+    double balance_limited_linear_voltage_v = 0.0;
+    double balance_compensation_voltage_v = 0.0;
 };
 
 /// Lock-free SPSC queue with explicit overflow accounting and no overwrite.

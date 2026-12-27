@@ -116,6 +116,22 @@ def run(arguments):
         "--log",
         str(arguments.output),
     ]
+    if arguments.capture_identification:
+        command.append("--capture-identification")
+    if arguments.capture_identification_qualification:
+        command.append("--capture-identification-qualification")
+        command.extend(
+            [
+                "--capture-identification-direction",
+                arguments.capture_identification_direction,
+            ]
+        )
+        command.extend(
+            [
+                "--capture-identification-energy-scale",
+                str(arguments.capture_identification_energy_scale),
+            ]
+        )
     process = subprocess.Popen(command)
     client = None
     try:
@@ -126,7 +142,7 @@ def run(arguments):
         if not arguments.execute:
             client.shutdown()
             process.wait(timeout=5.0)
-            summary = summarize_log(arguments.output)
+            summary = summarize_log(arguments.output, arguments.expected_recipe)
             print(f"SMOKE_OK armed_samples={summary['armed_samples']}", flush=True)
             return 0
 
@@ -180,7 +196,7 @@ def run(arguments):
             wait_for_state(client, DISARMED_STATE)
             client.shutdown()
         process.wait(timeout=5.0)
-        summary = summarize_log(arguments.output)
+        summary = summarize_log(arguments.output, arguments.expected_recipe)
         print(
             "POWERED_COMPLETE "
             + " ".join(f"{key}={value}" for key, value in summary.items()),
@@ -230,6 +246,21 @@ def main(argv=None):
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--countdown-s", type=float, default=3.0)
     parser.add_argument("--maximum-run-s", type=float, default=15.0)
+    parser.add_argument("--capture-identification", action="store_true")
+    parser.add_argument(
+        "--capture-identification-qualification",
+        action="store_true",
+        help="run only the first qualified identification condition",
+    )
+    parser.add_argument(
+        "--capture-identification-direction",
+        choices=("negative", "positive"),
+        default="negative",
+    )
+    parser.add_argument(
+        "--capture-identification-energy-scale", type=float, default=1.04
+    )
+    parser.add_argument("--expected-recipe", default="powered-hybrid-effective-v2")
     arguments = parser.parse_args(argv)
     if arguments.countdown_s < 0.0 or arguments.countdown_s > 10.0:
         parser.error("countdown must be between zero and ten seconds")

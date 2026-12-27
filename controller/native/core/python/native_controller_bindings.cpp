@@ -225,6 +225,7 @@ SwingUpBalanceController make_swing_up_balance(
     const double capture_exit_pendulum_rate_rad_s,
     const double capture_exit_arm_rate_rad_s,
     const std::size_t capture_dwell_ticks,
+    const double capture_minimum_upright_lead_time_s,
     const double capture_brake_entry_angle_rad,
     const double capture_brake_entry_pendulum_rate_rad_s,
     const double capture_brake_entry_arm_rate_rad_s,
@@ -234,7 +235,11 @@ SwingUpBalanceController make_swing_up_balance(
     const double capture_brake_gain,
     const double capture_brake_maximum_duty,
     const double capture_brake_maximum_duty_rate_per_s,
-    const double capture_brake_minimum_energy_scale)
+    const double capture_brake_minimum_energy_scale,
+    const bool capture_coast_enabled,
+    const double capture_coast_timeout_s,
+    const double capture_coast_maximum_pendulum_rate_rad_s,
+    const double capture_coast_maximum_arm_rate_rad_s)
 {
     CaptureAwareSwingUpConfig swing {};
     swing.pendulum_mass_kg = pendulum_mass_kg;
@@ -290,6 +295,8 @@ SwingUpBalanceController make_swing_up_balance(
         capture_exit_pendulum_rate_rad_s;
     hybrid.capture_exit_arm_rate_rad_s = capture_exit_arm_rate_rad_s;
     hybrid.capture_dwell_ticks = capture_dwell_ticks;
+    hybrid.capture_minimum_upright_lead_time_s =
+        capture_minimum_upright_lead_time_s;
     hybrid.capture_brake_entry_angle_rad = capture_brake_entry_angle_rad;
     hybrid.capture_brake_entry_pendulum_rate_rad_s =
         capture_brake_entry_pendulum_rate_rad_s;
@@ -306,6 +313,12 @@ SwingUpBalanceController make_swing_up_balance(
         capture_brake_maximum_duty_rate_per_s;
     hybrid.capture_brake_minimum_energy_scale =
         capture_brake_minimum_energy_scale;
+    hybrid.capture_coast_enabled = capture_coast_enabled;
+    hybrid.capture_coast_timeout_s = capture_coast_timeout_s;
+    hybrid.capture_coast_maximum_pendulum_rate_rad_s =
+        capture_coast_maximum_pendulum_rate_rad_s;
+    hybrid.capture_coast_maximum_arm_rate_rad_s =
+        capture_coast_maximum_arm_rate_rad_s;
     return SwingUpBalanceController(swing, balance, hybrid);
 }
 
@@ -355,6 +368,14 @@ py::object observer_estimate(const ObserverLqrBalanceController& controller)
     }
     const auto& state = controller.estimated_state();
     return py::make_tuple(state[0], state[1], state[2], state[3]);
+}
+
+/// Convert signed canonical -Kx terms without exposing native object memory.
+py::tuple observer_feedback_terms(
+    const ObserverLqrBalanceController& controller)
+{
+    const auto& terms = controller.feedback_voltage_terms();
+    return py::make_tuple(terms[0], terms[1], terms[2], terms[3]);
 }
 
 /// Bind the common state arguments used by every native controller step.
@@ -511,6 +532,14 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
                                &ObserverLqrBalanceController::aborted)
         .def_property_readonly("requested_voltage_v",
                                &ObserverLqrBalanceController::requested_voltage_v)
+        .def_property_readonly("feedback_voltage_terms",
+                               &observer_feedback_terms)
+        .def_property_readonly(
+            "limited_linear_voltage_v",
+            &ObserverLqrBalanceController::limited_linear_voltage_v)
+        .def_property_readonly(
+            "compensation_voltage_v",
+            &ObserverLqrBalanceController::compensation_voltage_v)
         .def_property_readonly("estimated_state", &observer_estimate);
 
     py::class_<CaptureAwareSwingUpController>(
@@ -575,6 +604,7 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
              py::arg("capture_exit_pendulum_rate_rad_s"),
              py::arg("capture_exit_arm_rate_rad_s"),
              py::arg("capture_dwell_ticks"),
+             py::arg("capture_minimum_upright_lead_time_s"),
              py::arg("capture_brake_entry_angle_rad"),
              py::arg("capture_brake_entry_pendulum_rate_rad_s"),
              py::arg("capture_brake_entry_arm_rate_rad_s"),
@@ -584,7 +614,11 @@ PYBIND11_MODULE(_pidpendulum_native_controller, module)
              py::arg("capture_brake_gain"),
              py::arg("capture_brake_maximum_duty"),
              py::arg("capture_brake_maximum_duty_rate_per_s"),
-             py::arg("capture_brake_minimum_energy_scale"))
+             py::arg("capture_brake_minimum_energy_scale"),
+             py::arg("capture_coast_enabled"),
+             py::arg("capture_coast_timeout_s"),
+             py::arg("capture_coast_maximum_pendulum_rate_rad_s"),
+             py::arg("capture_coast_maximum_arm_rate_rad_s"))
         .def_static("nominal_shadow", &nominal_hybrid_shadow_controller,
                     "Construct the exact fixed Blue shadow profile.")
         .def("reset", &SwingUpBalanceController::reset,

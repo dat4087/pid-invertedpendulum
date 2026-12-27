@@ -8,6 +8,9 @@ estimates and proposed implementation.
 Measurement procedures, current status, uncertainty, and required result
 artifacts are maintained in the authoritative
 [characterization plan](CHARACTERIZATION_PLAN.md).
+The validation, system-identification, offline-compute, predictive-control, and
+optional learned-model strategy is maintained in the
+[model identification and learning plan](MODEL_IDENTIFICATION_AND_LEARNING_PLAN.md).
 
 ## Table of contents
 
@@ -893,6 +896,65 @@ energy is computed from the same mass, COM, inertia, and gravity parameters as
 swing-up; the threshold is an explicit versioned scale. Exact replay skips the
 known below-target attempt, and Python/native simulation parity qualifies this
 candidate for the next attended bounded physical run.
+
+Repeated physical no-handoff runs later exposed a limit cycle that the local
+brake could not reliably escape. The pendulum crossed upright roughly 26 times
+per 15-second run at about 9--10 rad/s; powered swing-up then restored the
+energy removed near upright. At the armed deadline, removing motor drive often
+let the pendulum coast close to the qualified capture region. The deployable v2
+profile therefore supports an optional passive coast-to-capture subphase within
+CAPTURE. Entry still requires the same broad angle/rate and minimum-energy
+qualification, but the bridge then commands true electrical `COAST` rather
+than rate-proportional drive. CAPTURE stays latched across the former 80-degree
+angle exit so later rotations can be evaluated against the unchanged narrow
+three-release LQR entry window. Separate passive-coast safety bounds of 35 rad/s
+pendulum rate and 15 rad/s arm rate remain active, and a three-second timeout returns authority to
+a freshly reset SWING_UP child. Other profiles default this feature off with a
+zero timeout. This change targets capture probability; it does not loosen the
+empirically qualified 3.5 rad/s balance admission boundary or alter BALANCE.
+
+The first repeat exposed why the active-brake exit rates cannot serve as coast
+safety limits. A 16 rad/s threshold ended each coast as gravity accelerated the
+pendulum toward bottom, causing about two dozen CAPTURE-to-SWING_UP cycles that
+replenished energy. Those 16/9 rad/s values remain valid for local active-brake
+hysteresis, but coast now uses the true 35/15 rad/s controller safety envelope
+so it can traverse bottom and evaluate a later upright crossing.
+
+Full-rotation coast then exposed a second limitation in the independent capture
+box. It correctly waited across a three-second passive interval and later
+handed off at +2.55 degrees and -2.92 rad/s, but BALANCE crossed its 25-degree
+exit after 230 ms. The earlier +2.00-degree/-2.86-rad/s handoff failed the same
+way. In contrast, physically sustained handoffs approached upright with 71--191
+ms of angle/rate lead; recent failed handoffs retained only 12--39 ms. The v2
+profile therefore adds a symmetric 60-ms directional lead gate inside the
+existing narrow box. With wrapped upright error `e` and pendulum rate `w`, a
+sample qualifies only when `e*w <= 0` and `|e| >= 0.060|w|`. This admits an
+approach early enough for LQR authority to act, rejects motion already passing
+away from upright, and still requires three coherent samples. The box limits,
+coast timeout, and safety bounds remain independent safeguards.
+
+An active terminal-state capture controller is a suitable eventual replacement
+for passive coast, but it requires verified local dynamics. The maintained
+`capture-model-validation` tool resets the nonlinear plant throughout powered
+logs and scores exact-input predictions by horizon and controller phase. On the
+three phase-aware qualification runs, 100-ms pendulum errors were 0.204 rad and
+2.475 rad/s in COAST, and 0.161 rad and 1.870 rad/s in SWING_UP. Held-out COAST
+errors increased to 0.265 rad and 3.080 rad/s. These errors are too large relative
+to the 15-degree/3.5-rad/s capture envelope for model-predictive terminal-state
+control. The present model remains useful for qualitative design and balance
+linearization, but powered capture MPC is blocked on coupled short-horizon
+identification and held-out validation. Receding-horizon implementation should
+begin only after the 100-ms terminal-state target documented in the
+characterization plan is met.
+
+The first passive fit confirms that more optimization of the existing constants
+is insufficient. It halved development angle error, but held-out 100-ms
+pendulum error remained 0.287 rad / 2.724 rad/s and three loss parameters hit
+their 4x bounds. The candidate is therefore rejected and is not propagated into
+simulation or control configuration. Capture identification must next use a
+purpose-designed bidirectional, multi-energy coast dataset; a local empirical
+discrete model is preferred if the reduced physical structure still cannot
+generalize.
 
 That run reached BALANCE from a high-quality 6.03-degree, -0.23 rad/s handoff,
 then the untransformed LQR drove the pendulum away from upright in four samples.
@@ -2395,6 +2457,13 @@ The nonlinear estimator predicts with that same physical duty and measured bus
 voltage. This placement normalizes swing-up, capture braking, and balance
 without allowing any individual control law to bypass the final limits.
 
+Powered BALANCE telemetry additionally exposes the observer's four canonical
+states and the corresponding signed voltage terms separately. It records both
+unconstrained and locally clipped linear voltage plus the signed moving-Coulomb
+offset. This decomposition is diagnostic only and permits oscillation spectra
+and saturation to be attributed to a feedback term without reconstructing the
+controller from differentiated sensor output.
+
 Classical LQR does not enforce voltage, current, arm-travel, or velocity
 constraints. The output limiter therefore applies, in order:
 
@@ -2637,7 +2706,67 @@ The noisy animation still makes residual reversals visible even after satisfying
 the new quantitative activity gates; "settled" alone is not an actuator-quality
 claim.
 
-#### 17.1.8 Capture, exit, and bumpless transfer
+#### 17.1.8 Predictive capture boundary
+
+`python/pidpendulum/predictive_capture.py` is a pure simulation-only command
+search. It owns no lifecycle state and cannot select hardware. The optimizer
+copies the effective-inertia candidate plant, rolls a fixed hold/reversal duty
+library over a 200 ms horizon, normalizes terminal angle and both rates by the
+candidate LQR handoff box, and returns one slew-reachable first action. Its
+separation from the hybrid manager is intentional: recorded-state replay and
+deadline benchmarking must pass before CAPTURE can delegate actuator intent to
+it. The current feasibility slice does not pass the measured-entry recovery
+gate and remains unintegrated.
+
+Offline trajectory design uses the separate
+`capture_trajectory_optimization.py` tool. Differential evolution is allowed
+to run far outside the real-time budget and scores the best three-release dwell
+window rather than an arbitrary terminal time. Its JSON result records solver
+status, evaluation count, bounded duty targets, best time, and predicted state.
+These trajectories establish reachability and provide policy-design examples;
+they are never consumed by the runtime.
+
+The same tool can optimize one common trajectory against a fixed plant
+ensemble. Hard admission-set violation dominates the smooth centering cost, so
+the optimizer cannot report a favorable near miss instead of a valid release.
+Nominal and +/-10% pendulum-inertia members all reached the capture box for both
+measured directions. This is an offline robust-reachability result only: solver
+generation exhaustion is reported separately, and neither its target sequence
+nor any generated artifact is executable by the Blue runtime.
+
+`capture_policy.py` evaluates a compact inverse-distance trajectory library.
+Its feature vector contains periodic pendulum angle, arm displacement from the
+latched capture origin, and both rates. This memoryless representation
+generalizes from 1.04 to nominal 1.10 entries, but it cannot distinguish two
+plant inertias at the same instantaneous state. Conflicting expert labels from
+separately optimized inertia cases degrade held-out behavior. Model-uncertainty
+coverage must therefore use a common robust objective or an explicitly
+qualified history feature; merely appending trajectories is not valid policy
+training. Training on common robust trajectories also failed one untouched
+1.10-energy holdout for neighbor counts from 1 through 9. A common open-loop
+solution therefore does not remove partial observability from a memoryless
+feedback policy. The next controller boundary must expose either a short
+state/action history or a bounded online predictive solve before integration is
+reconsidered.
+
+The optional history mode is retained solely to reproduce a rejected
+simulation experiment. It appends prior duty and finite differences of both
+rates over a fixed delay; it does not estimate or publish inertia. Sweeps from
+25 through 200 ms failed to preserve both energy holdouts, even though lookup
+time stayed far below one control release on the development Mac. Runtime
+integration must not treat `history_ticks` as a qualified controller option.
+
+`PredictiveCaptureEnsembleOptimizer` is the next bounded-search experiment. It
+evaluates each reachable hold/reversal candidate on nominal and +/-10%
+pendulum-inertia models and selects the minimum worst-member terminal cost.
+Closed-loop measured-entry replay recovered only four of six cases and required
+about 17 ms per Python decision. A dominant hard-set terminal penalty recovered
+only one because the 200 ms horizon cannot see capture from most entries. The
+class and evaluation harness preserve this negative result, but the hybrid
+manager does not instantiate them. A longer structured beam search or learned
+terminal value must pass recovery and timing gates before a native port.
+
+#### 17.1.9 Capture, exit, and bumpless transfer
 
 LQR is enabled only after all entry conditions remain true for a configured
 dwell interval:

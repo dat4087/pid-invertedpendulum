@@ -69,6 +69,30 @@ public:
         return pendulum_energy_j(state);
     }
 
+    /// Select one identification energy target and signed startup direction.
+    void configure_identification(const double energy_scale,
+                                  const int direction) noexcept
+    {
+        if (!std::isfinite(energy_scale) || energy_scale <= 0.0 ||
+            (direction != -1 && direction != 1)) {
+            aborted_ = true;
+            return;
+        }
+        // Retain the qualified far-from-upright pumping target. The scheduled
+        // scale is a terminal release target used only inside the established
+        // near-upright transition angle.
+        config_.near_target_energy_scale = energy_scale;
+        config_.startup_duty =
+            std::abs(config_.startup_duty) * static_cast<double>(direction);
+        reset();
+    }
+
+    /// Return the active fixed identification energy target.
+    double identification_energy_scale() const noexcept
+    {
+        return config_.near_target_energy_scale;
+    }
+
     /// Evaluate one bounded signed-energy release using controller-ready SI state.
     Action step(const EstimatedState& state, const double dt_s) noexcept override
     {
@@ -179,8 +203,7 @@ private:
         }
         return config.maximum_duty <= 1.0 &&
                std::isfinite(config.startup_duty) &&
-               config.startup_duty >= 0.0 &&
-               config.startup_duty <= config.maximum_duty &&
+               std::abs(config.startup_duty) <= config.maximum_duty &&
                std::isfinite(config.startup_rate_threshold_rad_s) &&
                config.startup_rate_threshold_rad_s >= 0.0 &&
                std::isfinite(config.arm_position_gain) &&
@@ -206,6 +229,9 @@ struct SwingUpBalanceConfig {
     double capture_exit_pendulum_rate_rad_s = 1.5;
     double capture_exit_arm_rate_rad_s = 7.0;
     std::size_t capture_dwell_ticks = 3U;
+    // Optional directional capture gate. A positive value requires motion
+    // toward upright with at least this much angle/rate lead time remaining.
+    double capture_minimum_upright_lead_time_s = 0.0;
     double capture_brake_entry_angle_rad = 0.0;
     double capture_brake_entry_pendulum_rate_rad_s = 0.0;
     double capture_brake_entry_arm_rate_rad_s = 0.0;
@@ -216,6 +242,19 @@ struct SwingUpBalanceConfig {
     double capture_brake_maximum_duty = 0.0;
     double capture_brake_maximum_duty_rate_per_s = 0.0;
     double capture_brake_minimum_energy_scale = 0.0;
+    // Optional passive capture latches CAPTURE after the broad energy/angle
+    // qualification, disconnects bridge drive, and waits for a later slow
+    // upright crossing. A finite timeout prevents an indefinite coast state.
+    bool capture_coast_enabled = false;
+    double capture_coast_timeout_s = 0.0;
+    double capture_coast_maximum_pendulum_rate_rad_s = 0.0;
+    double capture_coast_maximum_arm_rate_rad_s = 0.0;
+    bool capture_identification_schedule_enabled = false;
+    double capture_identification_energy_tolerance = 0.0;
+    bool capture_identification_qualification_only = false;
+    int capture_identification_qualification_direction = 0;
+    double capture_identification_qualification_energy_scale = 0.0;
+    double capture_identification_acquisition_timeout_s = 0.0;
 };
 
 /// Own SWING_UP/CAPTURE/BALANCE transitions and both concrete native children.
@@ -239,6 +278,11 @@ public:
         mode_ = config_valid_ ? ControllerMode::swing_up : ControllerMode::fault;
         capture_ticks_ = 0U;
         capture_brake_previous_duty_ = 0.0;
+        capture_coast_elapsed_s_ = 0.0;
+        identification_condition_index_ = 0U;
+        identification_acquisition_elapsed_s_ = 0.0;
+        identification_complete_ = false;
+        configure_identification_condition();
         first_capture_timestamp_ns_ = -1;
         balance_entry_timestamp_ns_ = -1;
         aborted_ = !config_valid_;
@@ -263,6 +307,30 @@ public:
     {
         return balance_;
     }
+    /// Return fixed identification condition index for telemetry/tests.
+    std::size_t identification_condition_index() const noexcept
+    {
+        return identification_condition_index_;
+    }
+    /// Return the scheduled release energy scale for durable telemetry.
+    double identification_target_energy_scale() const noexcept
+    {
+        return config_.capture_identification_qualification_only
+                   ? config_.capture_identification_qualification_energy_scale
+                   : identification_energy_scales[identification_condition_index_];
+    }
+    /// Return the scheduled measured pendulum direction for durable telemetry.
+    int identification_target_direction() const noexcept
+    {
+        return config_.capture_identification_qualification_only
+                   ? config_.capture_identification_qualification_direction
+                   : identification_directions[identification_condition_index_];
+    }
+    /// Report that the one-condition qualification coast finished normally.
+    bool identification_complete() const noexcept
+    {
+        return identification_complete_;
+    }
 
     /// Advance the hybrid state machine and emit only the active child's intent.
     Action step(const EstimatedState& state, const double dt_s) noexcept override
@@ -275,33 +343,47 @@ public:
         if (mode_ == ControllerMode::fault) {
             return safe_action();
         }
+        if (identification_complete_) {
+            return coast_action();
+        }
         if (mode_ == ControllerMode::swing_up) {
+            if (config_.capture_identification_schedule_enabled) {
+                identification_acquisition_elapsed_s_ += dt_s;
+                if (identification_acquisition_elapsed_s_ >=
+                    config_.capture_identification_acquisition_timeout_s) {
+                    enter_fault();
+                    return safe_action();
+                }
+            }
             const bool brake_energy_ready =
                 config_.capture_brake_minimum_energy_scale == 0.0 ||
                 swing_up_.energy_j(state) >=
                     config_.capture_brake_minimum_energy_scale *
                         swing_up_.target_energy_j();
+            const bool identification_ready =
+                !config_.capture_identification_schedule_enabled ||
+                identification_entry_ready(state);
             if (capture_brake_enabled(config_) && rates_valid &&
                 brake_energy_ready &&
+                identification_ready &&
                 inside(state, config_.capture_brake_entry_angle_rad,
                        config_.capture_brake_entry_pendulum_rate_rad_s,
                        config_.capture_brake_entry_arm_rate_rad_s)) {
                 mode_ = ControllerMode::capture;
                 capture_ticks_ =
-                    inside(state, config_.capture_entry_angle_rad,
-                           config_.capture_entry_pendulum_rate_rad_s,
-                           config_.capture_entry_arm_rate_rad_s)
+                    inside_capture_entry(state)
                         ? 1U
                         : 0U;
                 capture_brake_previous_duty_ = 0.0;
+                capture_coast_elapsed_s_ = 0.0;
+                identification_acquisition_elapsed_s_ = 0.0;
                 if (first_capture_timestamp_ns_ < 0) {
                     first_capture_timestamp_ns_ = state.timestamp_ns;
                 }
-                return capture_brake_action(state, dt_s);
+                return config_.capture_coast_enabled ? coast_action()
+                                                     : capture_brake_action(state, dt_s);
             }
-            if (rates_valid && inside(state, config_.capture_entry_angle_rad,
-                                      config_.capture_entry_pendulum_rate_rad_s,
-                                      config_.capture_entry_arm_rate_rad_s)) {
+            if (rates_valid && inside_capture_entry(state)) {
                 mode_ = ControllerMode::capture;
                 capture_ticks_ = 1U;
                 if (first_capture_timestamp_ns_ < 0) {
@@ -322,13 +404,42 @@ public:
                 return safe_action();
             }
             if (capture_brake_enabled(config_)) {
-                if (!inside(state, config_.capture_brake_exit_angle_rad,
+                if (config_.capture_coast_enabled) {
+                    capture_coast_elapsed_s_ += dt_s;
+                }
+                // Passive capture deliberately ignores the broad angle exit so
+                // it can observe later rotations. It retains the established
+                // velocity bounds and has its own finite latch timeout.
+                const bool coast_limit_reached =
+                    config_.capture_coast_enabled &&
+                    (std::abs(state.pendulum_velocity_rad_s) >
+                         config_.capture_coast_maximum_pendulum_rate_rad_s ||
+                     std::abs(state.arm_velocity_rad_s) >
+                         config_.capture_coast_maximum_arm_rate_rad_s ||
+                     capture_coast_elapsed_s_ >=
+                         config_.capture_coast_timeout_s);
+                const bool active_brake_exit =
+                    !config_.capture_coast_enabled &&
+                    !inside(state, config_.capture_brake_exit_angle_rad,
                             config_.capture_brake_exit_pendulum_rate_rad_s,
-                            config_.capture_brake_exit_arm_rate_rad_s)) {
-                    swing_up_.reset();
+                            config_.capture_brake_exit_arm_rate_rad_s);
+                if (coast_limit_reached || active_brake_exit) {
+                    if (config_.capture_identification_schedule_enabled) {
+                        if (config_.capture_identification_qualification_only) {
+                            identification_complete_ = true;
+                            return coast_action();
+                        }
+                        identification_condition_index_ =
+                            (identification_condition_index_ + 1U) %
+                            identification_condition_count;
+                        configure_identification_condition();
+                    } else {
+                        swing_up_.reset();
+                    }
                     mode_ = ControllerMode::swing_up;
                     capture_ticks_ = 0U;
                     capture_brake_previous_duty_ = 0.0;
+                    capture_coast_elapsed_s_ = 0.0;
                     const Action action = swing_up_.step(state, dt_s);
                     if (swing_up_.aborted()) {
                         enter_fault();
@@ -336,15 +447,15 @@ public:
                     }
                     return action;
                 }
-                if (inside(state, config_.capture_entry_angle_rad,
-                           config_.capture_entry_pendulum_rate_rad_s,
-                           config_.capture_entry_arm_rate_rad_s)) {
+                if (inside_capture_entry(state)) {
                     ++capture_ticks_;
                 } else {
                     capture_ticks_ = 0U;
                 }
                 if (capture_ticks_ < config_.capture_dwell_ticks) {
-                    return capture_brake_action(state, dt_s);
+                    return config_.capture_coast_enabled
+                               ? coast_action()
+                               : capture_brake_action(state, dt_s);
                 }
             } else {
                 if (!inside(state, config_.capture_exit_angle_rad,
@@ -383,6 +494,38 @@ private:
     static bool capture_brake_enabled(const SwingUpBalanceConfig& config) noexcept
     {
         return config.capture_brake_gain > 0.0;
+    }
+
+    /// Electrically disconnect the motor terminals during passive capture.
+    static Action coast_action() noexcept
+    {
+        Action action {};
+        action.bridge_mode = BridgeMode::coast;
+        return action;
+    }
+
+    /// Configure the fixed shuffled direction/energy condition matrix.
+    void configure_identification_condition() noexcept
+    {
+        if (!config_.capture_identification_schedule_enabled) {
+            return;
+        }
+        swing_up_.configure_identification(
+            identification_target_energy_scale(),
+            -identification_target_direction());
+    }
+
+    /// Require the scheduled direction and energy band before passive release.
+    bool identification_entry_ready(const EstimatedState& state) const noexcept
+    {
+        const double energy_scale =
+            swing_up_.energy_j(state) / swing_up_.target_energy_j();
+        return identification_target_direction() *
+                       state.pendulum_velocity_rad_s >
+                   0.0 &&
+               std::abs(energy_scale -
+                        swing_up_.identification_energy_scale()) <=
+                   config_.capture_identification_energy_tolerance;
     }
 
     /// Apply a rate-opposing, saturated, slew-limited pre-capture command.
@@ -437,6 +580,27 @@ private:
                std::abs(state.arm_velocity_rad_s) <= arm_rate;
     }
 
+    /// Apply the narrow box plus an optional directional stopping-lead gate.
+    bool inside_capture_entry(const EstimatedState& state) const noexcept
+    {
+        constexpr double pi = 3.14159265358979323846;
+        if (!inside(state, config_.capture_entry_angle_rad,
+                    config_.capture_entry_pendulum_rate_rad_s,
+                    config_.capture_entry_arm_rate_rad_s)) {
+            return false;
+        }
+        if (config_.capture_minimum_upright_lead_time_s == 0.0) {
+            return true;
+        }
+        const double upright_error = std::atan2(
+            std::sin(state.pendulum_position_rad - pi),
+            std::cos(state.pendulum_position_rad - pi));
+        return upright_error * state.pendulum_velocity_rad_s <= 0.0 &&
+               std::abs(upright_error) >=
+                   config_.capture_minimum_upright_lead_time_s *
+                       std::abs(state.pendulum_velocity_rad_s);
+    }
+
     /// Enter sticky FAULT; only reset may start another run.
     void enter_fault() noexcept
     {
@@ -461,6 +625,8 @@ private:
             }
         }
         const bool base_valid =
+               std::isfinite(config.capture_minimum_upright_lead_time_s) &&
+               config.capture_minimum_upright_lead_time_s >= 0.0 &&
                config.capture_exit_angle_rad < 3.14159265358979323846 &&
                config.capture_exit_angle_rad > config.capture_entry_angle_rad &&
                config.capture_exit_pendulum_rate_rad_s >
@@ -468,6 +634,31 @@ private:
                config.capture_exit_arm_rate_rad_s >
                    config.capture_entry_arm_rate_rad_s &&
                config.capture_dwell_ticks > 0U;
+        if (config.capture_identification_schedule_enabled &&
+            (!config.capture_coast_enabled ||
+             !std::isfinite(config.capture_identification_energy_tolerance) ||
+             config.capture_identification_energy_tolerance <= 0.0 ||
+             !std::isfinite(
+                 config.capture_identification_acquisition_timeout_s) ||
+             config.capture_identification_acquisition_timeout_s <= 0.0)) {
+            return false;
+        }
+        if (config.capture_identification_qualification_only &&
+            ((config.capture_identification_qualification_direction != -1 &&
+              config.capture_identification_qualification_direction != 1) ||
+             !std::isfinite(
+                 config.capture_identification_qualification_energy_scale) ||
+             config.capture_identification_qualification_energy_scale <= 0.0)) {
+            return false;
+        }
+        if (!config.capture_identification_schedule_enabled &&
+            (config.capture_identification_energy_tolerance != 0.0 ||
+             config.capture_identification_qualification_only ||
+             config.capture_identification_qualification_direction != 0 ||
+             config.capture_identification_qualification_energy_scale != 0.0 ||
+             config.capture_identification_acquisition_timeout_s != 0.0)) {
+            return false;
+        }
         const double brake_values[] = {
             config.capture_brake_entry_angle_rad,
             config.capture_brake_entry_pendulum_rate_rad_s,
@@ -488,14 +679,30 @@ private:
             any_brake = any_brake || value > 0.0;
         }
         if (!any_brake) {
-            return base_valid;
+            return base_valid && !config.capture_coast_enabled &&
+                   config.capture_coast_timeout_s == 0.0 &&
+                   config.capture_coast_maximum_pendulum_rate_rad_s == 0.0 &&
+                   config.capture_coast_maximum_arm_rate_rad_s == 0.0;
         }
         for (const double value : brake_values) {
             if (value <= 0.0) {
                 return false;
             }
         }
-        return base_valid &&
+        const bool coast_valid =
+            (!config.capture_coast_enabled &&
+             config.capture_coast_timeout_s == 0.0 &&
+             config.capture_coast_maximum_pendulum_rate_rad_s == 0.0 &&
+             config.capture_coast_maximum_arm_rate_rad_s == 0.0) ||
+            (config.capture_coast_enabled &&
+             std::isfinite(config.capture_coast_timeout_s) &&
+             config.capture_coast_timeout_s > 0.0 &&
+             std::isfinite(
+                 config.capture_coast_maximum_pendulum_rate_rad_s) &&
+             config.capture_coast_maximum_pendulum_rate_rad_s > 0.0 &&
+             std::isfinite(config.capture_coast_maximum_arm_rate_rad_s) &&
+             config.capture_coast_maximum_arm_rate_rad_s > 0.0);
+        return base_valid && coast_valid &&
                config.capture_brake_entry_angle_rad <
                    config.capture_brake_exit_angle_rad &&
                config.capture_brake_entry_pendulum_rate_rad_s <
@@ -514,9 +721,20 @@ private:
     ControllerMode mode_ = ControllerMode::fault;
     std::size_t capture_ticks_ = 0U;
     double capture_brake_previous_duty_ = 0.0;
+    double capture_coast_elapsed_s_ = 0.0;
     std::int64_t first_capture_timestamp_ns_ = -1;
     std::int64_t balance_entry_timestamp_ns_ = -1;
     bool aborted_ = true;
+    static constexpr std::size_t identification_condition_count = 6U;
+    static constexpr double
+        identification_energy_scales[identification_condition_count] = {
+            1.10, 1.02, 1.20, 1.10, 1.02, 1.20};
+    static constexpr int
+        identification_directions[identification_condition_count] = {
+            -1, 1, -1, 1, -1, 1};
+    std::size_t identification_condition_index_ = 0U;
+    double identification_acquisition_elapsed_s_ = 0.0;
+    bool identification_complete_ = false;
 };
 
 } // namespace pidpendulum

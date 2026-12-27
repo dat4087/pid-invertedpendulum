@@ -73,6 +73,10 @@ bool write_record(FILE* stream, const CharacterizationLogRecord& record) noexcep
                "\"recipe_complete\":%u,\"recipe_aborted\":%u,"
                "\"elapsed_drive_s\":%.17g,"
                "\"controller_phase\":%u,"
+               "\"identification_condition_index\":%llu,"
+               "\"identification_target_direction\":%d,"
+               "\"identification_target_energy_scale\":%.17g,"
+               "\"identification_complete\":%u,"
                "\"target_arm_position_rad\":%.17g,"
                "\"target_arm_velocity_rad_s\":%.17g,"
                "\"pendulum_innovation_rad\":%.17g,"
@@ -81,6 +85,17 @@ bool write_record(FILE* stream, const CharacterizationLogRecord& record) noexcep
                "\"pendulum_prediction_valid\":%u,"
                "\"pendulum_reacquisition_progress\":%llu,"
                "\"completed_pendulum_reacquisitions\":%llu,"
+               "\"balance_observer_arm_position_rad\":%.17g,"
+               "\"balance_observer_pendulum_position_rad\":%.17g,"
+               "\"balance_observer_arm_velocity_rad_s\":%.17g,"
+               "\"balance_observer_pendulum_velocity_rad_s\":%.17g,"
+               "\"balance_arm_position_voltage_v\":%.17g,"
+               "\"balance_pendulum_position_voltage_v\":%.17g,"
+               "\"balance_arm_velocity_voltage_v\":%.17g,"
+               "\"balance_pendulum_velocity_voltage_v\":%.17g,"
+               "\"balance_requested_voltage_v\":%.17g,"
+               "\"balance_limited_linear_voltage_v\":%.17g,"
+               "\"balance_compensation_voltage_v\":%.17g,"
                "\"raw_sample_wire\":\"%s\","
                "\"estimated_state_wire\":\"%s\","
                "\"requested_action_wire\":\"%s\","
@@ -108,6 +123,11 @@ bool write_record(FILE* stream, const CharacterizationLogRecord& record) noexcep
                record.recipe_complete ? 1U : 0U,
                record.recipe_aborted ? 1U : 0U, record.elapsed_drive_s,
                static_cast<unsigned>(record.controller_phase),
+               static_cast<unsigned long long>(
+                   record.identification_condition_index),
+               record.identification_target_direction,
+               record.identification_target_energy_scale,
+               record.identification_complete ? 1U : 0U,
                record.target_arm_position_rad,
                record.target_arm_velocity_rad_s,
                record.pendulum_innovation_rad,
@@ -119,6 +139,17 @@ bool write_record(FILE* stream, const CharacterizationLogRecord& record) noexcep
                    record.pendulum_reacquisition_progress),
                static_cast<unsigned long long>(
                    record.completed_pendulum_reacquisitions),
+               record.balance_observer_state[0],
+               record.balance_observer_state[1],
+               record.balance_observer_state[2],
+               record.balance_observer_state[3],
+               record.balance_feedback_voltage_terms[0],
+               record.balance_feedback_voltage_terms[1],
+               record.balance_feedback_voltage_terms[2],
+               record.balance_feedback_voltage_terms[3],
+               record.balance_requested_voltage_v,
+               record.balance_limited_linear_voltage_v,
+               record.balance_compensation_voltage_v,
                raw_wire.data(), state_wire.data(), requested_wire.data(),
                applied_wire.data()) > 0;
 }

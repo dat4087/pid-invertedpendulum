@@ -86,14 +86,31 @@ def analyze_log(path: Path, window_s: float = 10.0) -> dict[str, object]:
     selected = time_s >= max(0.0, float(time_s[-1]) - window_s)
     selected_time_s = time_s[selected]
 
-    signals = {}
-    for field in (
+    fields = [
         "pendulum_position_rad",
         "pendulum_velocity_rad_s",
         "arm_position_rad",
         "arm_velocity_rad_s",
         "applied_duty",
-    ):
+    ]
+    # Newer logs expose the signed voltage decomposition used by the local
+    # balance controller. Older baseline logs remain valid and simply omit it.
+    optional_balance_fields = [
+        "balance_arm_position_voltage_v",
+        "balance_pendulum_position_voltage_v",
+        "balance_arm_velocity_voltage_v",
+        "balance_pendulum_velocity_voltage_v",
+        "balance_requested_voltage_v",
+        "balance_limited_linear_voltage_v",
+        "balance_compensation_voltage_v",
+    ]
+    fields.extend(
+        field
+        for field in optional_balance_fields
+        if all(field in record for record in records)
+    )
+    signals = {}
+    for field in fields:
         values = np.asarray([record[field] for record in records], dtype=float)[
             selected
         ]

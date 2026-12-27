@@ -112,7 +112,11 @@ inline SwingUpBalanceController first_powered_hybrid_controller() noexcept
 }
 
 /// Construct the characterized effective-drive v2 hardware candidate.
-inline SwingUpBalanceController powered_hybrid_effective_v2_controller() noexcept
+inline SwingUpBalanceController powered_hybrid_effective_v2_controller(
+    const bool capture_identification = false,
+    const bool capture_identification_qualification = false,
+    const int capture_identification_direction = -1,
+    const double capture_identification_energy_scale = 1.04) noexcept
 {
     CaptureAwareSwingUpConfig swing = nominal_hybrid_swing_config();
     swing.energy_gain = 0.75;
@@ -154,10 +158,16 @@ inline SwingUpBalanceController powered_hybrid_effective_v2_controller() noexcep
     SwingUpBalanceConfig supervisor = nominal_hybrid_supervisor_config();
     // Rate-aware balance initialization removes the false zero-rate handoff
     // assumed by the earlier threshold study. The latest physical run contains
-    // coherent three-sample upright windows requiring 4.824 rad/s; 5/6 rad/s
-    // entry/exit passes nominal and fixed-case parity while retaining dwell.
-    supervisor.capture_entry_pendulum_rate_rad_s = 5.0;
+    // Voltage-normalized physical runs repeatedly failed after handoffs at
+    // 4.06--4.69 rad/s, while successful entries were at or below 3.04 rad/s.
+    // A 3.5 rad/s entry retains nominal timing and fixed-case acceptance while
+    // rejecting those empirically unrecoverable states. Exit remains 6 rad/s.
+    supervisor.capture_entry_pendulum_rate_rad_s = 3.5;
     supervisor.capture_exit_pendulum_rate_rad_s = 6.0;
+    // Successful physical handoffs retained at least 71 ms before upright;
+    // recent 12--39 ms handoffs all failed. Preserve 11 ms margin to the
+    // smallest observed success with a symmetric directional lead-time gate.
+    supervisor.capture_minimum_upright_lead_time_s = 0.060;
     // Admit the local rate brake only with at least upright-target pendulum
     // energy. This skips the measured 0.1934 J premature reversal below the
     // 0.1963 J target without weakening the narrow three-release LQR dwell.
@@ -167,10 +177,48 @@ inline SwingUpBalanceController powered_hybrid_effective_v2_controller() noexcep
     supervisor.capture_brake_exit_angle_rad = 1.3962634015954636;
     supervisor.capture_brake_exit_pendulum_rate_rad_s = 16.0;
     supervisor.capture_brake_exit_arm_rate_rad_s = 9.0;
-    supervisor.capture_brake_gain = 0.005;
+    // Physical no-handoff runs used only 5% median/8% peak braking while the
+    // 20% cap remained inactive. A conservative 50% gain increase improves the
+    // fixed uncertainty suite from 5/17 to 6/17 without changing any boundary.
+    supervisor.capture_brake_gain = 0.0075;
     supervisor.capture_brake_maximum_duty = 0.2;
     supervisor.capture_brake_maximum_duty_rate_per_s = 20.0;
     supervisor.capture_brake_minimum_energy_scale = 1.0;
+    // Once a sufficiently energetic upright approach reaches the broad
+    // capture window, stop replenishing its limit cycle and wait up to three
+    // seconds for a naturally slower crossing into the narrow LQR boundary.
+    supervisor.capture_coast_enabled = true;
+    supervisor.capture_coast_timeout_s = 3.0;
+    supervisor.capture_coast_maximum_pendulum_rate_rad_s = 35.0;
+    supervisor.capture_coast_maximum_arm_rate_rad_s = 15.0;
+    // Replace balance handoff with a bounded passive-coast experiment only
+    // when the dedicated identification runtime explicitly requests it.
+    if (capture_identification) {
+        // Identification observes complete passive revolutions and must never
+        // transfer to BALANCE. A deliberately unreachable dwell preserves the
+        // ordinary state machine while the longer bounded coast gathers data.
+        supervisor.capture_dwell_ticks = 1'000'000U;
+        supervisor.capture_coast_timeout_s = 5.0;
+        supervisor.capture_identification_schedule_enabled = true;
+        supervisor.capture_identification_energy_tolerance = 0.03;
+        supervisor.capture_identification_acquisition_timeout_s = 15.0;
+        supervisor.capture_identification_qualification_only =
+            capture_identification_qualification;
+        supervisor.capture_identification_qualification_direction =
+            capture_identification_qualification
+                ? capture_identification_direction
+                : 0;
+        supervisor.capture_identification_qualification_energy_scale =
+            capture_identification_qualification
+                ? capture_identification_energy_scale
+                : 0.0;
+        if (capture_identification_qualification) {
+            // Prior physical releases clustered at 1.019--1.049. Qualify the
+            // mechanism and logging path at the demonstrated 1.04 condition
+            // before attempting the more ambitious six-condition matrix.
+            supervisor.capture_identification_energy_tolerance = 0.02;
+        }
+    }
     return SwingUpBalanceController(swing, balance, supervisor);
 }
 

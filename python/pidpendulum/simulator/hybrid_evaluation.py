@@ -75,6 +75,7 @@ class HybridEvaluationConfig:
     capture_exit_pendulum_rate_rad_s: float = 1.5
     capture_exit_arm_rate_rad_s: float = 7.0
     capture_dwell_ticks: int = 3
+    capture_minimum_upright_lead_time_s: float = 0.0
     capture_brake_entry_angle_rad: float = 0.0
     capture_brake_entry_pendulum_rate_rad_s: float = 0.0
     capture_brake_entry_arm_rate_rad_s: float = 0.0
@@ -85,6 +86,10 @@ class HybridEvaluationConfig:
     capture_brake_maximum_duty: float = 0.0
     capture_brake_maximum_duty_rate_per_s: float = 0.0
     capture_brake_minimum_energy_scale: float = 0.0
+    capture_coast_enabled: bool = False
+    capture_coast_timeout_s: float = 0.0
+    capture_coast_maximum_pendulum_rate_rad_s: float = 0.0
+    capture_coast_maximum_arm_rate_rad_s: float = 0.0
     capture_energy_gain: float = 0.0
     balance_maximum_duty: float = 0.4
     balance_maximum_duty_rate_per_s: float = 20.0
@@ -152,6 +157,33 @@ class HybridEvaluationConfig:
             raise ValueError("balance rate-gain schedule times must be nonnegative")
         if self.capture_dwell_ticks < 1:
             raise ValueError("capture dwell must contain at least one release")
+        if (
+            not math.isfinite(self.capture_minimum_upright_lead_time_s)
+            or self.capture_minimum_upright_lead_time_s < 0.0
+        ):
+            raise ValueError("capture lead time must be finite and nonnegative")
+        if self.capture_coast_enabled:
+            if (
+                self.capture_brake_gain <= 0.0
+                or not math.isfinite(self.capture_coast_timeout_s)
+                or self.capture_coast_timeout_s <= 0.0
+                or not math.isfinite(self.capture_coast_maximum_pendulum_rate_rad_s)
+                or self.capture_coast_maximum_pendulum_rate_rad_s <= 0.0
+                or not math.isfinite(self.capture_coast_maximum_arm_rate_rad_s)
+                or self.capture_coast_maximum_arm_rate_rad_s <= 0.0
+            ):
+                raise ValueError(
+                    "capture coast requires braking qualification and timeout"
+                )
+        elif any(
+            value != 0.0
+            for value in (
+                self.capture_coast_timeout_s,
+                self.capture_coast_maximum_pendulum_rate_rad_s,
+                self.capture_coast_maximum_arm_rate_rad_s,
+            )
+        ):
+            raise ValueError("disabled capture coast requires zero coast settings")
         if self.swing_maximum_duty > 1.0 or self.balance_maximum_duty > 1.0:
             raise ValueError("hybrid duty authority cannot exceed one")
         for entry, exit_value in (
@@ -438,6 +470,9 @@ def _build_controller(
         "capture_exit_pendulum_rate_rad_s": (config.capture_exit_pendulum_rate_rad_s),
         "capture_exit_arm_rate_rad_s": config.capture_exit_arm_rate_rad_s,
         "capture_dwell_ticks": config.capture_dwell_ticks,
+        "capture_minimum_upright_lead_time_s": (
+            config.capture_minimum_upright_lead_time_s
+        ),
     }
     brake_names = (
         "capture_brake_entry_angle_rad",
@@ -450,6 +485,10 @@ def _build_controller(
         "capture_brake_maximum_duty",
         "capture_brake_maximum_duty_rate_per_s",
         "capture_brake_minimum_energy_scale",
+        "capture_coast_enabled",
+        "capture_coast_timeout_s",
+        "capture_coast_maximum_pendulum_rate_rad_s",
+        "capture_coast_maximum_arm_rate_rad_s",
     )
     brake_settings = {name: getattr(config, name) for name in brake_names}
     if controller_implementation == "python":

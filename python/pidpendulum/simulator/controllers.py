@@ -506,6 +506,9 @@ class ObserverLqrBalanceController:
         self._previous_voltage_v = 0.0
         self._previous_duty = 0.0
         self.requested_voltage_v = 0.0
+        self.feedback_voltage_terms = (0.0, 0.0, 0.0, 0.0)
+        self.limited_linear_voltage_v = 0.0
+        self.compensation_voltage_v = 0.0
         self._balance_elapsed_s = 0.0
         self.aborted = False
 
@@ -599,7 +602,11 @@ class ObserverLqrBalanceController:
             )
         scheduled_gain = self._k.copy()
         scheduled_gain[3] *= rate_gain_ratio
-        self.requested_voltage_v = -float(scheduled_gain @ self._estimate)
+        self.feedback_voltage_terms = tuple(
+            float(-gain * value)
+            for gain, value in zip(scheduled_gain, self._estimate, strict=True)
+        )
+        self.requested_voltage_v = sum(self.feedback_voltage_terms)
         self._balance_elapsed_s += dt_s
         linear_voltage_v = max(
             -self.maximum_duty * self.bus_voltage_v,
@@ -608,12 +615,14 @@ class ObserverLqrBalanceController:
                 self.requested_voltage_v,
             ),
         )
+        self.limited_linear_voltage_v = linear_voltage_v
         if linear_voltage_v > 0.0:
             physical_voltage_v = linear_voltage_v + self.positive_coulomb_compensation_v
         elif linear_voltage_v < 0.0:
             physical_voltage_v = linear_voltage_v - self.negative_coulomb_compensation_v
         else:
             physical_voltage_v = 0.0
+        self.compensation_voltage_v = physical_voltage_v - linear_voltage_v
         requested_duty = max(
             -self.maximum_duty,
             min(self.maximum_duty, physical_voltage_v / self.bus_voltage_v),
@@ -664,6 +673,7 @@ class SwingUpBalanceController:
     capture_exit_pendulum_rate_rad_s: float = 1.5
     capture_exit_arm_rate_rad_s: float = 7.0
     capture_dwell_ticks: int = 3
+    capture_minimum_upright_lead_time_s: float = 0.0
     capture_brake_entry_angle_rad: float = 0.0
     capture_brake_entry_pendulum_rate_rad_s: float = 0.0
     capture_brake_entry_arm_rate_rad_s: float = 0.0
@@ -674,6 +684,10 @@ class SwingUpBalanceController:
     capture_brake_maximum_duty: float = 0.0
     capture_brake_maximum_duty_rate_per_s: float = 0.0
     capture_brake_minimum_energy_scale: float = 0.0
+    capture_coast_enabled: bool = False
+    capture_coast_timeout_s: float = 0.0
+    capture_coast_maximum_pendulum_rate_rad_s: float = 0.0
+    capture_coast_maximum_arm_rate_rad_s: float = 0.0
     controller_id: str = "swing-up-balance-hybrid-sim-v1"
 
     def __post_init__(self):
@@ -699,6 +713,11 @@ class SwingUpBalanceController:
             raise ValueError("hybrid capture exit bounds must exceed entry bounds")
         if self.capture_exit_angle_rad >= math.pi or self.capture_dwell_ticks < 1:
             raise ValueError("hybrid angle/dwell settings are outside contract range")
+        if (
+            not math.isfinite(self.capture_minimum_upright_lead_time_s)
+            or self.capture_minimum_upright_lead_time_s < 0.0
+        ):
+            raise ValueError("capture lead time must be finite and nonnegative")
         brake_values = (
             self.capture_brake_entry_angle_rad,
             self.capture_brake_entry_pendulum_rate_rad_s,
@@ -725,6 +744,28 @@ class SwingUpBalanceController:
             or self.capture_brake_maximum_duty > 1.0
         ):
             raise ValueError("enabled capture-brake settings require strict hysteresis")
+        if self.capture_coast_enabled:
+            if (
+                not self._capture_brake_enabled
+                or not math.isfinite(self.capture_coast_timeout_s)
+                or self.capture_coast_timeout_s <= 0.0
+                or not math.isfinite(self.capture_coast_maximum_pendulum_rate_rad_s)
+                or self.capture_coast_maximum_pendulum_rate_rad_s <= 0.0
+                or not math.isfinite(self.capture_coast_maximum_arm_rate_rad_s)
+                or self.capture_coast_maximum_arm_rate_rad_s <= 0.0
+            ):
+                raise ValueError(
+                    "capture coast requires braking qualification and timeout"
+                )
+        elif any(
+            value != 0.0
+            for value in (
+                self.capture_coast_timeout_s,
+                self.capture_coast_maximum_pendulum_rate_rad_s,
+                self.capture_coast_maximum_arm_rate_rad_s,
+            )
+        ):
+            raise ValueError("disabled capture coast requires zero coast settings")
         if not all(
             hasattr(child, "reset") and hasattr(child, "step")
             for child in (self.swing_up, self.balance)
@@ -753,6 +794,7 @@ class SwingUpBalanceController:
         self.mode = ControllerMode.SWING_UP
         self._capture_ticks = 0
         self._capture_brake_previous_duty = 0.0
+        self._capture_coast_elapsed_s = 0.0
         self.first_capture_time_s = None
         self.balance_entry_time_s = None
         self.aborted = False
@@ -771,6 +813,27 @@ class SwingUpBalanceController:
             self._upright_error(state.pendulum_position_rad) <= angle
             and abs(state.pendulum_velocity_rad_s) <= pendulum_rate
             and abs(state.arm_velocity_rad_s) <= arm_rate
+        )
+
+    def _inside_capture_entry(self, state):
+        """Apply the narrow capture box and optional directional lead gate."""
+        if not self._inside(
+            state,
+            self.capture_entry_angle_rad,
+            self.capture_entry_pendulum_rate_rad_s,
+            self.capture_entry_arm_rate_rad_s,
+        ):
+            return False
+        if self.capture_minimum_upright_lead_time_s == 0.0:
+            return True
+        upright_error = math.atan2(
+            math.sin(state.pendulum_position_rad - math.pi),
+            math.cos(state.pendulum_position_rad - math.pi),
+        )
+        return upright_error * state.pendulum_velocity_rad_s <= 0.0 and abs(
+            upright_error
+        ) >= self.capture_minimum_upright_lead_time_s * abs(
+            state.pendulum_velocity_rad_s
         )
 
     def _capture_brake_action(self, state, dt_s):
@@ -821,26 +884,17 @@ class SwingUpBalanceController:
                 )
             ):
                 self.mode = ControllerMode.CAPTURE
-                self._capture_ticks = int(
-                    self._inside(
-                        state,
-                        self.capture_entry_angle_rad,
-                        self.capture_entry_pendulum_rate_rad_s,
-                        self.capture_entry_arm_rate_rad_s,
-                    )
-                )
+                self._capture_ticks = int(self._inside_capture_entry(state))
                 self._capture_brake_previous_duty = 0.0
+                self._capture_coast_elapsed_s = 0.0
                 if self.capture_energy is not None:
                     self.capture_energy.reset()
                 if self.first_capture_time_s is None:
                     self.first_capture_time_s = state.timestamp_ns * 1e-9
+                if self.capture_coast_enabled:
+                    return self._emit(Action(bridge_mode=BridgeMode.COAST))
                 return self._emit(self._capture_brake_action(state, dt_s))
-            if rates_valid and self._inside(
-                state,
-                self.capture_entry_angle_rad,
-                self.capture_entry_pendulum_rate_rad_s,
-                self.capture_entry_arm_rate_rad_s,
-            ):
+            if rates_valid and self._inside_capture_entry(state):
                 self.mode = ControllerMode.CAPTURE
                 self._capture_ticks = 1
                 if self.first_capture_time_s is None:
@@ -868,12 +922,7 @@ class SwingUpBalanceController:
                     self.mode = ControllerMode.SWING_UP
                     self._capture_ticks = 0
                     return self._emit(self.swing_up.step(state, dt_s))
-                if self._inside(
-                    state,
-                    self.capture_entry_angle_rad,
-                    self.capture_entry_pendulum_rate_rad_s,
-                    self.capture_entry_arm_rate_rad_s,
-                ):
+                if self._inside_capture_entry(state):
                     self._capture_ticks += 1
                 else:
                     self._capture_ticks = 0
@@ -885,27 +934,35 @@ class SwingUpBalanceController:
                         return self._emit(Action())
                     return self._emit(action)
             elif self._capture_brake_enabled:
-                if not self._inside(
+                if self.capture_coast_enabled:
+                    self._capture_coast_elapsed_s += dt_s
+                coast_limit_reached = self.capture_coast_enabled and (
+                    abs(state.pendulum_velocity_rad_s)
+                    > self.capture_coast_maximum_pendulum_rate_rad_s
+                    or abs(state.arm_velocity_rad_s)
+                    > self.capture_coast_maximum_arm_rate_rad_s
+                    or self._capture_coast_elapsed_s >= self.capture_coast_timeout_s
+                )
+                active_brake_exit = not self.capture_coast_enabled and not self._inside(
                     state,
                     self.capture_brake_exit_angle_rad,
                     self.capture_brake_exit_pendulum_rate_rad_s,
                     self.capture_brake_exit_arm_rate_rad_s,
-                ):
+                )
+                if coast_limit_reached or active_brake_exit:
                     self.swing_up.reset()
                     self.mode = ControllerMode.SWING_UP
                     self._capture_ticks = 0
                     self._capture_brake_previous_duty = 0.0
+                    self._capture_coast_elapsed_s = 0.0
                     return self._emit(self.swing_up.step(state, dt_s))
-                if self._inside(
-                    state,
-                    self.capture_entry_angle_rad,
-                    self.capture_entry_pendulum_rate_rad_s,
-                    self.capture_entry_arm_rate_rad_s,
-                ):
+                if self._inside_capture_entry(state):
                     self._capture_ticks += 1
                 else:
                     self._capture_ticks = 0
                 if self._capture_ticks < self.capture_dwell_ticks:
+                    if self.capture_coast_enabled:
+                        return self._emit(Action(bridge_mode=BridgeMode.COAST))
                     return self._emit(self._capture_brake_action(state, dt_s))
             elif not self._inside(
                 state,
