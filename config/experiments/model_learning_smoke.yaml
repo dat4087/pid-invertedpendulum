@@ -13,4 +13,12 @@ run_schema: config/schemas/experiment_run.schema.json
 source_inventory: config/datasets/source_inventory.yaml
 reference_fixture: tests/fixtures/rollout/scalar_binary64_v1.json
 scenario_id: positive-drive
+frozen_inputs:
+  config/datasets/existing_results.yaml: 355752e246b7b665b83f781cb836c56a4a4ec37b9924ac61f142313ac6de845e
+  config/datasets/source_inventory.yaml: f06b12158358d9d3ad8269695153eb2ea6272b3508b2b172d519a4c12f0a2b15
+  config/schemas/dataset_manifest.schema.json: 97543a65974890710b7d15d93b444c11ff1fa34013fd3b9db16bda578d01bcc1
+  config/schemas/experiment_run.schema.json: 614059913b79bc5cdb196ce45546ce353a2de99f5ed4dadbe39d9abf1f6f186b
+  docs/contracts/ROLLOUT_BACKEND_CONTRACT.md: e622bceb3c0d1397bb8151c1d48d987fe8eb45621902a130c7ab410bac29c4bf
+  python/pidpendulum/rollout/reference.py: 3a3313e095a2e5993541f6516f2c4b1372197ed1b3bffa5ebb7b23a2faba8da8
+  tests/fixtures/rollout/scalar_binary64_v1.json: 5b7cc47a72fbb0828cd740339d5b289dfe3b1584c336fd755866203984dbfa3d
 

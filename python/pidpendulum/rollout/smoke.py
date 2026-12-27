@@ -50,6 +50,16 @@ EXPECTED_CONFIG_FIELDS = {
     "source_inventory",
     "reference_fixture",
     "scenario_id",
+    "frozen_inputs",
+}
+EXPECTED_FROZEN_PATHS = {
+    "config/datasets/existing_results.yaml",
+    "config/datasets/source_inventory.yaml",
+    "config/schemas/dataset_manifest.schema.json",
+    "config/schemas/experiment_run.schema.json",
+    "docs/contracts/ROLLOUT_BACKEND_CONTRACT.md",
+    "python/pidpendulum/rollout/reference.py",
+    "tests/fixtures/rollout/scalar_binary64_v1.json",
 }
 DETERMINISTIC_FIELDS = [
     "schema_version",
@@ -155,6 +165,17 @@ def execute_smoke(config_path: Path, output_dir: Path, root: Path) -> dict[str, 
         or config["required_capabilities"] != []
     ):
         raise SmokeValidationError("smoke implementation declaration was substituted")
+
+    frozen_inputs = config["frozen_inputs"]
+    if (
+        not isinstance(frozen_inputs, dict)
+        or set(frozen_inputs) != EXPECTED_FROZEN_PATHS
+    ):
+        raise SmokeValidationError("frozen input identity set differs")
+    for relative, expected_hash in sorted(frozen_inputs.items()):
+        frozen_path = _repository_path(root, relative, "frozen input")
+        if not frozen_path.is_file() or _sha256_file(frozen_path) != expected_hash:
+            raise SmokeValidationError(f"frozen input hash differs: {relative}")
 
     manifest_path = _repository_path(root, config["dataset_manifest"], "manifest")
     dataset_schema_path = _repository_path(
@@ -264,6 +285,11 @@ def execute_smoke(config_path: Path, output_dir: Path, root: Path) -> dict[str, 
         "failures": [],
         "acceptance_results": [
             {"name": "dataset-contract-valid", "passed": True},
+            {
+                "name": "frozen-input-identities",
+                "passed": True,
+                "values": dict(sorted(frozen_inputs.items())),
+            },
             {"name": "scalar-reference-exact-match", "passed": True},
             {
                 "name": "terminal-classification",

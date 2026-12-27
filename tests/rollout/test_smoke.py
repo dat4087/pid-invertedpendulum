@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -24,6 +25,8 @@ def _workspace(tmp_path: Path) -> tuple[Path, Path]:
         Path("config/datasets/source_inventory.yaml"),
         Path("config/schemas/dataset_manifest.schema.json"),
         Path("config/schemas/experiment_run.schema.json"),
+        Path("docs/contracts/ROLLOUT_BACKEND_CONTRACT.md"),
+        Path("python/pidpendulum/rollout/reference.py"),
         Path("tests/fixtures/rollout/scalar_binary64_v1.json"),
         Path("pixi.lock"),
     ]
@@ -37,6 +40,13 @@ def _workspace(tmp_path: Path) -> tuple[Path, Path]:
 def _config(path: Path) -> dict:
     """Load a mutable smoke configuration for one negative case."""
     return yaml.safe_load(path.read_text())
+
+
+def _rebind_frozen_input(config_path: Path, relative: str, target: Path) -> None:
+    """Update a disposable config hash so a semantic negative reaches validation."""
+    config = _config(config_path)
+    config["frozen_inputs"][relative] = hashlib.sha256(target.read_bytes()).hexdigest()
+    config_path.write_text(yaml.safe_dump(config, sort_keys=False))
 
 
 def test_smoke_runs_without_results_and_is_deterministic(tmp_path, monkeypatch):
@@ -92,6 +102,7 @@ def test_smoke_rejects_invalid_units_and_numerics(tmp_path):
     manifest = yaml.safe_load(manifest_path.read_text())
     manifest["coordinates"]["units"] = "unknown"
     manifest_path.write_text(yaml.safe_dump(manifest, sort_keys=False))
+    _rebind_frozen_input(config, "config/datasets/existing_results.yaml", manifest_path)
     with pytest.raises(jsonschema.ValidationError):
         smoke.execute_smoke(config, root / "build/units", root)
 
@@ -100,6 +111,9 @@ def test_smoke_rejects_invalid_units_and_numerics(tmp_path):
     fixture = json.loads(fixture_path.read_text())
     fixture["scenarios"][0]["input"]["initial_state"][0] = float("nan")
     fixture_path.write_text(json.dumps(fixture))
+    _rebind_frozen_input(
+        config, "tests/fixtures/rollout/scalar_binary64_v1.json", fixture_path
+    )
     with pytest.raises(RolloutValidationError):
         smoke.execute_smoke(config, root / "build/numeric", root)
 
@@ -118,16 +132,45 @@ def test_smoke_rejects_simulator_failure_without_success_record(tmp_path, monkey
     assert not (root / "build/out/run-record.yaml").exists()
 
 
-def test_smoke_rejects_reference_decision_mismatch(tmp_path):
-    """Do not hide a changed terminal decision behind numeric tolerances."""
+def test_smoke_rejects_substituted_frozen_fixture(tmp_path):
+    """Reject a changed frozen fixture before trusting its self-declared tolerances."""
     root, config = _workspace(tmp_path)
     fixture_path = root / "tests/fixtures/rollout/scalar_binary64_v1.json"
     fixture = json.loads(fixture_path.read_text())
     fixture["scenarios"][3]["expected"]["terminal_classification"] = "captured"
     fixture_path.write_text(json.dumps(fixture))
 
-    with pytest.raises(AssertionError):
+    with pytest.raises(smoke.SmokeValidationError, match="frozen input hash differs"):
         smoke.execute_smoke(config, root / "build/out", root)
+
+
+def test_smoke_rejects_wrong_reference_with_loosened_tolerances(tmp_path):
+    """A fixture cannot conceal a wrong nonselected result by relaxing itself."""
+    root, config = _workspace(tmp_path)
+    fixture_path = root / "tests/fixtures/rollout/scalar_binary64_v1.json"
+    fixture = json.loads(fixture_path.read_text())
+    for name in fixture["tolerances"]:
+        if name not in {"short_horizon_max_boundaries", "decisions"}:
+            fixture["tolerances"][name] = 1.0
+    fixture["scenarios"][0]["expected"]["states"][1][0] += 0.5
+    fixture_path.write_text(json.dumps(fixture))
+
+    with pytest.raises(smoke.SmokeValidationError, match="frozen input hash differs"):
+        smoke.execute_smoke(config, root / "build/out", root)
+
+
+def test_run_record_reports_frozen_input_identities(tmp_path, monkeypatch):
+    """Keep every consumed WS04 identity inside deterministic run evidence."""
+    root, config = _workspace(tmp_path)
+    monkeypatch.setattr(smoke, "_git_identity", lambda _root: ("fixture", None))
+    record = smoke.execute_smoke(config, root / "build/out", root)
+    identity_result = next(
+        result
+        for result in record["acceptance_results"]
+        if result["name"] == "frozen-input-identities"
+    )
+    assert identity_result["values"] == _config(config)["frozen_inputs"]
+    assert "acceptance_results" in record["field_classes"]["deterministic"]
 
 
 def test_smoke_validates_output_schema_before_writing_record(tmp_path, monkeypatch):

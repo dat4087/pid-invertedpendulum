@@ -28,6 +28,12 @@
     "source_inventory": {"type": "string", "minLength": 1},
     "reference_fixture": {"type": "string", "minLength": 1},
     "scenario_id": {"type": "string", "minLength": 1},
+    "frozen_inputs": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"type": "string", "minLength": 1},
+      "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+    },
     "limits": {"type": "object"},
     "control_period_s": {"type": "number", "exclusiveMinimum": 0},
     "coast_duration_s": {"type": "number", "exclusiveMinimum": 0},
