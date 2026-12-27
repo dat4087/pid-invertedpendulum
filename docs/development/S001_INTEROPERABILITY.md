@@ -32,3 +32,13 @@ Contract validity and deterministic parity establish interoperability only. They
 not establish dataset suitability, calibration validity, physical-model accuracy,
 accelerated-backend conformance, or controller readiness.
 
+## Candidate acceptance evidence
+
+Candidate commit `da86f6d` was exported with `git archive` into a new directory with
+no Git metadata or ignored files. `pixi install --frozen --offline` succeeded from
+the existing package cache. In that extracted tree, `pixi run
+model-learning-smoke`, all 9 smoke tests, and `pixi run check` passed: 334 Python
+tests, 17 native tests, and 50 runtime-integration tests passed; 7 tests were
+skipped. This acceptance did not read `results/`, use DVC state, contact hardware,
+or access the network.
+

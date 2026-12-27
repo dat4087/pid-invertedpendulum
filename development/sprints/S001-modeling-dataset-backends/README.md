@@ -116,8 +116,8 @@ but not the committed simulator smoke path.
 | `S001.WS02` | Dataset/run schemas and inventoried-log adapter | WS01 | Completed |
 | `S001.WS03` | Scalar rollout contract and deterministic fixtures | None | Completed |
 | `S001.WS04` | Independent contract/custody freeze review | WS01–WS03 | Completed |
-| `S001.WS05` | Contract integration and interoperability smoke path | WS02–WS04 | Blocked: candidate commit authority |
-| `S001.WS06` | Independent final integration review and disposition | WS05 | Planned |
+| `S001.WS05` | Contract integration and interoperability smoke path | WS02–WS04 | Completed |
+| `S001.WS06` | Independent final integration review and disposition | WS05 | InProgress |
 
 WS01 and WS03 may run in parallel. WS02 waits for the inventory boundary. WS04
 freezes custody, schemas, fixtures, and tolerances before WS05 integration begins.

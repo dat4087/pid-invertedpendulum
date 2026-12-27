@@ -1,6 +1,6 @@
 # S001.WS06 — Independent final integration review and disposition
 
-Status: `Planned`
+Status: `InProgress`
 
 ## Agent prompt
 

@@ -24,8 +24,8 @@ workstreams:
   - id: S001.WS05
     specification: workstreams/WS05-interoperability-smoke.md
     depends_on: [S001.WS02, S001.WS03, S001.WS04]
-    status: Blocked
+    status: Completed
   - id: S001.WS06
     specification: workstreams/WS06-independent-review.md
     depends_on: [S001.WS05]
-    status: Planned
+    status: InProgress

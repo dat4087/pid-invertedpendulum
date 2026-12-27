@@ -1,10 +1,6 @@
 # S001.WS05 — Contract integration and interoperability smoke path
 
-Status: `Blocked`
-
-Current blocker: implementation and repository-wide checks pass, but the required
-`git archive` clean-clone proof needs an exact candidate commit. Commit authority is
-separately reserved by the sprint and has not yet been granted.
+Status: `Completed`
 
 ## Agent prompt
 
