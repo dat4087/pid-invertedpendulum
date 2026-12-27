@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "experiment_run.schema.json",
+  "title": "Retained experiment execution record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "run_id", "experiment_id", "experiment_revision", "status", "source_identity", "environment", "randomness", "inputs", "execution", "outputs", "field_classes", "deviations", "exclusions", "failures", "acceptance_results", "claims_supported", "limitations_and_nonclaims"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "run_id": {"type": "string", "minLength": 1},
+    "experiment_id": {"type": "string", "minLength": 1},
+    "experiment_revision": {"type": "integer", "minimum": 1},
+    "status": {"enum": ["Planned", "Running", "Completed", "Failed", "Cancelled", "Incomplete"]},
+    "source_identity": {"$ref": "#/$defs/sourceIdentity"},
+    "environment": {"$ref": "#/$defs/environment"},
+    "randomness": {"$ref": "#/$defs/randomness"},
+    "inputs": {"$ref": "#/$defs/inputs"},
+    "execution": {"$ref": "#/$defs/execution"},
+    "outputs": {"type": "array", "items": {"$ref": "#/$defs/output"}},
+    "field_classes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deterministic", "observational"],
+      "properties": {
+        "deterministic": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "observational": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "deviations": {"type": "array", "items": {"type": "string"}},
+    "exclusions": {"type": "array", "items": {"type": "string"}},
+    "failures": {"type": "array", "items": {"type": "string"}},
+    "acceptance_results": {"type": "array", "items": {"type": "object"}},
+    "claims_supported": {"type": "array", "items": {"type": "string"}},
+    "limitations_and_nonclaims": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "sourceIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository_commit", "dirty_tree_diff_sha256", "configuration_sha256", "dataset_manifest_sha256"],
+      "properties": {
+        "repository_commit": {"type": ["string", "null"]},
+        "dirty_tree_diff_sha256": {"anyOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+        "configuration_sha256": {"$ref": "#/$defs/sha256"},
+        "dataset_manifest_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operating_system", "architecture", "backend", "device", "numeric_precision", "dependency_lock_sha256", "compiler_or_runtime", "worker_count", "relevant_environment"],
+      "properties": {
+        "operating_system": {"type": "string"},
+        "architecture": {"type": "string"},
+        "backend": {"type": "string", "minLength": 1},
+        "device": {"type": "string", "minLength": 1},
+        "numeric_precision": {"type": "string", "minLength": 1},
+        "dependency_lock_sha256": {"$ref": "#/$defs/sha256"},
+        "compiler_or_runtime": {"type": "string"},
+        "worker_count": {"type": "integer", "minimum": 1},
+        "relevant_environment": {"type": "object"}
+      }
+    },
+    "randomness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["root_seed", "sub_seed_derivation", "deterministic_mode"],
+      "properties": {
+        "root_seed": {"type": ["integer", "null"], "minimum": 0},
+        "sub_seed_derivation": {"type": ["string", "null"]},
+        "deterministic_mode": {"type": "boolean"}
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dataset_ids", "configuration_paths", "scenario_ids"],
+      "properties": {
+        "dataset_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "configuration_paths": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "scenario_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command", "started_at", "ended_at", "termination_reason", "resource_bounds", "observed_resources", "retry_of"],
+      "properties": {
+        "command": {"type": "string", "minLength": 1},
+        "started_at": {"type": ["string", "null"]},
+        "ended_at": {"type": ["string", "null"]},
+        "termination_reason": {"type": ["string", "null"]},
+        "resource_bounds": {"type": "object"},
+        "observed_resources": {"type": "object"},
+        "retry_of": {"type": ["string", "null"]}
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "artifact_class", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "artifact_class": {"enum": ["AuthoritativeEvidence", "RetainedEvidence", "GeneratedView", "Disposable"]},
+        "sha256": {"anyOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]}
+      }
+    }
+  }
+}

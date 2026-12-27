@@ -1,6 +1,6 @@
 # S001.WS02 — Dataset/run schemas and inventoried-log adapter
 
-Status: `Planned`
+Status: `Completed`
 
 ## Agent prompt
 

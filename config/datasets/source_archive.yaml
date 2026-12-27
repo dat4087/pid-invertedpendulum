@@ -1,0 +1,8 @@
+schema_version: 1
+archive_id: legacy-blue-control-telemetry-v1
+retained_sources_sha256: ef01398b78bf77b4438ee19c378bbecc7ba5fbbba68084aef841da4b681edee0
+dvc_pointer: data/raw/legacy-blue-control-telemetry-v1.dvc
+dvc_directory_hash: 76dc556ff2a7117e0e07d8287fc98fd2.dir
+retrieval_tested_at: '2026-12-27'
+retrieval_verification: clean-workspace-pull-and-source-sha256
+verified_source_count: 401

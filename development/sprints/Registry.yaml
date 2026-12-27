@@ -5,7 +5,7 @@ sprints:
     title: Reproducible model-learning foundations
     path: development/sprints/S001-modeling-dataset-backends/README.md
     owner_role: Project owner
-    status: Planned
+    status: InProgress
   - id: S002
     title: Physical dataset qualification
     path: development/sprints/S002-physical-dataset-qualification/README.md

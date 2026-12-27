@@ -1,0 +1,6 @@
+outs:
+- md5: 76dc556ff2a7117e0e07d8287fc98fd2.dir
+  size: 848769832
+  nfiles: 402
+  hash: md5
+  path: legacy-blue-control-telemetry-v1

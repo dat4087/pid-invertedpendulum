@@ -1,30 +1,30 @@
 schema_version: 1
 sprint_id: S001
 title: Reproducible model-learning foundations
-status: Planned
+status: InProgress
 owner_role: Project owner
 integration_owner: S001.WS05
 workstreams:
   - id: S001.WS01
     specification: workstreams/WS01-data-inventory.md
     depends_on: []
-    status: Planned
+    status: Completed
   - id: S001.WS02
     specification: workstreams/WS02-dataset-contract.md
     depends_on: [S001.WS01]
-    status: Planned
+    status: Completed
   - id: S001.WS03
     specification: workstreams/WS03-reference-rollout.md
     depends_on: []
-    status: Planned
+    status: Completed
   - id: S001.WS04
     specification: workstreams/WS04-foundation-freeze-review.md
     depends_on: [S001.WS01, S001.WS02, S001.WS03]
-    status: Planned
+    status: Completed
   - id: S001.WS05
     specification: workstreams/WS05-interoperability-smoke.md
     depends_on: [S001.WS02, S001.WS03, S001.WS04]
-    status: Planned
+    status: Blocked
   - id: S001.WS06
     specification: workstreams/WS06-independent-review.md
     depends_on: [S001.WS05]

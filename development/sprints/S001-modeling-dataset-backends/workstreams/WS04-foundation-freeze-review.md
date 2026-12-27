@@ -1,6 +1,6 @@
 # S001.WS04 — Independent contract and custody freeze review
 
-Status: `Planned`
+Status: `Completed`
 
 ## Agent prompt
 

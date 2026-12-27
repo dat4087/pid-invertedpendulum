@@ -1,6 +1,6 @@
 # S001.WS03 — Scalar rollout contract and deterministic fixtures
 
-Status: `Planned`
+Status: `Completed`
 
 ## Agent prompt
 
@@ -14,6 +14,7 @@ defects; do not alter physics to simplify future accelerated implementations.
 
 Inputs are `docs/contracts/ROLLOUT_BACKEND_CONTRACT.md`, simulator/motor code under
 `python/pidpendulum/`, and named committed configuration. Own
+`python/pidpendulum/rollout/reference.py`,
 `tools/generate_rollout_reference.py`, `tests/fixtures/rollout/`,
 `tests/rollout/test_reference_fixtures.py`,
 `tests/rollout/test_reference_mutations.py`, and proposed contract revisions. Do not

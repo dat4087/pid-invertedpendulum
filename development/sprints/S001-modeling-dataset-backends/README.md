@@ -1,6 +1,6 @@
 # S001 — Reproducible model-learning foundations
 
-Status: `Planned`
+Status: `InProgress`
 
 Owner: Project owner
 
@@ -16,13 +16,17 @@ candidate through `S001.WS06`
 
 ## Authorization status
 
-Planning and documentation are authorized. Implementation, log analysis, dependency
-installation, hardware activity, network/archive mutation, commit, push, and
-publication require separate authority. This plan grants none of those side effects.
-Before S001 can become `Ready`, the owner must choose the intended physical-input
-disposition. `ReproduciblePhysicalInputs` additionally requires read access and
-authority to test the selected private archive; without it S001 may pursue only
-`PhysicalInputsUnavailable`.
+Planning, implementation, read-only inspection and hashing of `results/`, repository
+writes required by WS01–WS06, and writes of approved data objects to the configured
+Mac-local DVC remote are authorized. The intended disposition is locally
+reproducible physical inputs using that remote. Hardware activity, external network
+or cloud/archive mutation, destructive action, commit, push, and publication remain
+separately authorized.
+
+Local reproducibility must still be demonstrated by pulling exact objects into a
+clean workspace and verifying their hashes. Failure to demonstrate that changes the
+recorded disposition to `PhysicalInputsUnavailable`; it does not permit a weaker
+reproducibility claim.
 
 ## Objective and user value
 
@@ -108,11 +112,11 @@ but not the committed simulator smoke path.
 
 | ID | Purpose | Depends on | Status |
 | --- | --- | --- | --- |
-| `S001.WS01` | Physical-data source inventory and custody boundary | None | Planned |
-| `S001.WS02` | Dataset/run schemas and inventoried-log adapter | WS01 | Planned |
-| `S001.WS03` | Scalar rollout contract and deterministic fixtures | None | Planned |
-| `S001.WS04` | Independent contract/custody freeze review | WS01–WS03 | Planned |
-| `S001.WS05` | Contract integration and interoperability smoke path | WS02–WS04 | Planned |
+| `S001.WS01` | Physical-data source inventory and custody boundary | None | Completed |
+| `S001.WS02` | Dataset/run schemas and inventoried-log adapter | WS01 | Completed |
+| `S001.WS03` | Scalar rollout contract and deterministic fixtures | None | Completed |
+| `S001.WS04` | Independent contract/custody freeze review | WS01–WS03 | Completed |
+| `S001.WS05` | Contract integration and interoperability smoke path | WS02–WS04 | Blocked: candidate commit authority |
 | `S001.WS06` | Independent final integration review and disposition | WS05 | Planned |
 
 WS01 and WS03 may run in parallel. WS02 waits for the inventory boundary. WS04

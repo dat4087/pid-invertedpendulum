@@ -1,6 +1,6 @@
 # S001.WS01 — Physical-data source inventory and custody boundary
 
-Status: `Planned`
+Status: `Completed`
 
 ## Agent prompt
 

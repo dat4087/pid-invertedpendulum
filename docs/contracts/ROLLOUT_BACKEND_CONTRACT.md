@@ -1,11 +1,13 @@
 # Rollout Backend Contract
 
-Status: proposed contract to freeze before parallel backend implementation.
+Status: S001 scalar-binary64-v1 candidate; independent freeze review pending.
 
 This contract defines common plant-rollout meaning for scalar Python, parallel
 CPU, PyTorch/MPS, MLX, Mojo/MAX, and native C++. It does not select a backend.
-Until vectors/tolerances are frozen by a sprint, it is a design boundary rather
-than a qualified numerical contract.
+The S001 candidate fixture is
+`tests/fixtures/rollout/scalar_binary64_v1.json`. Until S001.WS04 accepts its exact
+hash and this revision, it remains a candidate rather than a frozen numerical
+contract.
 
 ## Table of contents
 
@@ -19,6 +21,7 @@ than a qualified numerical contract.
 - [8. Conformance suite](#8-conformance-suite)
 - [9. Benchmark protocol](#9-benchmark-protocol)
 - [10. Backend boundaries](#10-backend-boundaries)
+- [11. Scalar binary64 v1 candidate](#11-scalar-binary64-v1-candidate)
 
 ## 1. Authority and reference
 
@@ -120,3 +123,105 @@ MLX may own training/tensors. Mojo/MAX may own conforming batched dynamics, scor
 or inference. Native C++ owns qualified Blue execution. A training backend never
 becomes a Blue dependency implicitly; export requires inference contract, parity,
 bounded resources, and promotion.
+
+## 11. Scalar binary64 v1 candidate
+
+### 11.1 Input shape and validation
+
+One scalar scenario is a mapping with exactly these fields:
+
+- nonempty `scenario_id`;
+- `state_order` equal to the four canonical names in section 2;
+- four-element finite `initial_state` in that order;
+- complete finite `plant_parameters` and `motor_parameters` mappings accepted by
+  the maintained scalar dataclasses;
+- positive `integration_step_s` and `control_period_s`, with the control period an
+  integer integration-step multiple;
+- a nonempty action sequence containing explicit bridge mode, finite normalized
+  requested duty, and positive battery voltage for every interval;
+- positive duty `slew_rate_per_s`;
+- positive inclusive capture angle/rate limits and integer dwell; and
+- five nonnegative terminal objective weights.
+
+No scalar is broadcast or defaulted. A scalar input state has shape `[4]`; ordered
+batch input states have shape `[batch, 4]`. A scalar rollout state trajectory has
+shape `[time, 4]`, including time zero; ordered batch rollout trajectories have
+shape `[batch, time, 4]`. Batch execution must equal independent scalar execution
+and preserve input ordering.
+
+### 11.2 Boundary and slew semantics
+
+Stored states contain time zero followed by every post-interval control boundary,
+so `N` actions produce `N+1` states. At each boundary:
+
+1. select that interval's bridge mode, requested duty, and battery voltage;
+2. for DRIVE, clamp requested duty to the prior applied duty plus or minus
+   `slew_rate_per_s * control_period_s`;
+3. for non-DRIVE modes, require requested duty zero and apply zero immediately;
+4. latch the applied action and voltage;
+5. integrate one exact control interval, reevaluating motor torque at each RK4 stage
+   velocity while holding action and voltage; and
+6. store the resulting state and end-of-interval motor diagnostics.
+
+The initial applied duty is zero. A DRIVE reversal therefore crosses according to
+the same slew rule rather than changing sign instantaneously. Voltage may change only
+at control boundaries.
+
+### 11.3 Capture, objectives, and ties
+
+Capture uses the shortest pendulum error relative to upright and inclusive absolute
+angle, pendulum-rate, and arm-rate boundaries. Dwell examines time zero and each
+stored post-interval state, resets to zero outside the box, and latches permanently
+when the required consecutive boundary count is reached.
+
+The terminal objective returns separate quadratic terms for arm position, periodic
+pendulum position, arm velocity, pendulum velocity, and the sum of squared applied
+duties. `total` is their sum. Critical capture classification and candidate order
+are exact decisions. Candidate costs within a declared nonnegative tolerance form a
+tie and use lexical candidate identity.
+
+### 11.4 Output shape
+
+The result contains scenario/reference identity, state/action shapes, timing,
+`N+1` states, `N` applied actions, `N` interval motor diagnostic records, capture
+state, named objective terms, and terminal classification. State positions remain
+continuous and unwrapped. Each motor record exposes start/end modeled voltage,
+current, and generalized arm torque.
+
+### 11.5 Tolerances and derivation
+
+The scalar generator itself must regenerate byte-identically. Future conforming
+binary64 implementations use:
+
+| Quantity | Absolute tolerance | Relative tolerance |
+| --- | ---: | ---: |
+| State, at most 20 boundaries | `5e-11` | `5e-12` |
+| State, more than 20 boundaries | `5e-10` | `5e-12` |
+| Motor diagnostics | `5e-12` | `5e-12` |
+| Objective terms | `5e-10` | `5e-12` |
+| Shapes, modes, classification, rank | exact | exact |
+
+The derivation uses binary64 epsilon `2.220446049250313e-16` and a deliberately
+conservative budget of 200 rounded primitive operations per RK4 substep. With 20
+substeps per 5 ms boundary, 20 boundaries budget 80,000 operations; the first-order
+roundoff bound `n*epsilon/(1-n*epsilon)` is approximately `1.78e-11`. The short
+absolute state tolerance is about 2.8 times that bound. The 200-boundary drift case
+budgets 800,000 operations, approximately `1.78e-10`, and receives the same factor
+through its `5e-10` allowance. Diagnostics are interval-local algebra, so `5e-12`
+exceeds their operation-count bound; terminal objectives inherit accumulated state
+and summation error and use `5e-10`. The relative tolerance protects larger-magnitude
+states without weakening near-zero absolute checks.
+
+This is a pre-backend engineering bound, not a proof that all compiler transforms
+are equivalent. It is fixed before accelerated results exist and is tight enough to
+reject one-step timing, sign, state-order, and terminal-decision mutations by large
+margins. A future precision class or tolerance change requires reviewed evidence and
+fixture regeneration; exact decision requirements may not be weakened.
+
+### 11.6 Candidate fixture coverage
+
+The candidate includes downward/upright rest; positive/negative DRIVE; BRAKE and
+COAST during signed motion; duty reversal under slew; battery and plant-parameter
+variation; positive/negative periodic crossings; inclusive capture equality;
+reversal sequence; 200-boundary drift; scalar/batch shape declarations; invalid
+shape/timing/parameter/duty/NaN/infinity cases; and lexical cost-tie behavior.

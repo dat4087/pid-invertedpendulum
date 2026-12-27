@@ -1,0 +1,16 @@
+schema_version: 1
+experiment_id: s001-model-learning-smoke
+experiment_revision: 1
+purpose: Prove S001 dataset, rollout, fixture, and run-record interoperability
+backend: scalar-python
+plant: frozen-reference-fixture
+controller: fixture-action-sequence
+safety: hardware-free
+required_capabilities: []
+dataset_manifest: config/datasets/existing_results.yaml
+dataset_schema: config/schemas/dataset_manifest.schema.json
+run_schema: config/schemas/experiment_run.schema.json
+source_inventory: config/datasets/source_inventory.yaml
+reference_fixture: tests/fixtures/rollout/scalar_binary64_v1.json
+scenario_id: positive-drive
+
