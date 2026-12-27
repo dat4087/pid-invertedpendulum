@@ -270,12 +270,17 @@ def design_discrete_lqr(
     )
 
 
-def write_balance_design_artifact(path, balance_design, observer_design):
-    """Atomically write a reviewable, immutable-input design report as JSON."""
+def write_balance_design_artifact(
+    path,
+    balance_design,
+    observer_design,
+    design_id="upright-lqr-observer-characterized-v1",
+):
+    """Atomically write a named, reviewable design report as JSON."""
     destination = pathlib.Path(path)
     payload = {
         "schema_version": 1,
-        "design_id": "upright-lqr-observer-characterized-v1",
+        "design_id": design_id,
         "balance_design": dataclasses.asdict(balance_design),
         "observer_design": dataclasses.asdict(observer_design),
     }

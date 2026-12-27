@@ -9,6 +9,9 @@ GL-001 geometry and pendulum properties with clearly identified estimates.
 `plant/restrained_decay_v1.yaml` preserves the same measured geometry but uses
 the restrained free-decay inertia and explicit 0.00044 N m pendulum Coulomb
 friction; the legacy profile explicitly keeps that term at zero.
+`plant/capture_coast_inertia_candidate_v1.yaml` is a simulation-only effective
+inertia candidate validated against direction-paired passive-coast holdouts. It
+does not feed the deployed controller or generated LQR design.
 
 `design_reports/upright_lqr_observer_characterized_v1.json` is the generated
 200 Hz upright LQR/observer design for that profile. Its provenance records

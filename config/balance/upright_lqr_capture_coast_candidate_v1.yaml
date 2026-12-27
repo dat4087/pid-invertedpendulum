@@ -1,0 +1,19 @@
+# Simulation-only local balance evaluation for the capture-coast inertia
+# candidate. This file and its generated gains cannot authorize hardware.
+schema_version: 1
+analysis_id: upright-lqr-capture-coast-candidate-v1
+plant_profile_path: config/plant/capture_coast_inertia_candidate_v1.yaml
+initial_offsets_deg: [1.0, 2.0, 5.0, 10.0, 15.0]
+duration_s: 5.0
+control_period_s: 0.005
+integration_step_s: 0.00025
+velocity_filter_cutoff_hz: 8.0
+maximum_duty: 0.4
+maximum_duty_rate_per_s: 20.0
+settling_error_rad: 0.017453292519943295
+settling_rate_rad_s: 0.5
+maximum_peak_current_a: 1.0
+maximum_steady_state_rms_current_a: 0.075
+maximum_steady_state_rms_duty_delta: 0.03
+maximum_steady_state_duty_reversals_per_s: 40.0
+maximum_steady_state_duty_saturation_fraction: 0.01

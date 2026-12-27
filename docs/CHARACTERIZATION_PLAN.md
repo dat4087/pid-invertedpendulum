@@ -5,6 +5,9 @@ Status: authoritative measurement ledger and test checklist. Values marked
 characterized profiles. Detailed implementation rationale remains in the
 [architecture](SIMULATOR_AND_CONTROLLER_ARCHITECTURE.md), while physical setup
 and execution gates remain in the [bring-up guide](BRINGUP.md).
+The cross-cutting evidence, identification, residual-model, predictive-control,
+and learning strategy is maintained in the
+[model identification and learning plan](MODEL_IDENTIFICATION_AND_LEARNING_PLAN.md).
 
 ## Table of contents
 
@@ -840,6 +843,280 @@ in the baselines. This qualifies live-bus normalization across the observed
 fresh-pack condition; it does not yet demonstrate a material reduction of the
 fast balance oscillation.
 
+The next diagnostic runtime records the internal local-balance observer state,
+all four signed `-Kx` voltage contributions, the unconstrained requested
+voltage, the controller-local clipped linear voltage, and signed Coulomb
+compensation on every BALANCE release. These are read-only copies taken after
+the allocation-free control step; they do not alter feedback, limits, or motor
+output. `powered-balance-analysis` includes these optional fields when present
+while remaining compatible with the two original baseline logs. A new powered
+run should use the unchanged normalized 1.15 profile and identify which voltage
+term owns the approximately 4 Hz spectral peak before another gain change.
+
+The diagnostic run completed all 3,000 armed releases with zero faults or
+skips and remained in BALANCE for 11.595 s. At the dominant 3.20 Hz component,
+the arm-rate and pendulum-rate feedback amplitudes were 1.54 and 1.70 V but
+were approximately 174 degrees apart, so they largely canceled. Pendulum-
+position feedback was 0.73 V; the resulting net linear request was only 0.42 V.
+This directly explains why reducing only pendulum-rate gain was harmful: it
+destroyed a coupled cancellation rather than simply reducing loop activity.
+
+The direction-switched moving-Coulomb compensation was active on every BALANCE
+sample and contributed 0.18 V at 3.20 Hz, nearly in phase with the net request.
+Linear-voltage clipping occurred on only 0.95% of BALANCE releases, ruling out
+saturation as the primary source. The next bounded candidate should therefore
+leave all four LQR gains unchanged and replace the command-sign discontinuity
+with a velocity-aware smooth compensation taper near zero arm speed. Simulation
+and logged-input counterfactual analysis must select the taper before hardware;
+do not infer that compensation can simply be deleted from this one trace.
+
+Three unchanged voltage-normalized repeats subsequently handed off at -4.06,
+-4.17, and -4.69 rad/s and left BALANCE after 350, 410, and 245 ms. All exits
+were clean 25-degree local-boundary aborts without runtime, estimator, or timing
+faults. The successful normalized run entered at -2.24 rad/s, and the earlier
+opposite-direction baseline succeeded at -3.04 rad/s. The maintained profile
+therefore tightens only the capture-entry pendulum-rate boundary from 5.0 to
+3.5 rad/s. Its three-release dwell, 6.0 rad/s exit hysteresis, pre-capture
+brake, LQR, friction compensation, and output limits are unchanged. Nominal
+capture remains at 8.525 s, and the fixed uncertainty suite remains 5/17
+accepted, matching the prior threshold. This is an empirical region-of-
+attraction correction, not a balance-gain change.
+
+The first 3.5 rad/s qualification run completed all 3,000 armed releases with
+zero faults or skips. It handed off at +12.94 degrees, -2.19 rad/s pendulum
+rate, and -0.48 rad/s arm rate, then remained in BALANCE for the final 11.575 s.
+Final-second upright RMS/peak error was 2.26/5.28 degrees and duty RMS was
+15.8%. These are inside the range of the unchanged normalized diagnostic runs.
+The strongest fast pendulum component was 2.60 Hz with 0.86-degree amplitude;
+successful unchanged runs have ranged from 2.60 to 3.90 Hz, so the earlier
+description of a fixed approximately 4 Hz mode is too narrow. The tighter
+boundary is physically qualified for one run and rejected all three recently
+observed unrecoverable 4.06--4.69 rad/s entries by construction. Repeatability
+across both handoff directions remains desirable, but no further capture
+loosening is justified.
+
+Two further unchanged repeats also completed all 3,000 releases and sustained
+BALANCE for the final 11.570 s with zero faults or skips. Their handoffs were
++14.11 degrees/-1.29 rad/s and +12.71 degrees/-2.54 rad/s. Final-second
+upright RMS was 1.62 and 1.58 degrees, peak error was 3.29 and 4.32 degrees,
+and duty RMS was 12.7% and 13.7%. The strongest fast components were 3.50 and
+3.70 Hz with 0.75 and 0.76-degree amplitude. Together with the first tightened-
+boundary run, this gives three consecutive full-duration successes and
+qualifies the 3.5 rad/s entry for the observed handoff direction. An eventual
+opposite-direction repeat remains useful, but is not required before proceeding
+with offline smooth-compensation design.
+
+The next two tightened-boundary runs completed their full armed deadlines with
+zero faults or skips but never entered BALANCE. They accumulated 880 and 862
+CAPTURE releases, respectively, without forming a coherent three-release
+window below 3.5 rad/s. The observed tightened-boundary qualification set is
+therefore three sustained-balance successes and two safe no-handoff outcomes.
+This is preferable to the former repeated high-rate handoff and immediate
+balance loss, but capture probability is not yet satisfactory. Do not loosen
+the boundary again; retune the existing pre-capture braking action to deliver
+more crossings below the qualified rate before pursuing balance-compensation
+tuning.
+
+Offline analysis of the three full no-handoff traces found 26 CAPTURE segments
+per run, with median segment lengths of 32--33 releases. Existing requested
+braking was only 4.8--5.1% median and 7.7--7.9% maximum; neither the 20% cap nor
+20 duty/s slew bound was active. The nonlinear model cannot rank gain/cap/slew:
+all 36 tested combinations produced the same nominal capture timing. Physical
+evidence therefore supports changing only the active parameter. The next
+bounded profile increases capture-brake gain from 0.005 to 0.0075 while leaving
+its 20% cap, slew, entry/exit boundaries, balance law, and output limits fixed.
+This raises the maximum command implied by retained traces to roughly 12%
+before bus normalization. The fixed uncertainty suite improves from 5/17 to
+6/17 accepted cases, adding the release-disturbance case without losing an
+existing pass. Hardware validation must still treat this as an empirical
+capture-probability experiment, not a model-qualified optimum.
+
+The first 0.0075 hardware trial completed its full deadline with zero faults or
+skips but did not hand off. It produced 24 CAPTURE segments and 679 CAPTURE
+releases, with 8.0% median and 11.9% maximum requested braking. The minimum
+observed absolute pendulum rate in CAPTURE was 3.705 rad/s, just outside the
+3.5 rad/s entry boundary. One stochastic swing-up trial cannot establish
+whether capture probability improved; repeat the unchanged candidate before
+raising gain again. The 20% cap remains inactive.
+
+The unchanged repeat handed off at +12.52 degrees, -2.53 rad/s pendulum rate,
+and -0.59 rad/s arm rate, then sustained BALANCE for the final 11.610 s with
+zero faults or skips. Final-second upright RMS/peak error was 1.93/5.04 degrees
+and duty RMS was 13.4%. The initial 0.0075 sample is therefore one full-duration
+success and one safe no-handoff run. This is consistent with adequate braking
+authority but is too small a sample to claim a capture-probability improvement
+over the earlier 3/7 result.
+
+The third unchanged 0.0075 trial also succeeded. It handed off at +12.94
+degrees, -2.29 rad/s pendulum rate, and -0.14 rad/s arm rate, then sustained
+BALANCE for 11.580 s. Final-second upright RMS/peak error was 1.39/4.55 degrees
+and duty RMS was 13.4%, with zero faults or skips. The candidate's observed
+sample is now two full-duration successes and one safe no-handoff result.
+
+The fourth 0.0075 trial handed off at +2.00 degrees, -2.86 rad/s pendulum rate,
+and -0.21 rad/s arm rate but crossed the -25-degree balance boundary after 220
+ms. It had zero runtime faults or skips; the terminal state was the ordinary
+controller-local balance abort. This state lies inside the tightened admission
+window, showing that pendulum rate alone does not completely describe the
+physical region of attraction. The candidate sample is now two successes, one
+safe no-handoff, and one admitted-but-unrecovered handoff. Preserve this trace
+for observer-state/voltage-term comparison before declaring the stronger brake
+an improvement.
+
+The fifth 0.0075 trial completed all 3,000 releases without faults or skips but
+did not hand off, accumulating 856 CAPTURE releases. The candidate sample is
+therefore two sustained successes, two safe no-handoff outcomes, and one
+admitted-but-unrecovered handoff. Its observed success fraction is not better
+than the prior 0.005 sample. Stop accumulating identical trials and compare the
+failed and successful diagnostic states before selecting another brake law.
+
+The repeated no-handoff traces also show why another proportional-brake gain
+sweep is low value. Each full run contained about 26 powered upright crossings,
+typically near 9--10 rad/s, and swing-up restored energy after every local
+CAPTURE exit. Motor cutoff at the deadline visibly allowed passive motion toward
+the capture region. The next candidate therefore latches a true bridge-COAST
+CAPTURE after the existing broad, energy-qualified entry. It ignores only the
+former 80-degree angle exit while preserving 35 rad/s pendulum and 15 rad/s arm
+passive-coast safety limits, tests the unchanged 3.5 rad/s/three-release handoff on
+subsequent crossings, and returns to SWING_UP after three seconds if no handoff
+occurs. Qualification must first verify native/Python parity, exact COAST output,
+angle-exit latching, velocity-limit return, and timeout return. Hardware trials
+should then compare handoff rate and outcome with the recorded 0.0075 sample;
+they should not be interpreted as a balance-gain experiment.
+
+The first coast trial handed off after only six releases: rate fell from -3.67
+to -2.69 rad/s and BALANCE then ran for 11.57 seconds. The unchanged repeat did
+not hand off. It entered coast near -5.44 rad/s, accelerated through bottom,
+and crossed the inherited 16 rad/s active-brake exit about 0.18--0.32 seconds
+later. This repeated roughly two dozen times and restored swing-up drive before
+a passive revolution could finish. The correction separates coast safety from
+brake hysteresis: passive CAPTURE now permits the already qualified 35 rad/s
+pendulum and 15 rad/s arm bounds while retaining the three-second timeout.
+
+The corrected full-rotation trial entered a three-second COAST at -6.90 rad/s,
+timed out without a handoff, resumed swing-up, and entered COAST again. The
+second passive interval handed off at +2.55 degrees, -2.92 rad/s pendulum rate,
+and -0.45 rad/s arm rate. BALANCE crossed -25.48 degrees after 230 ms. This
+nearly duplicates the earlier failed +2.00-degree/-2.86-rad/s handoff and shows
+that independent angle/rate limits do not describe the physical basin.
+
+Across comparable retained traces, sustained handoffs had 71--191 ms of
+directional angle/rate lead before upright; recent failed handoffs had 12--39
+ms. The next bounded candidate requires at least 60 ms: wrapped error and rate
+must point toward upright, and remaining absolute angle must exceed 0.060 times
+absolute rate. This leaves 11 ms margin below the smallest observed success,
+is symmetric for both rotation directions, and retains the three-release dwell.
+
+### Short-horizon capture-model validation
+
+`pixi run capture-model-validation <powered-log>...` performs rolling local
+validation for capture-control design. Every 100 ms it resets the maintained
+nonlinear Furuta plant to the logged four-state estimate, replays the exact
+subsequent bridge mode, duty, and measured battery voltage at 200 Hz, integrates
+at 4 kHz, and compares 50, 100, 200, 300, and 500 ms predictions. Windows may
+not cross a controller-phase transition, and pre-armed zero-voltage lifecycle
+records are excluded. This reset-at-each-window design measures local model
+quality rather than compounding an earlier chaotic trajectory error.
+
+The three phase-aware coast qualification runs produced the following aggregate
+pendulum prediction RMSE. Values are angle in radians / rate in rad/s:
+
+| Phase | 50 ms | 100 ms | 200 ms | 300 ms | 500 ms |
+|---|---:|---:|---:|---:|---:|
+| COAST | 0.162 / 2.217 | 0.204 / 2.475 | 0.320 / 2.449 | 0.387 / 2.684 | 0.372 / 4.007 |
+| SWING_UP | 0.100 / 1.577 | 0.161 / 1.870 | 0.244 / 2.360 | 0.404 / 3.143 | 0.616 / 5.350 |
+
+The final run was held out from the first two-run development subset. At 100 ms
+its COAST error was 0.265 rad / 3.080 rad/s, versus 0.102 / 1.567 on development;
+SWING_UP was 0.117 / 1.646 versus 0.184 / 2.004. The poor and nonuniform COAST
+generalization is especially important: a capture optimizer cannot presently
+trust the predicted upright-crossing state even over 100 ms. Existing data are
+sufficient to falsify the current model for MPC, but not to verify it.
+
+Before implementing powered MPC, fit and hold out the coupled short-horizon
+response rather than retuning the already characterized restrained-pendulum
+decay in isolation. Highest-priority candidates are effective coupled arm
+inertia, arm-pendulum coupling scale, moving arm losses in COAST and DRIVE, and
+pendulum loss under moving-base conditions. Fit COAST first because it removes
+motor forcing from the ambiguity, then fit signed driven residuals. Acceptance
+should be stated in terminal capture variables; an initial target is no more
+than 0.035 rad pendulum-angle and 0.5 rad/s pendulum-rate RMSE at 100 ms on held-
+out runs. Longer horizons may remain less accurate because a receding-horizon
+controller will re-estimate every 5 ms.
+
+`pixi run capture-model-fit <development-logs> --holdout <holdout-logs>` applies
+that split to passive COAST first. The initial constrained fit used positive
+0.25--4.0 scale factors for effective arm inertia, pendulum pivot inertia,
+pendulum Coulomb loss, arm coast decay, and arm coast Coulomb loss. On 25
+development windows it reduced 100-ms pendulum error from 0.104 rad / 1.767
+rad/s to 0.053 / 1.423. On 29 then-held-out validation windows, however, error changed
+only from 0.306 / 2.765 to 0.287 / 2.724. Arm inertia fitted to 2.02 times nominal,
+pendulum inertia to 1.04, while all three loss scales saturated at their 4.0
+upper bounds. This fit is rejected: boundary saturation plus negligible holdout
+improvement indicates missing or state-dependent coupled dynamics, not a
+transferable correction to the five selected constants. Do not update the
+maintained plant profile from these values.
+
+The next identification experiment should deliberately sample passive rotation
+at repeatable initial states and record multiple complete coast revolutions.
+It must span both rotation directions and several energy bands, with runs
+allocated in advance to fitting and validation. A future separately collected run
+must be reserved as an untouched holdout. This distinguishes direction-
+dependent moving-base losses from estimator initialization and run-to-run
+mechanical variation. If those data remain non-transferable under the reduced
+Furuta structure, introduce an empirically identified local discrete dynamics
+model for capture rather than adding more unconstrained physical scale factors.
+
+The deployable `capture-coast-identification-v1` profile implements this data
+slice without changing the ordinary balance profile. It uses the qualified v2
+swing-up and all existing safety limits, enters true COAST through the same
+energy-qualified broad boundary, disables BALANCE with an unreachable dwell,
+extends each coast observation to eight seconds, and ends after 6,000 armed
+releases (30 control-seconds). Run it with:
+
+```bash
+pixi run remote-capture-coast-identification --execute
+```
+
+The command retains the Mac sound and Blue-local three-second countdown. Bin
+each coast release afterward by initial rotation direction and initial excess
+energy. Assign complete runs—not correlated rolling windows—to development or
+validation. Collect at least two development runs and one validation run, and
+continue only if both directions and at least three energy bands are covered.
+If natural swing-up does not cover that matrix, add explicit direction/energy
+targeting before gathering more identical traces.
+
+The first v1 development run completed 6,000 armed releases with zero faults or
+skips. It produced three COAST entries at energy scales 1.019, 1.049, and 1.036;
+all had negative pendulum rate. Two coast intervals reached eight seconds and
+the deadline truncated the third at 3.785 seconds. This is useful same-region
+data but fails the planned direction/energy coverage, so no second v1 run is
+authorized. The immutable v2 schedule is
+`config/experiments/capture_coast_identification_v2.yaml`: six fixed shuffled
+conditions cross both directions with 1.02, 1.10, and 1.20 target-energy scales.
+Each complete run covers every condition once; the first two run identities are
+development and the third is validation. These outcomes have now been inspected,
+so none of the three may be relabeled as an untouched holdout. The next controller slice must track the
+scheduled condition explicitly, shape energy to its selected band, establish
+the selected rotation direction, emit five seconds of true COAST, and only then
+advance. Post-hoc inference of a desired condition from the observed release is
+not acceptable.
+
+The first scheduled-v2 attempt completed 12,000 releases without faults but
+produced no COAST entry: its initial positive-direction condition was never
+physically reached. This is a valid rejected admission, not usable model data.
+The fixed order now begins with the empirically natural negative direction. Its
+five-second coast should remove enough rotational energy for the following
+signed startup to establish the positive condition; measured release direction
+remains the admission authority.
+
+The reordered attempt also completed cleanly but never approached within 20
+degrees of upright. Its implementation had applied the scheduled 1.10 scale to
+both near and far energy targets, replacing the physically qualified 3.0 far
+target and preventing full swing-up. The correction retains 3.0 while far from
+upright and applies the scheduled scale only inside the existing 30-degree
+transition. No coast data from either rejected attempt enter identification.
+
 ## 7. Coupled mechanical characterization
 
 The maintained `attached-pendulum-system-id-v1` profile repeats the exact
@@ -1549,7 +1826,8 @@ battery voltage, measured initial estimate, and a 70/30 chronological
 train/holdout split. A deterministic coarse grid over effective torque and both
 friction scales selected 0.30 torque, 1.5 arm-friction, and 1.5
 pendulum-friction scales. Full-resolution 0.25 ms validation remained poor:
-training RMSE was 0.177 rad arm/0.790 rad pendulum, while untouched holdout RMSE
+training RMSE was 0.177 rad arm/0.790 rad pendulum, while the then-held-out
+validation RMSE
 grew to 0.347/1.087 rad. Final simulated pendulum displacement was 0.145 rad
 versus 1.278 rad measured. Therefore the 0.35 turning-envelope match is not a
 predictive time-domain model; phase, backlash/compliance, torque asymmetry, or
@@ -1562,3 +1840,214 @@ subsequently enter FAULT or lose capture near the current rate envelope.
 Higher gains are non-monotonic. Do not infer a safe next hardware duty merely
 by dividing 20% by the fitted scale. Retune energy shaping, capture, and safety
 together against the provisional efficiency range first.
+
+#### 10.1.2 Direction-paired passive capture identification
+
+Four one-condition hardware runs captured five seconds of true bridge-COAST
+motion at a demonstrated reachable energy scale of 1.04: one development and
+one then-held-out validation run in each pendulum direction. All four acquired within
+3.63 seconds, completed their coast interval, and reported no controller fault
+or skipped control deadline. The two isolated low battery readings occurred on
+the final shutdown sample after coast completion; the powered trajectory data
+remained above 7.08 V.
+
+The maintained model's 100 ms holdout RMSE was 0.04363 rad arm position,
+0.14758 rad pendulum position, 0.48560 rad/s arm rate, and 1.07355 rad/s
+pendulum rate. A direction-separated seven-parameter fit improved all holdout
+signals, but positive and negative coast-decay terms saturated opposite 4x
+bounds. Those loss terms are not identifiable from this data and are rejected.
+
+The shared inertia estimates were stable across direction splits: 2.27 times
+the maintained effective arm inertia and 1.04 times the pendulum pivot inertia.
+Applying only those two corrections improved every validation signal,
+including pendulum-rate RMSE to 0.90415 rad/s. The experimental
+`capture_coast_inertia_candidate_v1.yaml` records this simulation-only
+candidate. It does not replace `restrained_decay_v1.yaml`, alter deployed LQR
+gains, or justify MPC yet. Validate it at additional release energies before
+promotion.
+
+The denser short-horizon validator, using 0.1-second window spacing across the
+same validation pair, independently confirmed improvement through the
+MPC-relevant 50--300 ms range. At 100 ms, arm position improved from 0.04265 to
+0.03164 rad, pendulum position from 0.13610 to 0.13300 rad, arm rate from
+0.46082 to 0.35260 rad/s, and pendulum rate from 1.25057 to 1.19493 rad/s. At
+500 ms, pendulum errors became slightly worse even while arm position improved,
+so this candidate is a short-horizon correction rather than a globally
+validated plant.
+
+A second direction-paired experiment at energy scale 1.10 then tested the
+candidate outside its 1.04 fitting and holdout data. Both directions acquired
+within 4.01 seconds and completed five seconds of passive coast with no fault
+or skipped deadline. Across 249 independent 100 ms coast windows, the inertia
+candidate improved arm-position RMSE from 0.04086 to 0.02695 rad, pendulum
+position from 0.06529 to 0.05613 rad, arm rate from 0.43743 to 0.29841 rad/s,
+and pendulum rate from 0.75826 to 0.63307 rad/s. Improvements persisted at 200
+and 300 ms. At 500 ms, pendulum-position and rate errors worsened substantially
+to 0.29877 rad and 3.28411 rad/s. This independently validates the shared
+inertia correction for a short-horizon capture optimizer but rejects using the
+candidate as an open-loop long-horizon plant.
+
+The candidate inertias were then used to regenerate a separate simulation-only
+LQR/observer design. Its gain in canonical state order is
+`[-6.46817, 64.09189, -3.72655, 5.30410]` V/state-unit; closed-loop and observer
+spectral radii are 0.98764 and 0.94118. Exact ±15-degree initializations abort,
+so this first design is not a drop-in replacement for the existing controller.
+At ±12 and ±5 degrees, inside the existing 15-degree handoff gate, 55 of 64
+observer robustness cases pass. The failures are high damping at ±12, weak
+drive/low bus at ±12, two-tick observation delay at ±12, the negative
+capture-rate disturbance at −12, and combined adversity at ±12. The candidate
+therefore supports further capture-envelope design in simulation but remains
+excluded from Blue deployment.
+
+A direction-symmetric handoff grid then exercised the candidate observer/LQR
+at 3, 6, 9, and 12 degrees, with pendulum motion toward upright, arm rates of
+−2/0/+2 rad/s, and pendulum rates permitted by the 60 ms lead-time rule. Only
+40 of 60 broad-boundary cases passed. Repeating around the physically observed
+arm-rate neighborhood of −1/0/+1 rad/s produced 68 passes in 72 cases. The four
+failures all used 2 rad/s pendulum approach with adversely signed 1 rad/s arm
+motion at 9 or 12 degrees. Every tested case inside 12 degrees, 1.5 rad/s
+pendulum rate, and 1 rad/s arm rate passed in both directions. The
+`hybrid_capture_coast_inertia_candidate_v1.yaml` simulation profile records
+that conservative box; deployed handoff limits remain unchanged.
+
+The complete downward-start hybrid simulation with this conservative box first
+entered passive capture at 8.19 s and BALANCE at 13.93 s. Extending the
+simulation-only observation window from 15 to 20 seconds produced 6.07 seconds
+of sustained BALANCE, no abort, 0.00358 rad final upright error, 0.40 peak duty,
+0.744 A peak modeled current, 6.01 rad/s peak arm rate, and 23.67 rad/s peak
+pendulum rate. The run satisfies the existing hybrid acceptance criteria. This
+shows the tighter box is reachable in the candidate model; it does not yet
+qualify the candidate gain or limits for Blue.
+
+The complete 20-second hybrid uncertainty matrix accepted only 4 of 17 cases:
+nominal, low pendulum mass, wider measured dead zone, and two-tick sensor
+dropout. A read-only 30-second extension separated late capture from genuine
+failure and increased acceptance only to 6 of 17 by adding low damping and
+four-count sensor noise. Four plant variants never reached BALANCE; seven
+variants entered BALANCE and later faulted, including inertia/mass changes,
+weak drive, observation delay, release disturbance, and combined adversity.
+
+Tightening admission further to 8 degrees, 1.0 rad/s pendulum rate, and 0.75
+rad/s arm rate did not solve the problem. It reduced faults by withholding
+handoff, but accepted only 5 of 17 cases in 30 seconds; several trajectories
+remained indefinitely in CAPTURE or returned to SWING_UP. This rejects further
+static-box tightening as the next strategy. The evidence supports a predictive
+capture action that deliberately moves the arm and shapes the terminal state,
+using the newly validated 100--300 ms model horizon, before handing authority
+to LQR.
+
+#### 10.1.3 Predictive-capture feasibility slice
+
+The first simulation-only predictive-capture prototype exhaustively scored
+two-stage duty sequences over 200 ms. Although it reduced modeled terminal cost
+for all six measured 1.04/1.10 coast-entry states, one decision required about
+350 ms on the development Mac, 70 times the 5 ms control deadline. It was
+rejected before hybrid integration.
+
+A reduced receding-horizon search evaluates five constant duties with one RK4
+step per control interval. It runs in about 7.0 ms in Python. Adding only a
+hold-or-midpoint-reversal sequence library runs in about 5.65 ms median; a
+fixed-size C++ port could plausibly meet the Blue deadline. Both variants honor
+the existing 20 duty/s first-move slew limit and retain the 20% capture-action
+bound.
+
+Closed-loop candidate-model rollout from the six measured entry states reached
+the conservative LQR box in only four cases. A 300 ms constant-action horizon
+reached three. Four-times-stronger rate costs reached only one and were
+rejected. Scanning 0--2.5 seconds of later measured coast states recovered only
+one additional state from one failed trace and none from the other. Therefore
+the prototype remains disconnected from `SwingUpBalanceController`; lowering
+its computational cost alone does not establish a useful capture policy. The
+next slice needs a structured arm-position/return trajectory or offline
+trajectory optimization capable of handling multiple pendulum rotations,
+rather than further scalar cost-weight tuning.
+
+The offline direct-shooting tool
+`python/pidpendulum/capture_trajectory_optimization.py` implements that next
+slice. It globally searches fifteen 100 ms duty targets, simulates the existing
+20 duty/s slew and 20% capture authority at 5 ms, and minimizes the worst
+normalized state across a three-release dwell window anywhere in the 1.5 s
+trajectory. Fixed-terminal-time objectives were explicitly rejected: they
+failed both difficult measured entries even with a global search, while the
+reach-set objective correctly recognizes a usable crossing whenever it occurs.
+
+With deterministic seed 4087, dwell-aware optimization reaches the conservative
+12-degree/1.5 rad/s/1 rad/s LQR box for all six measured 1.04 and 1.10 entry
+states. Handoff times range from 0.155 to 1.29 s. Five solutions finish within
+0.10 degrees of upright with near-zero rates; the early solution enters at 1.75
+degrees, −1.15 rad/s pendulum rate, and 0.47 rad/s arm rate. Four solvers exhaust
+their generation budget but still meet the physical reach criterion; numerical
+optimizer convergence is therefore reported separately from capture success.
+The generated sequences remain offline design data and are not replayable Blue
+commands. The next slice must extract feedback structure and test sensitivity
+to initial-state and model errors.
+
+A five-neighbor state-local policy fitted from only the first four 1.04 expert
+trajectories succeeds on all four development entries and both untouched 1.10
+entries. It uses 1,200 normalized state/duty samples, reaches the handoff set in
+0.115--1.175 s, and requires about 22.5 microseconds per Python lookup. A global
+quadratic ridge policy was rejected despite modest duty RMSE because it reached
+only one of six cases. Full-resolution nearest-neighbor data are required:
+temporal downsampling to 600/300/240/120 samples reduced success to 5/4/4/3 of
+six respectively.
+
+One-at-a-time perturbations expose that nominal success is not yet robust. The
+four-trajectory policy passes 49 of 78 cases spanning +/-2 degrees, +/-0.25
+rad/s arm rate, +/-0.5 rad/s pendulum rate, +/-10% battery, and +/-10% arm and
+pendulum inertia. It passes zero of six +10% pendulum-inertia cases and two of
+six -10% cases. Adding all six nominal trajectories reduces performance to
+45/78 and is rejected.
+
+Four additional expert trajectories were optimized for +/-10% pendulum inertia
+in both directions. Although every expert reaches the dwell-qualified set, a
+library fitted with those examples fails both untouched 1.10 entries. The same
+instantaneous measured state now has conflicting expert actions for different
+unobserved inertia assumptions, so a memoryless state-only policy cannot
+identify which label applies. Indiscriminate expert-library expansion is
+therefore rejected. The next slice should optimize a common policy/trajectory
+against the inertia ensemble, or add a separately qualified history-based
+parameter estimate; robust ensemble optimization is preferred first.
+
+The robust-ensemble follow-up minimizes the worst member cost for nominal and
++/-10% pendulum pivot inertia while requiring one common duty sequence. The
+optimizer objective now gives hard capture-box violation priority over smooth
+distance-to-upright cost; without that ordering, a near miss at 1.57--1.63
+rad/s could incorrectly outrank a valid but less central release. Common
+trajectories were found in both directions, and all six member rollouts reached
+the unchanged 12-degree/1.5-rad/s/1-rad/s dwell-qualified box. This establishes
+robust open-loop reachability for the tested uncertainty, not a feedback policy.
+
+Two trajectory-library fits were then rejected. Appending the six ensemble
+rollouts to the four nominal development experts reached 11 of 12 listed cases
+but failed one untouched 1.10-energy holdout. Replacing the two corresponding
+nominal experts produced the same holdout failure. Neighbor counts 1, 3, 5, 7,
+and 9 did not recover it. Consequently, the 49-of-78 perturbation baseline has
+not been superseded and no Blue integration is authorized. The next design
+slice must add short state/action history for online hidden-plant inference or
+run a bounded predictive optimizer online; further memoryless library expansion
+is not supported by the evidence.
+
+A first delay-embedding experiment tested whether the missing information could
+be recovered cheaply. Its feature vector retained the current periodic state
+and added earlier applied duty plus either the delayed state or the change in
+both measured rates. Delays of 25, 50, 100, and 200 ms and neighbor counts 1,
+3, and 5 were evaluated with both replacement and appended robust libraries.
+No combination retained both untouched 1.10-energy holdouts. The best cases
+recovered one direction while losing the other, reaching 9/10 or 11/12 listed
+rollouts. Lookup remained approximately 42 microseconds in Python, so compute
+was not the failure. This simple nearest-neighbor delay embedding is rejected;
+the next feasibility slice should use an explicitly bounded online predictive
+search whose candidate actions are evaluated against the plant ensemble.
+
+The bounded online follow-up evaluates the fixed hold/midpoint-reversal action
+library against nominal and +/-10% pendulum inertia at every simulated 5 ms
+release. With the original smooth 200 ms terminal cost it reached four of six
+measured entries, including both untouched 1.10-energy entries, but missed two
+development cases. Median Python decision time was 16.8--18.0 ms and maxima
+were 21.4--23.0 ms, so it also missed the Blue deadline before C++ porting.
+Giving hard capture-box violation dominant terminal weight reduced recovery to
+one of six: the short horizon cannot yet see the distant admissible set, so the
+hard terminal objective supplies poor local guidance. Both variants remain
+simulation-only. The next search must use a longer structured horizon with a
+bounded beam or explicit terminal value approximation; merely porting this
+action library would preserve its recovery failures.

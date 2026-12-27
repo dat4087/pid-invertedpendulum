@@ -118,6 +118,31 @@ def test_versioned_characterized_design_report_matches_regeneration():
     )
 
 
+def test_capture_coast_candidate_design_report_matches_regeneration():
+    """Keep the simulation-only candidate artifact tied to its inertias."""
+    plant, profile_id = load_balance_plant_profile(
+        "config/plant/capture_coast_inertia_candidate_v1.yaml"
+    )
+    design = design_discrete_lqr(plant, plant_profile_id=profile_id)
+    observer = design_upright_observer(
+        design,
+        (1e-8, 1e-8, 2e-5, 2e-5),
+        (1.24e-5, 2.4e-6),
+    )
+    report = json.loads(
+        pathlib.Path(
+            "config/design_reports/upright_lqr_observer_capture_coast_candidate_v1.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert report["design_id"] == "upright-lqr-observer-capture-coast-candidate-v1"
+    assert report["balance_design"] == json.loads(
+        json.dumps(dataclasses.asdict(design))
+    )
+    assert report["observer_design"] == json.loads(
+        json.dumps(dataclasses.asdict(observer))
+    )
+
+
 def test_balance_controller_latches_capture_arm_reference_and_corrects_tilt():
     """Protect local sign, arbitrary arm orientation, saturation, and reset semantics."""
     design = design_discrete_lqr()

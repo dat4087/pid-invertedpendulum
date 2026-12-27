@@ -1,0 +1,27 @@
+schema_version: 1
+profile_id: capture-coast-inertia-candidate-v1
+status: experimental
+provenance: >-
+  Simulation-only effective-inertia candidate fitted from one negative and one
+  positive 1.04-energy passive capture-coast run, then evaluated against a
+  then-held-out validation repeat in each direction. At a 100 ms horizon,
+  changing only the
+  shared inertias reduced holdout RMSE in all four states: arm position from
+  0.04363 to 0.03767 rad, pendulum position from 0.14758 to 0.14278 rad, arm
+  rate from 0.48560 to 0.45543 rad/s, and pendulum rate from 1.07355 to
+  0.90415 rad/s. The factors are effective coupled-dynamics corrections, not
+  independent physical measurements. Directional coast-loss fits saturated
+  their bounds and are deliberately excluded. Do not use this profile for
+  deployed LQR gains until broader-energy validation and controller redesign.
+parameters:
+  arm_inertia_kg_m2: 0.0024346
+  pendulum_mass_kg: 0.154
+  arm_radius_m: 0.156
+  pendulum_com_m: 0.065
+  pendulum_length_m: 0.135
+  pendulum_pivot_inertia_kg_m2: 0.00108941
+  arm_viscous_friction_n_m_s: 0.002
+  pendulum_viscous_friction_n_m_s: 0.0
+  pendulum_coulomb_friction_n_m: 0.00044
+  pendulum_coulomb_smoothing_rad_s: 0.01
+  gravity_m_s2: 9.80665

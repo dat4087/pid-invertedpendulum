@@ -1,0 +1,59 @@
+# Simulation-only hybrid candidate using the direction-paired effective
+# inertias and the locally qualified handoff envelope. It cannot select Blue
+# hardware or authorize motor output.
+schema_version: 1
+analysis_id: hybrid-capture-coast-inertia-candidate-v1
+plant_profile_path: config/plant/capture_coast_inertia_candidate_v1.yaml
+drive_model: effective-characterized-v2
+state_estimator: nonlinear-model
+# The tighter handoff occurs near 14 s; retain at least five seconds of balance
+# observation without changing the controller's physical timeouts.
+duration_s: 20.0
+control_period_s: 0.005
+integration_step_s: 0.00025
+swing_energy_gain: 0.75
+far_target_energy_scale: 3.0
+near_target_energy_scale: 1.0
+energy_transition_angle_rad: 0.5235987755982988
+swing_maximum_duty: 0.4
+swing_maximum_duty_rate_per_s: 10.0
+startup_duty: 0.12
+startup_rate_threshold_rad_s: 0.03
+swing_arm_position_gain: 0.0
+swing_arm_velocity_gain: 0.005
+maximum_arm_velocity_rad_s: 15.0
+maximum_pendulum_velocity_rad_s: 35.0
+# All 68 tested direction-symmetric handoffs inside this box recovered. The
+# adjacent 2 rad/s pendulum-rate cases exposed adverse arm-rate coupling.
+capture_entry_angle_rad: 0.20943951023931956
+capture_entry_pendulum_rate_rad_s: 1.5
+capture_entry_arm_rate_rad_s: 1.0
+capture_exit_angle_rad: 0.3490658503988659
+capture_exit_pendulum_rate_rad_s: 6.0
+capture_exit_arm_rate_rad_s: 7.0
+capture_dwell_ticks: 3
+capture_minimum_upright_lead_time_s: 0.06
+capture_brake_entry_angle_rad: 0.3490658503988659
+capture_brake_entry_pendulum_rate_rad_s: 10.0
+capture_brake_entry_arm_rate_rad_s: 6.0
+capture_brake_exit_angle_rad: 1.3962634015954636
+capture_brake_exit_pendulum_rate_rad_s: 16.0
+capture_brake_exit_arm_rate_rad_s: 9.0
+capture_brake_gain: 0.0075
+capture_brake_maximum_duty: 0.2
+capture_brake_maximum_duty_rate_per_s: 20.0
+capture_brake_minimum_energy_scale: 1.0
+capture_coast_enabled: true
+capture_coast_timeout_s: 3.0
+capture_coast_maximum_pendulum_rate_rad_s: 35.0
+capture_coast_maximum_arm_rate_rad_s: 15.0
+capture_energy_gain: 0.0
+balance_maximum_duty: 0.4
+balance_maximum_duty_rate_per_s: 20.0
+balance_pendulum_rate_gain_scale: 1.0
+balance_steady_pendulum_rate_gain_scale: 1.0
+balance_rate_gain_hold_s: 0.0
+balance_rate_gain_transition_s: 0.0
+maximum_peak_current_a: 1.0
+maximum_final_upright_error_rad: 0.017453292519943295
+minimum_balance_duration_s: 5.0

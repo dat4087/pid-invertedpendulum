@@ -135,6 +135,31 @@ cmd = "python -m pidpendulum.powered_balance_analysis"
 env = { PYTHONPATH = "python" }
 description = "Measure oscillation spectra in powered upright-balance telemetry"
 
+[tasks.capture-model-validation]
+cmd = "python -m pidpendulum.capture_model_validation"
+env = { PYTHONPATH = "python" }
+description = "Validate short-horizon capture dynamics against powered Blue logs"
+
+[tasks.capture-model-fit]
+cmd = "python -m pidpendulum.capture_model_fit"
+env = { PYTHONPATH = "python" }
+description = "Fit passive capture dynamics with an explicit powered-log holdout"
+
+[tasks.capture-trajectory-optimization]
+cmd = "python -m pidpendulum.capture_trajectory_optimization"
+env = { PYTHONPATH = "python" }
+description = "Design offline slew-limited trajectories that reach the LQR capture set"
+
+[tasks.capture-policy-fit]
+cmd = "python -m pidpendulum.capture_policy"
+env = { PYTHONPATH = "python" }
+description = "Fit and evaluate a state-local policy from optimized capture trajectories"
+
+[tasks.predictive-capture-evaluation]
+cmd = "python -m pidpendulum.predictive_capture_evaluation"
+env = { PYTHONPATH = "python" }
+description = "Evaluate bounded ensemble predictive capture from measured entries"
+
 [tasks.hybrid-robustness]
 cmd = "python -m pidpendulum.simulator.hybrid_robustness"
 env = { PYTHONPATH = "python:build/host/python" }
@@ -225,3 +250,7 @@ description = "Run the real LED backend under Python supervision on the BeagleBo
 [tasks.remote-powered-hybrid]
 cmd = "bash tools/remote_powered_hybrid_test.sh"
 description = "Run a disarmed powered-hybrid lifecycle smoke test; pass --execute to energize"
+
+[tasks.remote-capture-coast-identification]
+cmd = "bash tools/remote_capture_coast_identification.sh"
+description = "Run the bounded capture coast identification profile; pass --execute to energize"

@@ -1,0 +1,31 @@
+schema_version: 1
+experiment_id: capture-coast-identification-v2
+purpose: coupled short-horizon capture model identification
+backend: beaglebone_blue
+plant: initial_estimate
+controller: hybrid_effective_v2
+safety: powered_supervised
+required_capabilities:
+  - motor
+  - arm_encoder
+  - pendulum_adc
+  - battery_voltage
+control_period_s: 0.005
+coast_duration_s: 5.0
+maximum_pendulum_rate_rad_s: 35.0
+maximum_arm_rate_rad_s: 15.0
+energy_tolerance: 0.03
+# Fixed shuffled order avoids a monotonic battery/time confound. Each complete
+# run executes every condition once. These runs have already informed development,
+# so none may subsequently be represented as an untouched holdout.
+conditions:
+  - {condition_id: neg-e110, direction: -1, energy_scale: 1.10}
+  - {condition_id: pos-e102, direction: 1, energy_scale: 1.02}
+  - {condition_id: neg-e120, direction: -1, energy_scale: 1.20}
+  - {condition_id: pos-e110, direction: 1, energy_scale: 1.10}
+  - {condition_id: neg-e102, direction: -1, energy_scale: 1.02}
+  - {condition_id: pos-e120, direction: 1, energy_scale: 1.20}
+runs:
+  - {run_id: development-1, partition: development}
+  - {run_id: development-2, partition: development}
+  - {run_id: holdout-1, partition: validation}

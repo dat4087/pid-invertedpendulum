@@ -8,7 +8,7 @@
   "properties": {
     "schema_version": {"const": 1},
     "profile_id": {"type": "string", "minLength": 1},
-    "status": {"enum": ["estimated", "characterized", "invalid"]},
+    "status": {"enum": ["experimental", "estimated", "characterized", "invalid"]},
     "provenance": {"type": "string"},
     "parameters": {
       "type": "object",
