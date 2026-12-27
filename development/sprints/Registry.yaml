@@ -1,0 +1,8 @@
+schema_version: 1
+next_id: S002
+sprints:
+  - id: S001
+    title: Physics-plus-residual modeling feasibility
+    path: development/sprints/S001-modeling-dataset-backends/README.md
+    owner_role: Project owner
+    status: Planned

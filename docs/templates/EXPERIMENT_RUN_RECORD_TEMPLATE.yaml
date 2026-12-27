@@ -1,0 +1,53 @@
+schema_version: 1
+run_id: replace-with-stable-run-id
+experiment_id: replace-with-experiment-id
+experiment_revision: 1
+status: Planned # Planned | Running | Completed | Failed | Cancelled
+
+source_identity:
+  repository_commit: null
+  dirty_tree_diff_sha256: null
+  configuration_sha256: replace-with-digest
+  dataset_manifest_sha256: replace-with-digest
+
+environment:
+  operating_system: replace-with-version
+  architecture: replace-with-architecture
+  backend: scalar-python
+  device: cpu
+  numeric_precision: binary64
+  dependency_lock_sha256: replace-with-digest
+  compiler_or_runtime: replace-with-version
+  worker_count: 1
+  relevant_environment: {}
+
+randomness:
+  root_seed: 4087
+  sub_seed_derivation: scenario-id-plus-root-seed
+  deterministic_mode: true
+
+inputs:
+  dataset_ids: []
+  configuration_paths: []
+  scenario_ids: []
+
+execution:
+  command: replace-with-exact-command
+  started_at: null
+  ended_at: null
+  termination_reason: null
+  resource_bounds: {}
+  observed_resources: {}
+  retry_of: null
+
+outputs:
+  - path: build/experiments/replace-with-output
+    artifact_class: GeneratedView # AuthoritativeEvidence | RetainedEvidence | GeneratedView | Disposable
+    sha256: null
+
+deviations: []
+exclusions: []
+failures: []
+acceptance_results: []
+claims_supported: []
+limitations_and_nonclaims: []

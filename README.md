@@ -8,8 +8,16 @@
 > for the system design, the [implementation plan](docs/IMPLEMENTATION_PLAN.md)
 > for staged delivery, the
 > [characterization plan](docs/CHARACTERIZATION_PLAN.md) for the authoritative
-> measurement ledger, and the [bring-up guide](docs/BRINGUP.md) before any
-> powered test.
+> measurement ledger, the
+> [model identification and learning plan](docs/MODEL_IDENTIFICATION_AND_LEARNING_PLAN.md)
+> for the physical-model, predictive-control, offline-compute, and learning
+> strategy, and the [bring-up guide](docs/BRINGUP.md) before any powered test.
+
+Coordinated modeling and compute work follows the lightweight
+[development policies](docs/development/README.md), using the reusable
+[sprint](docs/templates/SPRINT_TEMPLATE.md),
+[workstream](docs/templates/WORKSTREAM_TEMPLATE.md), and
+[experiment](docs/templates/EXPERIMENT_SPEC_TEMPLATE.md) templates.
 
 ## Repository provenance
 

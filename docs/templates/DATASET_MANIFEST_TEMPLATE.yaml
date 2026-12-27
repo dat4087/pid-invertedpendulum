@@ -1,0 +1,73 @@
+schema_version: 1
+dataset_id: replace-with-stable-id
+revision: 1
+status: Draft # Draft | Frozen | Superseded
+evidence_class: PhysicalRaw # PhysicalRaw | PhysicalDerived | Synthetic | Hybrid
+title: Replace with a concise title
+description: Replace with the bounded purpose and contents
+owner_role: Project data owner
+
+sources:
+  - source_id: source-001
+    location: results/or-external-archive-identifier
+    sha256: replace-with-content-digest
+    acquisition_experiment: replace-with-experiment-id
+    repository_revision: replace-with-commit-or-dirty-tree-identity
+    hardware_unit_id: anonymous-unit-id
+    calibration_ids: []
+    software_ids: []
+
+coordinates:
+  state_order:
+    - arm_position_rad
+    - pendulum_position_rad
+    - arm_velocity_rad_s
+    - pendulum_velocity_rad_s
+  units: SI
+  arm_positive_convention: describe-viewpoint-and-direction
+  pendulum_positive_convention: describe-viewpoint-and-direction
+  angle_storage: continuous-unwrapped
+  sample_clock: monotonic
+  nominal_sample_period_s: 0.005
+  synchronization_uncertainty_s: null
+
+schema:
+  record_schema: replace-with-schema-path-or-id
+  required_fields: []
+  known_gaps: []
+  quality_flags: []
+
+groups:
+  - group_id: run-001
+    source_id: source-001
+    split: fit # fit | development | validation | holdout
+    split_assigned_before_candidate: true
+    split_reason: replace-with-predeclared-reason
+    included: true
+    exclusion_reason: null
+
+derivation:
+  parent_dataset_ids: []
+  command: null
+  implementation_revision: null
+  parameters: {}
+  source_record_mapping: null
+
+custody:
+  frozen_at: null
+  frozen_by_role: null
+  independent_holdout_review: null
+  contamination_events: []
+
+permitted_uses: []
+prohibited_uses: []
+privacy_and_license:
+  contains_pii: false
+  contains_credentials: false
+  license_or_restriction: project-internal
+storage_and_retention:
+  tracked_in_git: false
+  archive_location: replace-with-location-or-unavailable
+  retention_requirement: retain-while-dependent-claims-remain
+
+limitations_and_nonclaims: []

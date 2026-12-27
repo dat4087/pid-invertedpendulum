@@ -24,6 +24,15 @@ belong in the [characterization plan](CHARACTERIZATION_PLAN.md).
 
 ## 1. Working principles
 
+Model identification, physical holdouts, parallel offline computation,
+predictive-control research, and optional learned components follow the
+[model identification and learning plan](MODEL_IDENTIFICATION_AND_LEARNING_PLAN.md).
+Phase completion does not bypass the promotion gates in that plan.
+Multi-workstream delivery follows the
+[work planning policy](development/WORK_PLANNING_POLICY.md); experiments,
+datasets, and candidates follow the other policies indexed in
+[`docs/development`](development/README.md).
+
 - Simulation, replay, and hardware use the same `RawSample`, `EstimatedState`,
   `Action`, and telemetry semantics.
 - Backends own I/O and time sources; estimators and controllers never access
