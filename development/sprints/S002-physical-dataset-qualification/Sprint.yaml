@@ -1,7 +1,7 @@
 schema_version: 1
 sprint_id: S002
 title: Physical dataset qualification
-status: InProgress
+status: Completed
 specification_maturity: Executable
 owner_role: Project owner
 integration_owner: S002.WS05
@@ -29,5 +29,5 @@ workstreams:
   - id: S002.WS06
     specification: workstreams/WS06-independent-review.md
     depends_on: [S002.WS05]
-    status: Ready
+    status: Completed
 

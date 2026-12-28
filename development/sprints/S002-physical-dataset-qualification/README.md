@@ -1,6 +1,6 @@
 # S002 — Physical dataset qualification
 
-Status: `InProgress`
+Status: `Completed`
 
 Specification maturity: `Executable`
 
@@ -160,7 +160,7 @@ regime outcomes. Later workstreams cannot weaken the reviewed thresholds.
 | `S002.WS03` | [`workstreams/WS03-signal-annotation.md`](workstreams/WS03-signal-annotation.md) | WS02 | audit/annotation/derived manifest | Completed |
 | `S002.WS04` | [`workstreams/WS04-coverage-qualification.md`](workstreams/WS04-coverage-qualification.md) | WS03 | qualification analysis/report | Completed |
 | `S002.WS05` | [`workstreams/WS05-experiment-holdout-plan.md`](workstreams/WS05-experiment-holdout-plan.md) | WS04 | experiment plan/integration | Completed |
-| `S002.WS06` | [`workstreams/WS06-independent-review.md`](workstreams/WS06-independent-review.md) | WS05 | final review | Ready |
+| `S002.WS06` | [`workstreams/WS06-independent-review.md`](workstreams/WS06-independent-review.md) | WS05 | final review | Completed |
 
 The order is serial at decision boundaries. No workstream may inspect a later gate's
 outcomes before its prerequisite is frozen.
@@ -223,9 +223,11 @@ None. Append date, evidence, affected contracts, and replay obligations.
 
 ## Completion summary
 
-Candidate disposition: `DataInsufficient`, pending WS06 independent review. No
-regime/output/horizon tuple passed every frozen gate. The integrated successor plan
-binds calibration and physical parameters, adds independent motor and attached
+Final disposition: `DataInsufficient`. WS06 independently reviewed the exact
+committed candidate and returned `Pass`; see
+[`docs/reviews/S002-final-review.md`](../../../docs/reviews/S002-final-review.md).
+No regime/output/horizon tuple passed every frozen gate. The integrated successor
+plan binds calibration and physical parameters, adds independent motor and attached
 dynamic groups, and preallocates 20 future groups with four untouched holdouts.
 S003 physical residual-model claims remain blocked; software-only synthetic pipeline
 work and explicitly exploratory analysis may continue.
