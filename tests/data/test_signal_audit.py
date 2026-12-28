@@ -95,9 +95,24 @@ def test_source_audit_is_deterministic_and_does_not_mutate_raw_bytes(tmp_path):
     )
     assert first["calibration_scope"] == "uncalibrated-raw-coordinate-only"
     assert first["field_presence_counts"]["arm_count"] == 30
+    raw_missingness = first["missingness"]["uncalibrated-raw-coordinate-only"]
+    assert raw_missingness["scheduled_required_sample_slots"] == 30 * 6
+    assert raw_missingness["missing_or_invalid_required_sample_slots"] == 0
     assert first["signal_provenance"]["physical_parameters"] == (
         "unavailable-no-source-binding"
     )
+
+
+def test_missingness_counts_unrecorded_scheduled_samples_once(tmp_path):
+    """Include tick/release gaps in slot denominators without double counting them."""
+    lines = _lines()
+    lines[6]["tick"] += 2
+    source, path = _write_source(tmp_path / "gapped", lines)
+    audited = audit_source(source, path.parent)
+    raw = audited["missingness"]["uncalibrated-raw-coordinate-only"]
+    assert raw["unrecorded_scheduled_sample_count"] == 2
+    assert raw["scheduled_required_sample_slots"] == 32 * 6
+    assert raw["missing_or_invalid_required_sample_slots"] == 2 * 6
 
 
 def test_complete_artifact_covers_frozen_boundary_and_decodes_every_window():
@@ -115,6 +130,10 @@ def test_complete_artifact_covers_frozen_boundary_and_decodes_every_window():
     assert (
         artifact["related_group_count"] == len(artifact["related_group_timing"]) == 23
     )
+    assert len(artifact["related_group_missingness"]) == 23
+    assert {
+        item["related_group_id"] for item in artifact["related_group_missingness"]
+    } == {source["related_group_id"] for source in observed.values()}
     assert artifact["qualification_decisions_present"] is False
     assert artifact["raw_bytes_modified"] is False
     assert set(observed) == set(expected)
@@ -122,6 +141,7 @@ def test_complete_artifact_covers_frozen_boundary_and_decodes_every_window():
     for source_id, audit in observed.items():
         assert audit["source_sha256"] == expected[source_id]["sha256"]
         assert audit["related_group_id"] == expected[source_id]["related_group_id"]
+        assert audit["physical_parameter_binding"]["status"] == "unavailable"
         for block in audit["window_series"].values():
             decoded = list(decode_window_block(block))
             assert len(decoded) == block["window_count"]

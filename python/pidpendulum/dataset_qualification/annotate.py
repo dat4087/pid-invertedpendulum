@@ -139,22 +139,32 @@ def _duty_annotations(record: dict[str, Any]) -> tuple[str, str]:
     return direction, duty_bin
 
 
-def _annotation_key(
-    initial: dict[str, Any], endpoint: dict[str, Any], plant_scope: str
-) -> tuple[str, bool, str, str, str, str, str, str, int | str]:
-    """Return attributes that must be identical throughout one compact series."""
-    regime = annotate_regime(initial, plant_scope)
-    battery = (
-        "measured"
-        if int(initial.get("raw_validity", 0)) & int(Validity.BATTERY_VOLTAGE)
-        else "unavailable"
+def _valid_battery_sample(record: dict[str, Any]) -> bool:
+    """Return whether one sample contains a finite, validity-backed bus voltage."""
+    value = record.get("battery_v")
+    return bool(
+        int(record.get("raw_validity", 0)) & int(Validity.BATTERY_VOLTAGE)
+        and isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+        and float(value) >= 0.0
     )
+
+
+def _annotation_key(
+    block: list[dict[str, Any]], plant_scope: str
+) -> tuple[str, bool, str, str, str, str, str, str, int | str]:
+    """Return complete-window attributes shared by one compact series."""
+    initial = block[HISTORY_RECORD_COUNT - 1]
+    endpoint = block[-1]
+    regime = annotate_regime(initial, plant_scope)
+    battery = "measured" if all(map(_valid_battery_sample, block)) else "unavailable"
     state = "estimated" if int(initial.get("state_validity", 0)) else "unavailable"
     direction, duty_bin = _duty_annotations(initial)
     voltage = initial.get("battery_v")
     voltage_bin: int | str = "unavailable"
     if (
-        battery == "measured"
+        _valid_battery_sample(initial)
         and isinstance(voltage, (int, float))
         and not isinstance(voltage, bool)
         and math.isfinite(float(voltage))
@@ -195,9 +205,7 @@ def derive_window_series(
             initial_index += horizon_intervals
             continue
 
-        key = _annotation_key(
-            records[initial_index], records[endpoint_index], plant_scope
-        )
+        key = _annotation_key(records[history_start : endpoint_index + 1], plant_scope)
         previous = series[-1] if series else None
         expected_index = (
             previous["first_initial_record_index"]

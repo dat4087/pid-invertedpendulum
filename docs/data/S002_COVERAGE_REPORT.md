@@ -26,13 +26,13 @@ and records the exact WS03 artifact byte hash.
 Counts are nonoverlapping candidate windows. Independent evidence is counted by
 related acquisition group, never by file or window count.
 
-| Regime / plant scope | 5 ms windows / groups | 100 ms windows / groups | Direction groups (−/+) | Diagnostic initial voltage bins | Outcome |
-| --- | ---: | ---: | ---: | ---: | --- |
-| Motor/arm, pendulum detached | 525,243 / 4 | 26,145 / 4 | 4 / 4 | 4 | Failed |
-| Motor/arm, pendulum restrained | 15,259 / 3 | 762 / 3 | 0 / 0 | 1 | Failed |
-| Swing-up, pendulum attached | 379 / 2 | 10 / 2 | 0 / 0 | 1 | Failed |
-| Capture, pendulum attached | 0 / 0 | 0 / 0 | 0 / 0 | 0 | Failed |
-| Balance, pendulum attached | 0 / 0 | 0 / 0 | 0 / 0 | 0 | Failed |
+| Regime / plant scope | 5 ms windows / groups | 100 ms windows / groups | Direction groups (−/+) | Measured voltage sequences | Initial voltage bins | Outcome |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Motor/arm, pendulum detached | 525,243 / 4 | 26,145 / 4 | 4 / 4 | 100% | 4 | Failed |
+| Motor/arm, pendulum restrained | 15,259 / 3 | 762 / 3 | 0 / 0 | 100% | 1 | Failed |
+| Swing-up, pendulum attached | 379 / 2 | 10 / 2 | 0 / 0 | 100% | 1 | Failed |
+| Capture, pendulum attached | 0 / 0 | 0 / 0 | 0 / 0 | No windows | 0 | Failed |
+| Balance, pendulum attached | 0 / 0 | 0 / 0 | 0 / 0 | No windows | 0 | Failed |
 
 The detached motor/arm slice easily exceeds the 100-window threshold and contains
 both applied-duty directions, but its many files collapse to only four independent
@@ -43,32 +43,37 @@ have no valid windows under the frozen lineage and estimator-validity rules.
 
 ## Why every tuple fails
 
-Three unavailable evidence categories affect every decision:
+Two fundamental limitations affect every decision:
 
 1. No telemetry source binds the complete physical-parameter vector to the run.
    This is a missing causal input, even when plausible global model parameters exist
    elsewhere in the repository.
-2. WS03 records measured-voltage categories at the initial boundary, not measured
-   provenance for every history and horizon sample. Initial voltage bins are useful
-   diagnostics but cannot satisfy the required voltage-sequence claim.
-3. Field counts and traceable exclusions do not provide the exact invalid/missing
-   required-sample numerator per related group. The frozen 1% missingness gate is
-   therefore unavailable rather than presumed to pass.
+2. Every scope has fewer than the required five independent acquisition groups.
 
 All sources also lack calibration identities. The four SI outputs therefore fail
 calibration. Raw `arm_count_delta` and `pendulum_adc_delta` retain the permitted
-`uncalibrated-raw-coordinate-only` scope, but still fail the causal-input,
-voltage-sequence, missingness, and applicable group/coverage gates; they are not
-reported as reduced passes.
+`uncalibrated-raw-coordinate-only` scope, but still fail physical-parameter and
+independent-group gates; they are not reported as reduced passes.
+
+Revision 2 recovered the evidence that was present in raw JSONL logs but omitted
+from the first compact audit. Every retained motor/arm and swing-up window has
+valid measured battery voltage across its complete history and horizon. Exact raw
+missingness is 0% in all detached and restrained motor/arm groups, so those gates
+now pass. This confirms that lack of battery-voltage data was not the reason the
+motor/arm evidence failed qualification.
+
+The attached swing-up groups still have roughly 47% raw-contract missingness across
+all scheduled group samples, even though the small retained valid-window subset has
+complete voltage. Calibrated-SI missingness is about 25% for motor/arm groups and
+59% for swing-up groups, consistent with unavailable or invalid four-state fields.
 
 Additional failures remain visible per tuple:
 
-- fewer than five independent groups in every physical scope;
 - insufficient windows for attached 100 ms swing-up, capture, and balance slices;
 - missing direction and action-bin coverage for swing-up/capture and for
   restrained evidence;
 - inadequate diagnostic voltage-bin breadth outside detached motor/arm evidence;
-- timing failures for attached evidence or scopes with no timing evidence; and
+- missingness and timing failures for attached evidence or scopes with no evidence;
 - no validation-role group for most physical scopes under the one global,
   leakage-safe group assignment.
 
@@ -94,8 +99,9 @@ pixi run check
 
 The tests reproduce the committed summary, validate all 60 decision tuples, protect
 group indivisibility, reject window count as a substitute for group count, reject
-initial or assumed voltage as measured sequence coverage, exercise exact threshold
-edges, preserve raw/calibrated scope, and block reuse under a changed protocol.
+assumed voltage as measured sequence coverage, exercise exact missingness and timing
+threshold edges, preserve raw/calibrated scope, and block reuse under a changed
+protocol.
 
 ## Nonclaims and WS05 handoff
 
@@ -106,6 +112,15 @@ more carefully. No neural model, architecture, physics revision, controller,
 hardware procedure, or final sprint disposition is selected here.
 
 WS05 should convert each failure into ranked acquisition requirements and stopping
-rules, explicitly bind calibration and physical parameters, record full-horizon
-voltage/validity provenance, and reserve newly acquired independent groups as an
-untouched holdout before their outcomes are inspected.
+rules, explicitly bind calibration and physical parameters, retain the recovered
+full-horizon voltage/validity provenance, and reserve newly acquired independent
+groups as an untouched holdout before their outcomes are inspected.
+
+## Revision 2 recovery replay
+
+The frozen protocol and thresholds did not change. WS03 revision 2 recovered
+complete voltage-sequence validity and exact missingness from the same immutable
+source hashes, and WS04 was replayed in full. The result remains 60 failed tuples,
+but `voltage-provenance` failures fall from 60 to 24 (only empty capture/balance
+claims), while `missingness` failures fall from 60 to 52. Most importantly, raw
+detached/restrained motor evidence now passes both recovered gates.

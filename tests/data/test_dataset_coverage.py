@@ -43,11 +43,22 @@ def _populated_observation(group_count: int = 6, windows_per_group: int = 100) -
             observed["direction_window_counts"][sign] += 50
             for duty_bin in ("low", "medium", "high"):
                 observed["sign_bin_window_counts"][(sign, duty_bin)] += 25
-        observed["initial_voltage_provenance_counts"]["measured"] += windows_per_group
+        observed["voltage_sequence_provenance_counts"]["measured"] += windows_per_group
         for voltage_bin in (14, 15, 16):
             observed["initial_voltage_bins"][voltage_bin] += 1
         observed["parameter_provenance_counts"]["derived"] += windows_per_group
     return observed
+
+
+def _missingness(group_count: int = 6, fraction: float = 0.0) -> dict:
+    """Build exact synthetic group missingness for both target contracts."""
+    return {
+        f"group-{index}": {
+            contract: {"missing_fraction": fraction}
+            for contract in ("calibrated-si", "uncalibrated-raw-coordinate-only")
+        }
+        for index in range(group_count)
+    }
 
 
 def test_committed_summary_is_exactly_reproducible_and_protocol_valid():
@@ -84,6 +95,8 @@ def test_large_sample_count_cannot_substitute_for_independent_groups():
         observed,
         _protocol(),
         {"group-0": 100_000},
+        _missingness(group_count=1),
+        "uncalibrated-raw-coordinate-only",
         {"group-0": "validation"},
         dynamic=True,
     )
@@ -95,16 +108,18 @@ def test_large_sample_count_cannot_substitute_for_independent_groups():
 def test_initial_or_assumed_voltage_cannot_satisfy_sequence_provenance():
     """Reject a measured-voltage claim without every causal sequence sample audited."""
     observed = _populated_observation()
-    observed["initial_voltage_provenance_counts"].clear()
-    observed["initial_voltage_provenance_counts"]["assumed"] = observed["window_count"]
+    observed["voltage_sequence_provenance_counts"].clear()
+    observed["voltage_sequence_provenance_counts"]["assumed"] = observed["window_count"]
     evidence, failures = _decision_evidence(
         observed,
         _protocol(),
         {f"group-{index}": 100_000 for index in range(6)},
+        _missingness(),
+        "uncalibrated-raw-coordinate-only",
         {"group-0": "validation"},
         dynamic=True,
     )
-    assert evidence["measured_voltage_sequence_fraction"]["actual"] is None
+    assert evidence["measured_voltage_sequence_fraction"]["actual"] == 0.0
     assert evidence["measured_voltage_sequence_fraction"]["passed"] is False
     assert "voltage-provenance" in failures
 
@@ -116,7 +131,13 @@ def test_direction_action_and_threshold_edges_are_applied_without_rounding():
     timing = {f"group-{index}": 500_000 for index in range(6)}
     roles = {"group-0": "validation"}
     evidence, failures = _decision_evidence(
-        observed, protocol, timing, roles, dynamic=True
+        observed,
+        protocol,
+        timing,
+        _missingness(),
+        "uncalibrated-raw-coordinate-only",
+        roles,
+        dynamic=True,
     )
     assert evidence["direction_groups"]["passed"] is True
     assert evidence["action_coverage"]["passed"] is True
@@ -128,14 +149,22 @@ def test_direction_action_and_threshold_edges_are_applied_without_rounding():
     observed["sign_bin_window_counts"][("negative", "medium")] = 24
     timing["group-1"] = 500_001
     evidence, failures = _decision_evidence(
-        observed, protocol, timing, roles, dynamic=True
+        observed,
+        protocol,
+        timing,
+        _missingness(fraction=0.010001),
+        "uncalibrated-raw-coordinate-only",
+        roles,
+        dynamic=True,
     )
     assert evidence["direction_groups"]["passed"] is False
     assert evidence["action_coverage"]["passed"] is False
     assert evidence["group_p99_timing_error_ns"]["passed"] is False
+    assert evidence["maximum_missing_required_fraction_per_group"]["passed"] is False
     assert {"missing-direction", "missing-action-coverage", "timing-quality"}.issubset(
         failures
     )
+    assert "missingness" in failures
 
 
 def test_absent_calibration_never_becomes_a_calibrated_or_aggregate_pass():

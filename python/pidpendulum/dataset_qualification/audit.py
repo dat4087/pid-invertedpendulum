@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from pidpendulum.contracts import Validity
 from pidpendulum.data_inventory import sha256_file
 from pidpendulum.dataset_qualification.annotate import (
     NOMINAL_PERIOD_NS,
@@ -46,6 +48,29 @@ FIELD_UNITS = {
     "requested_bridge": "enum-commanded",
     "applied_bridge": "enum-applied",
 }
+RAW_REQUIRED_SIGNALS = (
+    "arm_encoder_count",
+    "pendulum_adc_count",
+    "battery_voltage_v",
+    "raw_validity_history",
+    "applied_duty_sequence",
+    "applied_bridge_sequence",
+)
+SI_REQUIRED_SIGNALS = (
+    "arm_position_rad",
+    "pendulum_position_rad",
+    "arm_velocity_rad_s",
+    "pendulum_velocity_rad_s",
+    "state_validity_history",
+    "battery_voltage_v",
+    "applied_duty_sequence",
+    "applied_bridge_sequence",
+)
+PHYSICAL_PARAMETER_REFERENCE_FIELDS = (
+    "plant_profile_id",
+    "physical_parameter_profile",
+    "parameter_profile_id",
+)
 
 
 class AuditError(ValueError):
@@ -123,6 +148,109 @@ def _timing_audit(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _finite_number(record: dict[str, Any], field: str) -> bool:
+    """Return whether a field is a finite non-boolean numeric observation."""
+    value = record.get(field)
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+    )
+
+
+def _missingness_audit(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Count exact scheduled and missing/invalid slots for both target contracts.
+
+    A slot is one required signal at one scheduled telemetry sample. Position/rate
+    slots require their state-validity bit; raw coordinate and voltage slots require
+    their raw-validity bit. Validity-history fields and applied action/bridge are
+    separate causal inputs and therefore receive their own slots.
+    """
+    validity_bits = {
+        "arm_position_rad": int(Validity.ARM_POSITION),
+        "pendulum_position_rad": int(Validity.PENDULUM_POSITION),
+        "arm_velocity_rad_s": int(Validity.ARM_VELOCITY),
+        "pendulum_velocity_rad_s": int(Validity.PENDULUM_VELOCITY),
+    }
+    missing = {
+        "uncalibrated-raw-coordinate-only": Counter(),
+        "calibrated-si": Counter(),
+    }
+    unrecorded_scheduled_samples = 0
+    for left, right in zip(records, records[1:]):
+        tick_gap = 0
+        if isinstance(left.get("tick"), int) and isinstance(right.get("tick"), int):
+            tick_gap = max(0, right["tick"] - left["tick"] - 1)
+        release_gap = 0
+        if isinstance(left.get("release_time_ns"), int) and isinstance(
+            right.get("release_time_ns"), int
+        ):
+            delta = right["release_time_ns"] - left["release_time_ns"]
+            if delta > NOMINAL_PERIOD_NS:
+                release_gap = max(0, math.ceil(delta / NOMINAL_PERIOD_NS) - 1)
+        # Tick and release gaps describe the same absent scheduled samples. Taking
+        # the larger estimate avoids double counting while retaining either signal.
+        unrecorded_scheduled_samples += max(tick_gap, release_gap)
+    for record in records:
+        raw_validity = int(record.get("raw_validity", 0))
+        raw_checks = {
+            "arm_encoder_count": bool(raw_validity & int(Validity.ARM_ENCODER))
+            and _finite_number(record, "arm_count"),
+            "pendulum_adc_count": bool(raw_validity & int(Validity.PENDULUM_ADC))
+            and _finite_number(record, "pendulum_adc"),
+            "battery_voltage_v": bool(raw_validity & int(Validity.BATTERY_VOLTAGE))
+            and _finite_number(record, "battery_v"),
+            "raw_validity_history": "raw_validity" in record,
+            "applied_duty_sequence": _finite_number(record, "applied_duty")
+            and abs(float(record["applied_duty"])) <= 1.0,
+            "applied_bridge_sequence": isinstance(record.get("applied_bridge"), int)
+            and not isinstance(record.get("applied_bridge"), bool),
+        }
+        for signal, valid in raw_checks.items():
+            if not valid:
+                missing["uncalibrated-raw-coordinate-only"][signal] += 1
+
+        state_validity = int(record.get("state_validity", 0))
+        si_checks = {
+            field: bool(state_validity & bit) and _finite_number(record, field)
+            for field, bit in validity_bits.items()
+        }
+        si_checks.update(
+            {
+                "state_validity_history": "state_validity" in record,
+                "battery_voltage_v": raw_checks["battery_voltage_v"],
+                "applied_duty_sequence": raw_checks["applied_duty_sequence"],
+                "applied_bridge_sequence": raw_checks["applied_bridge_sequence"],
+            }
+        )
+        for signal, valid in si_checks.items():
+            if not valid:
+                missing["calibrated-si"][signal] += 1
+
+    contracts = {
+        "uncalibrated-raw-coordinate-only": RAW_REQUIRED_SIGNALS,
+        "calibrated-si": SI_REQUIRED_SIGNALS,
+    }
+    for contract, signals in contracts.items():
+        for signal in signals:
+            missing[contract][signal] += unrecorded_scheduled_samples
+    return {
+        contract: {
+            "recorded_sample_count": len(records),
+            "unrecorded_scheduled_sample_count": unrecorded_scheduled_samples,
+            "scheduled_required_sample_slots": (
+                len(records) + unrecorded_scheduled_samples
+            )
+            * len(signals),
+            "missing_or_invalid_required_sample_slots": sum(missing[contract].values()),
+            "missing_or_invalid_by_signal": {
+                signal: missing[contract][signal] for signal in signals
+            },
+        }
+        for contract, signals in contracts.items()
+    }
+
+
 def audit_source(source: dict[str, Any], archive_root: Path) -> dict[str, Any]:
     """Verify and audit one source while returning no physical sample values."""
     path = archive_root / source["logical_path"]
@@ -140,6 +268,14 @@ def audit_source(source: dict[str, Any], archive_root: Path) -> dict[str, Any]:
         field_counts.update(record.keys())
     scope, scope_reason = infer_plant_scope(
         source["related_group_id"], source["logical_path"]
+    )
+    metadata_parameter_fields = sorted(
+        {
+            field
+            for record in metadata
+            for field in PHYSICAL_PARAMETER_REFERENCE_FIELDS
+            if field in record
+        }
     )
     one_step, one_exclusions = derive_window_series(telemetry, scope, 1)
     short_horizon, short_exclusions = derive_window_series(telemetry, scope, 20)
@@ -175,7 +311,16 @@ def audit_source(source: dict[str, Any], archive_root: Path) -> dict[str, Any]:
             if source["calibration_ids"]
             else "uncalibrated-raw-coordinate-only"
         ),
+        "physical_parameter_binding": {
+            "status": "unavailable",
+            "inventory_configuration_references": source.get(
+                "configuration_references", []
+            ),
+            "metadata_parameter_reference_fields_present": metadata_parameter_fields,
+            "reason": "no-complete-source-specific-physical-parameter-reference",
+        },
         "timing": _timing_audit(telemetry),
+        "missingness": _missingness_audit(telemetry),
         "window_series": {
             "one-step-5ms": encode_window_series(one_step),
             "short-horizon-100ms": encode_window_series(short_horizon),
@@ -196,10 +341,36 @@ def build_audit(
     """Audit the complete frozen inventory in stable declared source order."""
     sources = [audit_source(source, archive_root) for source in inventory["sources"]]
     grouped_errors: dict[str, list[int]] = {}
+    grouped_missingness: dict[str, dict[str, Counter[str] | int]] = {}
     for source in sources:
         grouped_errors.setdefault(source["related_group_id"], []).extend(
             source["timing"].pop("_absolute_sample_release_errors_ns")
         )
+        group = grouped_missingness.setdefault(source["related_group_id"], {})
+        for contract, counts in source["missingness"].items():
+            aggregate = group.setdefault(
+                contract,
+                {
+                    "recorded_sample_count": 0,
+                    "unrecorded_scheduled_sample_count": 0,
+                    "scheduled_required_sample_slots": 0,
+                    "missing_or_invalid_required_sample_slots": 0,
+                    "missing_or_invalid_by_signal": Counter(),
+                },
+            )
+            aggregate["recorded_sample_count"] += counts["recorded_sample_count"]
+            aggregate["unrecorded_scheduled_sample_count"] += counts[
+                "unrecorded_scheduled_sample_count"
+            ]
+            aggregate["scheduled_required_sample_slots"] += counts[
+                "scheduled_required_sample_slots"
+            ]
+            aggregate["missing_or_invalid_required_sample_slots"] += counts[
+                "missing_or_invalid_required_sample_slots"
+            ]
+            aggregate["missing_or_invalid_by_signal"].update(
+                counts["missing_or_invalid_by_signal"]
+            )
     group_timing = []
     for group_id in sorted(grouped_errors):
         ordered = sorted(grouped_errors[group_id])
@@ -213,9 +384,28 @@ def build_audit(
                 ),
             }
         )
+    group_missingness = []
+    for group_id in sorted(grouped_missingness):
+        contracts = {}
+        for contract, counts in grouped_missingness[group_id].items():
+            scheduled = counts["scheduled_required_sample_slots"]
+            missing = counts["missing_or_invalid_required_sample_slots"]
+            contracts[contract] = {
+                "recorded_sample_count": counts["recorded_sample_count"],
+                "unrecorded_scheduled_sample_count": counts[
+                    "unrecorded_scheduled_sample_count"
+                ],
+                "scheduled_required_sample_slots": scheduled,
+                "missing_or_invalid_required_sample_slots": missing,
+                "missing_fraction": missing / scheduled if scheduled else None,
+                "missing_or_invalid_by_signal": dict(
+                    sorted(counts["missing_or_invalid_by_signal"].items())
+                ),
+            }
+        group_missingness.append({"related_group_id": group_id, "contracts": contracts})
     return {
-        "schema_version": 1,
-        "dataset_id": "s002-annotated-windows-v1",
+        "schema_version": 2,
+        "dataset_id": "s002-annotated-windows-v2",
         "status": "candidate",
         "evidence_class": "PhysicalDerived",
         "qualification_decisions_present": False,
@@ -224,6 +414,7 @@ def build_audit(
         "source_count": len(sources),
         "related_group_count": len({item["related_group_id"] for item in sources}),
         "related_group_timing": group_timing,
+        "related_group_missingness": group_missingness,
         "raw_bytes_modified": False,
         "window_target_contract": {
             "target_representation": "raw-coordinate-delta",
@@ -249,7 +440,7 @@ def build_audit(
             "initial_regime",
             "regime_crossing",
             "plant_scope",
-            "battery_voltage_provenance",
+            "battery_voltage_sequence_provenance",
             "initial_state_provenance",
             "physical_parameter_provenance",
             "applied_duty_direction",

@@ -60,9 +60,11 @@ an unambiguous regime or crossing label is retained as an exclusion rather than
 guessed. Detached/restrained sources use `motor-arm-characterization` by precedence.
 
 Each retained candidate also records categorical applied-duty direction, frozen
-absolute-duty bin, measured-battery half-volt bin, voltage/state/parameter
-provenance, initial regime, crossing flag, and plant scope. No duty, voltage, raw
-count, ADC value, or estimated state sample is copied into Git.
+absolute-duty bin, initial measured-battery half-volt bin, complete-window
+battery-voltage provenance, state/parameter provenance, initial regime, crossing
+flag, and plant scope. A voltage sequence is `measured` only when every history and
+horizon sample has a finite voltage and the battery-validity bit. No duty, voltage,
+raw count, ADC value, or estimated state sample is copied into Git.
 
 ## Window and no-cross rules
 
@@ -96,6 +98,15 @@ Group timing summaries use the protocol's nearest-rank 99th percentile over all
 member-source sample-minus-release errors; source maxima and boundary issue counts
 remain available for diagnosis.
 
+Artifact revision 2 also counts exact scheduled and missing/invalid sample slots by
+source and related group. The raw-coordinate contract checks encoder, ADC, battery,
+raw-validity history, applied duty, and applied bridge. The calibrated-SI contract
+checks all four state coordinates with validity, state-validity history, battery,
+applied duty, and applied bridge. Missing fractions use these explicit denominators;
+unrecorded scheduled samples inferred from tick/release gaps contribute one missing
+slot per required signal and are not double counted. Fractions are not inferred from
+window exclusions.
+
 ## Reproduction and verification
 
 From the repository root with the DVC archive restored:
@@ -117,15 +128,30 @@ cmp config/datasets/s002_annotated_windows.yaml /tmp/s002_annotated_windows.yaml
 
 The tests cover changed/missing bytes, malformed JSON, unsupported readers,
 validity/fault exclusions, resets and gaps, nonmonotonic clocks, regime precedence,
-source-boundary isolation, raw-target/calibration consistency, exact compressed
-round trips, artifact source/group completeness, and raw-byte immutability.
+complete-window voltage provenance, exact missingness arithmetic, source-boundary
+isolation, raw-target/calibration consistency, exact compressed round trips,
+artifact source/group completeness, and raw-byte immutability.
 
 ## WS04 handoff and limitations
 
 WS04 receives exact source hashes, field presence, units, provenance, calibration
 absence, topology derivation, clock audit, group timing summaries, categorical
-coverage annotations, exclusions, and reversible window lineage. It must not infer
-calibration, physical-parameter bindings, topology for the eight unknown sources,
-or an untouched holdout. In particular, many logged SI state fields are estimated
-and intermittently invalid; their presence alone is not evidence of calibrated
+coverage annotations, full voltage-sequence provenance, exact group missingness,
+exclusions, and reversible window lineage. It must not infer calibration,
+physical-parameter bindings, topology for the eight unknown sources, or an
+untouched holdout. In particular, many logged SI state fields are estimated and
+intermittently invalid; their presence alone is not evidence of calibrated
 four-state training targets.
+
+## Revision 2 recovery replay
+
+Revision 1 retained only initial-boundary voltage provenance and field presence, so
+WS04 correctly treated complete voltage-sequence and group missingness evidence as
+unavailable. Revision 2 rereads the same hash-verified immutable JSONL bytes and
+adds the complete-window and exact group calculations above. No protocol threshold,
+raw record, window-selection rule, inspection state, or holdout status changed.
+
+The replay also checks inventory configuration references and metadata fields that
+could identify a physical-parameter profile. None of the 401 sources contains a
+complete source-specific binding, so repository-wide present-day model values are
+not retroactively attached to historical acquisitions.

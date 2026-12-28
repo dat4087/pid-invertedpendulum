@@ -79,7 +79,7 @@ def _new_observation() -> dict[str, Any]:
         "direction_window_counts": collections.Counter(),
         "direction_groups": collections.defaultdict(set),
         "sign_bin_window_counts": collections.Counter(),
-        "initial_voltage_provenance_counts": collections.Counter(),
+        "voltage_sequence_provenance_counts": collections.Counter(),
         "initial_voltage_bins": collections.Counter(),
         "parameter_provenance_counts": collections.Counter(),
     }
@@ -113,8 +113,8 @@ def collect_observations(audit: dict[str, Any]) -> dict[tuple[str, str, str], di
                 observed["direction_window_counts"][direction] += 1
                 observed["direction_groups"][direction].add(group_id)
                 observed["sign_bin_window_counts"][(direction, duty_bin)] += 1
-                voltage = values["battery_voltage_provenance"]
-                observed["initial_voltage_provenance_counts"][voltage] += 1
+                voltage = values["battery_voltage_sequence_provenance"]
+                observed["voltage_sequence_provenance_counts"][voltage] += 1
                 if values["measured_battery_voltage_half_volt_bin"] != "unavailable":
                     observed["initial_voltage_bins"][
                         values["measured_battery_voltage_half_volt_bin"]
@@ -157,6 +157,8 @@ def _decision_evidence(
     observed: dict[str, Any],
     protocol: dict[str, Any],
     group_timing: dict[str, int | None],
+    group_missingness: dict[str, dict[str, Any]],
+    missingness_contract: str,
     group_roles: dict[str, str],
     dynamic: bool,
 ) -> tuple[dict[str, Any], list[str]]:
@@ -243,19 +245,21 @@ def _decision_evidence(
     if not action_pass:
         failures.add("missing-action-coverage")
 
-    # WS03 records initial-boundary categories, not provenance for every sample in
-    # the causal history and action horizon. Initial coverage remains diagnostic,
-    # but cannot satisfy the protocol's measured voltage-sequence requirement.
-    measured_initial = observed["initial_voltage_provenance_counts"]["measured"]
-    initial_fraction = measured_initial / windows if windows else 0.0
-    evidence["measured_voltage_sequence_fraction"] = _gate(
-        None,
-        protocol["voltage_coverage"]["measured_window_fraction"],
-        False,
-        unavailable_reason="only-initial-boundary-provenance-was-annotated",
-        diagnostic_initial_boundary_fraction=initial_fraction,
+    measured_sequences = observed["voltage_sequence_provenance_counts"]["measured"]
+    measured_fraction = measured_sequences / windows if windows else 0.0
+    voltage_provenance_pass = (
+        measured_fraction >= protocol["voltage_coverage"]["measured_window_fraction"]
     )
-    failures.add("voltage-provenance")
+    evidence["measured_voltage_sequence_fraction"] = _gate(
+        measured_fraction,
+        protocol["voltage_coverage"]["measured_window_fraction"],
+        voltage_provenance_pass,
+        provenance_counts=dict(
+            sorted(observed["voltage_sequence_provenance_counts"].items())
+        ),
+    )
+    if not voltage_provenance_pass:
+        failures.add("voltage-provenance")
     occupied_voltage_bins = sorted(observed["initial_voltage_bins"])
     voltage_bins_pass = (
         len(occupied_voltage_bins)
@@ -265,7 +269,6 @@ def _decision_evidence(
         len(occupied_voltage_bins),
         protocol["voltage_coverage"]["minimum_occupied_bins"],
         voltage_bins_pass,
-        diagnostic_only=True,
         occupied_half_volt_bin_indices=occupied_voltage_bins,
     )
     if not voltage_bins_pass:
@@ -291,13 +294,32 @@ def _decision_evidence(
     if not groups or failing_timing:
         failures.add("timing-quality")
 
-    evidence["maximum_missing_required_fraction_per_group"] = _gate(
-        None,
-        quality["maximum_missing_required_fraction_per_group"],
-        False,
-        unavailable_reason="WS03-has-field-counts-but-not-exact-invalid-required-sample-counts-by-group",
+    missingness_values = {
+        group: group_missingness[group][missingness_contract]["missing_fraction"]
+        for group in groups
+        if group in group_missingness
+    }
+    missingness_available = len(missingness_values) == len(groups) and bool(groups)
+    failing_missingness = sorted(
+        group
+        for group, fraction in missingness_values.items()
+        if fraction is None
+        or fraction > quality["maximum_missing_required_fraction_per_group"]
     )
-    failures.add("missingness")
+    missingness_pass = missingness_available and not failing_missingness
+    evidence["maximum_missing_required_fraction_per_group"] = _gate(
+        max(
+            (value for value in missingness_values.values() if value is not None),
+            default=None,
+        ),
+        quality["maximum_missing_required_fraction_per_group"],
+        missingness_pass,
+        contract=missingness_contract,
+        values_by_group=missingness_values,
+        failing_group_ids=failing_missingness,
+    )
+    if not missingness_pass:
+        failures.add("missingness")
 
     parameter_available = windows > 0 and set(
         observed["parameter_provenance_counts"]
@@ -359,24 +381,35 @@ def build_summary(audit: dict[str, Any], protocol: dict[str, Any]) -> dict[str, 
         ]
         for item in audit["related_group_timing"]
     }
+    missingness = {
+        item["related_group_id"]: item["contracts"]
+        for item in audit["related_group_missingness"]
+    }
 
     decisions = []
     for regime, plant_scope in CLAIM_SCOPES:
         for horizon in HORIZONS:
             observed = observations[(regime, plant_scope, horizon)]
-            evidence, base_failures = _decision_evidence(
-                observed,
-                protocol,
-                timing,
-                role_by_group,
-                regime in protocol["action_coverage"]["full_dynamic_claim_regimes"],
-            )
             action_scope, direction_scope = _action_scope(
                 observed,
                 regime in protocol["action_coverage"]["full_dynamic_claim_regimes"],
             )
             for output in (*SI_OUTPUTS, *RAW_OUTPUTS):
                 calibrated = output in SI_OUTPUTS
+                calibration_scope = (
+                    "calibrated-si"
+                    if calibrated
+                    else "uncalibrated-raw-coordinate-only"
+                )
+                evidence, base_failures = _decision_evidence(
+                    observed,
+                    protocol,
+                    timing,
+                    missingness,
+                    calibration_scope,
+                    role_by_group,
+                    regime in protocol["action_coverage"]["full_dynamic_claim_regimes"],
+                )
                 failures = set(base_failures)
                 if calibrated or output in RAW_OUTPUTS:
                     # All S001 sources lack calibration identity. Raw outputs name
@@ -390,14 +423,15 @@ def build_summary(audit: dict[str, Any], protocol: dict[str, Any]) -> dict[str, 
                     "plant_scope": plant_scope,
                     "outputs": [output],
                     "horizon": horizon,
-                    "voltage_scope": "fixed-or-assumed-voltage",
+                    "voltage_scope": (
+                        "measured-variable-voltage"
+                        if evidence["measured_voltage_sequence_fraction"]["passed"]
+                        and evidence["initial_voltage_bins"]["passed"]
+                        else "fixed-or-assumed-voltage"
+                    ),
                     "action_scope": action_scope,
                     "direction_scope": direction_scope,
-                    "calibration_scope": (
-                        "calibrated-si"
-                        if calibrated
-                        else "uncalibrated-raw-coordinate-only"
-                    ),
+                    "calibration_scope": calibration_scope,
                     "validation_availability": (
                         "independent-validation"
                         if evidence["independent_validation"]["passed"]
@@ -408,8 +442,8 @@ def build_summary(audit: dict[str, Any], protocol: dict[str, Any]) -> dict[str, 
                 decisions.append({"decision": decision, "evidence": evidence})
 
     return {
-        "schema_version": 1,
-        "summary_id": "s002-physical-dataset-qualification-summary-v1",
+        "schema_version": 2,
+        "summary_id": "s002-physical-dataset-qualification-summary-v2",
         "status": "candidate",
         "protocol_canonical_sha256": EXPECTED_PROTOCOL_CANONICAL_SHA256,
         "audit_dataset_id": audit["dataset_id"],

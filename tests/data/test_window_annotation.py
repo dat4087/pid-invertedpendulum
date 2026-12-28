@@ -25,6 +25,7 @@ def _records(count: int = 30) -> list[dict]:
             "sample_time_ns": index * 5_000_000 + 100_000,
             "faults": 0,
             "raw_validity": 7,
+            "battery_v": 8.0,
             "state_validity": 16,
             "pendulum_position_rad": math.pi,
             "applied_duty": 0.2,
@@ -125,6 +126,18 @@ def test_uncalibrated_candidates_never_claim_si_targets():
     assert {tuple(item["target_outputs"]) for item in series} == {
         ("arm_count_delta", "pendulum_adc_delta")
     }
+
+
+def test_voltage_provenance_covers_history_and_complete_horizon():
+    """Do not infer a measured sequence from a valid initial battery sample alone."""
+    records = _records()
+    records[2]["raw_validity"] = 3
+    series, _ = derive_window_series(records, "pendulum-attached", 1)
+    assert series
+    first_window = next(
+        item for item in series if item["first_initial_record_index"] == 4
+    )
+    assert first_window["annotation_key"][3] == "unavailable"
 
 
 def test_compressed_lineage_round_trip_is_exact_and_deterministic():

@@ -59,3 +59,11 @@ annotation/exclusion counts, and reader limitations for WS04 and WS06 review.
   coverage with focused tests.
 - Made no qualification, split, holdout, model, or controller decision.
 
+### Revision 2 corrective replay
+
+After WS04 exposed that revision 1 did not retain complete-window voltage provenance
+or exact group missingness, WS03 was replayed from the same hash-verified raw bytes.
+Revision 2 adds those derivations without changing the frozen protocol, window
+selection, raw data, or custody state. Tests distinguish a valid initial voltage
+from a valid complete sequence and verify exact scheduled/missing slot counts.
+

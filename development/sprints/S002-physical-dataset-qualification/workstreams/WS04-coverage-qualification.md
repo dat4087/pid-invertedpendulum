@@ -61,3 +61,12 @@ restricted passing tuples; WS05 may not reinterpret them.
 - Added maintained adverse tests and documented conclusions and nonclaims in
   `docs/data/S002_COVERAGE_REPORT.md`.
 
+### Revision 2 replay
+
+WS04 was completely regenerated after the WS03 corrective replay. Full-sequence
+battery provenance and exact missingness are now arithmetic evidence rather than
+unavailable gates. Raw detached/restrained motor evidence passes both recovered
+gates, but all 60 tuples remain failed because the independent-group and
+physical-parameter-binding gates still fail; calibration and attached-regime gaps
+also remain.
+
