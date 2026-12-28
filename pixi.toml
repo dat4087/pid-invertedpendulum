@@ -80,6 +80,11 @@ cmd = "python -m pidpendulum.rollout.smoke"
 env = { PYTHONPATH = "python" }
 description = "Validate and run the hardware-free S001 contract smoke path"
 
+[tasks.s002-qualification]
+cmd = "python -m pidpendulum.dataset_qualification.protocol && python -m pidpendulum.dataset_qualification.audit && python -m pidpendulum.dataset_qualification.coverage && python -m pytest -q tests/data/test_qualification_protocol.py tests/data/test_signal_audit.py tests/data/test_window_annotation.py tests/data/test_dataset_coverage.py tests/data/test_s002_integration.py"
+env = { PYTHONPATH = "python" }
+description = "Regenerate and validate the complete S002 qualification evidence chain"
+
 [tasks.check]
 depends-on = ["format-check", "lint", "check-docs", "test-host", "test-native", "test-runtime-integration"]
 description = "Run all host-side checks"

@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "s002_data_gap_matrix.schema.json",
+  "title": "S002 ranked acquisition and future holdout plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "plan_id",
+    "status",
+    "planning_only",
+    "hardware_execution_authorized",
+    "s002_disposition",
+    "inputs",
+    "observed_failure_codes",
+    "gate_to_acquisitions",
+    "shared_acquisition_contract",
+    "future_group_allocation",
+    "acquisitions",
+    "s003_entry_scope"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "plan_id": {"const": "s002-data-gap-and-holdout-v1"},
+    "status": {"enum": ["candidate", "reviewed"]},
+    "planning_only": {"const": true},
+    "hardware_execution_authorized": {"const": false},
+    "s002_disposition": {"enum": ["DatasetQualified", "QualifiedForReducedRegimes", "DataInsufficient"]},
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol_canonical_sha256", "protocol_file_sha256", "annotated_windows_file_sha256", "qualification_summary_file_sha256"],
+      "properties": {
+        "protocol_canonical_sha256": {"$ref": "#/$defs/sha256"},
+        "protocol_file_sha256": {"$ref": "#/$defs/sha256"},
+        "annotated_windows_file_sha256": {"$ref": "#/$defs/sha256"},
+        "qualification_summary_file_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "observed_failure_codes": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/failureCode"}
+    },
+    "gate_to_acquisitions": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/failureCode"},
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"$ref": "#/$defs/acquisitionId"}
+      }
+    },
+    "shared_acquisition_contract": {
+      "type": "object",
+      "required": ["sample_period_s", "clocks", "required_measured_signals", "required_derived_signals", "required_identities", "voltage_strata_v", "validity_requirements", "output_bundle_template", "manifest_template", "raw_log_template", "execution_note"]
+    },
+    "future_group_allocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["allocation_time", "indivisible_unit", "custodian_role", "performance_group_count", "role_counts", "role_fractions", "groups", "holdout_access"],
+      "properties": {
+        "allocation_time": {"type": "string", "minLength": 1},
+        "indivisible_unit": {"const": "complete-related-acquisition-group"},
+        "custodian_role": {"type": "string", "minLength": 1},
+        "performance_group_count": {"type": "integer", "minimum": 1},
+        "role_counts": {"$ref": "#/$defs/roleCounts"},
+        "role_fractions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fit", "development", "validation", "holdout"],
+          "properties": {
+            "fit": {"type": "number", "minimum": 0, "maximum": 1},
+            "development": {"type": "number", "minimum": 0, "maximum": 1},
+            "validation": {"type": "number", "minimum": 0, "maximum": 1},
+            "holdout": {"type": "number", "minimum": 0, "maximum": 1}
+          }
+        },
+        "groups": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["group_id", "campaign", "role"],
+            "properties": {
+              "group_id": {"type": "string", "pattern": "^s002-"},
+              "campaign": {"$ref": "#/$defs/acquisitionId"},
+              "role": {"enum": ["fit", "development", "validation", "holdout"]}
+            }
+          }
+        },
+        "holdout_access": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["permitted_before_release", "forbidden_before_release", "release_condition", "contamination_action"],
+          "properties": {
+            "permitted_before_release": {"$ref": "#/$defs/nonemptyStrings"},
+            "forbidden_before_release": {"$ref": "#/$defs/nonemptyStrings"},
+            "release_condition": {"$ref": "#/$defs/nonemptyStrings"},
+            "contamination_action": {"$ref": "#/$defs/nonemptyStrings"}
+          }
+        }
+      }
+    },
+    "acquisitions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["acquisition_id", "priority", "title", "acquisition_type", "depends_on", "failed_gates_closed", "measured_signals", "identities", "operating_envelope", "independent_group_count", "repetitions", "randomized_order", "acceptance_and_stopping_rules", "abort_and_safety_prerequisites", "estimated_duration_minutes", "output_bundle_path", "manifest_path"],
+        "properties": {
+          "acquisition_id": {"$ref": "#/$defs/acquisitionId"},
+          "priority": {"type": "integer", "minimum": 1},
+          "title": {"type": "string", "minLength": 1},
+          "acquisition_type": {"type": "string", "minLength": 1},
+          "depends_on": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/acquisitionId"}},
+          "failed_gates_closed": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/failureCode"}},
+          "measured_signals": {"$ref": "#/$defs/nonemptyStrings"},
+          "identities": {"type": "object", "minProperties": 1},
+          "operating_envelope": {"type": "object", "minProperties": 1},
+          "independent_group_count": {"type": "integer", "minimum": 0},
+          "repetitions": {"type": "object", "minProperties": 1},
+          "randomized_order": {"type": "string", "minLength": 1},
+          "acceptance_and_stopping_rules": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["metric", "threshold", "pass_action", "failure_action"],
+              "properties": {
+                "metric": {"type": "string", "minLength": 1},
+                "threshold": {"type": "string", "minLength": 1},
+                "pass_action": {"type": "string", "minLength": 1},
+                "failure_action": {"type": "string", "minLength": 1}
+              }
+            }
+          },
+          "abort_and_safety_prerequisites": {"$ref": "#/$defs/nonemptyStrings"},
+          "estimated_duration_minutes": {"type": "integer", "minimum": 1},
+          "output_bundle_path": {"type": "string", "minLength": 1},
+          "manifest_path": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "s003_entry_scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "permitted_now", "prohibited_now", "unblock_condition"],
+      "properties": {
+        "status": {"const": "blocked"},
+        "permitted_now": {"$ref": "#/$defs/nonemptyStrings"},
+        "prohibited_now": {"$ref": "#/$defs/nonemptyStrings"},
+        "unblock_condition": {"$ref": "#/$defs/nonemptyStrings"}
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "acquisitionId": {"type": "string", "pattern": "^S002-A[0-9]{2}$"},
+    "failureCode": {
+      "enum": ["missing-causal-input", "insufficient-groups", "insufficient-windows", "missing-direction", "missing-action-coverage", "voltage-provenance", "voltage-coverage", "calibration-absent", "timing-quality", "missingness", "no-independent-validation", "unsupported-reader", "invalid-lineage"]
+    },
+    "nonemptyStrings": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "roleCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fit", "development", "validation", "holdout"],
+      "properties": {
+        "fit": {"type": "integer", "minimum": 0},
+        "development": {"type": "integer", "minimum": 0},
+        "validation": {"type": "integer", "minimum": 0},
+        "holdout": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

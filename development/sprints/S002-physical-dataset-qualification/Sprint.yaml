@@ -25,9 +25,9 @@ workstreams:
   - id: S002.WS05
     specification: workstreams/WS05-experiment-holdout-plan.md
     depends_on: [S002.WS04]
-    status: Planned
+    status: Completed
   - id: S002.WS06
     specification: workstreams/WS06-independent-review.md
     depends_on: [S002.WS05]
-    status: Planned
+    status: Ready
 

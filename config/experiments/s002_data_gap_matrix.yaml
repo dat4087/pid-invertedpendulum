@@ -1,0 +1,348 @@
+schema_version: 1
+plan_id: s002-data-gap-and-holdout-v1
+status: candidate
+planning_only: true
+hardware_execution_authorized: false
+s002_disposition: DataInsufficient
+inputs:
+  protocol_canonical_sha256: cd50f54f1b7d907e66ccf333783039a735f355771d7db6a62333c0067d057986
+  protocol_file_sha256: 3649e4bbf74aaef6cd1f0254c7cc05911ff8e03391fd57d6dc744d221f7323a3
+  annotated_windows_file_sha256: 487b20be6cd7c4312352a03fe24e8249681b02879ad0da820e6b0ac73effc309
+  qualification_summary_file_sha256: e7fb14eb39b13ac7175cb250abeee1a7f73960ff0b002c2eb4e09722ec4aaa98
+observed_failure_codes:
+  - calibration-absent
+  - insufficient-groups
+  - insufficient-windows
+  - missing-action-coverage
+  - missing-causal-input
+  - missing-direction
+  - missingness
+  - no-independent-validation
+  - timing-quality
+  - voltage-coverage
+  - voltage-provenance
+gate_to_acquisitions:
+  calibration-absent: [S002-A00]
+  insufficient-groups: [S002-A10, S002-A11, S002-A20, S002-A21]
+  insufficient-windows: [S002-A20, S002-A21]
+  missing-action-coverage: [S002-A10, S002-A20, S002-A21]
+  missing-causal-input: [S002-A00, S002-A10]
+  missing-direction: [S002-A10, S002-A20, S002-A21]
+  missingness: [S002-A10, S002-A11, S002-A20, S002-A21]
+  no-independent-validation: [S002-A11, S002-A21]
+  timing-quality: [S002-A10, S002-A11, S002-A20, S002-A21]
+  voltage-coverage: [S002-A10, S002-A11, S002-A20, S002-A21]
+  voltage-provenance: [S002-A10, S002-A11, S002-A20, S002-A21]
+shared_acquisition_contract:
+  sample_period_s: 0.005
+  clocks: [CLOCK_MONOTONIC_release_time_ns, CLOCK_MONOTONIC_sample_time_ns]
+  required_measured_signals: &required_measured_signals
+    - arm_encoder_count
+    - pendulum_adc_count
+    - battery_voltage_v
+    - applied_duty
+    - applied_bridge
+    - raw_validity
+    - state_validity
+    - faults
+  required_derived_signals:
+    - arm_position_rad
+    - pendulum_position_rad
+    - arm_velocity_rad_s
+    - pendulum_velocity_rad_s
+  required_identities:
+    - hardware_unit_id
+    - repository_commit
+    - native_binary_sha256
+    - experiment_spec_id
+    - calibration_profile_id
+    - physical_parameter_profile_id
+    - controller_or_recipe_config_sha256
+  voltage_strata_v:
+    low: [7.0, 7.49]
+    nominal: [7.5, 7.99]
+    high: [8.0, 8.49]
+  validity_requirements:
+    maximum_missing_required_fraction_per_group: 0.01
+    maximum_p99_absolute_timing_error_s: 0.0005
+    interpolation_allowed: false
+  output_bundle_template: results/s002-acquisition/{group_id}/
+  manifest_template: results/s002-acquisition/{group_id}/manifest.yaml
+  raw_log_template: results/s002-acquisition/{group_id}/telemetry.jsonl
+  execution_note: Each hardware execution requires separate attended authorization.
+future_group_allocation:
+  allocation_time: before-any-new-performance-outcome-is-inspected
+  indivisible_unit: complete-related-acquisition-group
+  custodian_role: project-owner
+  performance_group_count: 20
+  role_counts: {fit: 10, development: 2, validation: 4, holdout: 4}
+  role_fractions: {fit: 0.5, development: 0.1, validation: 0.2, holdout: 0.2}
+  groups:
+    - {group_id: s002-motor-fit-01, campaign: S002-A10, role: fit}
+    - {group_id: s002-motor-fit-02, campaign: S002-A10, role: fit}
+    - {group_id: s002-motor-fit-03, campaign: S002-A10, role: fit}
+    - {group_id: s002-motor-fit-04, campaign: S002-A10, role: fit}
+    - {group_id: s002-motor-fit-05, campaign: S002-A10, role: fit}
+    - {group_id: s002-motor-development-01, campaign: S002-A10, role: development}
+    - {group_id: s002-motor-validation-01, campaign: S002-A11, role: validation}
+    - {group_id: s002-motor-validation-02, campaign: S002-A11, role: validation}
+    - {group_id: s002-motor-holdout-01, campaign: S002-A11, role: holdout}
+    - {group_id: s002-motor-holdout-02, campaign: S002-A11, role: holdout}
+    - {group_id: s002-dynamic-fit-01, campaign: S002-A20, role: fit}
+    - {group_id: s002-dynamic-fit-02, campaign: S002-A20, role: fit}
+    - {group_id: s002-dynamic-fit-03, campaign: S002-A20, role: fit}
+    - {group_id: s002-dynamic-fit-04, campaign: S002-A20, role: fit}
+    - {group_id: s002-dynamic-fit-05, campaign: S002-A20, role: fit}
+    - {group_id: s002-dynamic-development-01, campaign: S002-A20, role: development}
+    - {group_id: s002-dynamic-validation-01, campaign: S002-A21, role: validation}
+    - {group_id: s002-dynamic-validation-02, campaign: S002-A21, role: validation}
+    - {group_id: s002-dynamic-holdout-01, campaign: S002-A21, role: holdout}
+    - {group_id: s002-dynamic-holdout-02, campaign: S002-A21, role: holdout}
+  holdout_access:
+    permitted_before_release:
+      - custodian hash verification
+      - schema and manifest validation without outcome aggregates
+      - safety-fault quarantine without performance interpretation
+    forbidden_before_release:
+      - plotting or reading trajectories
+      - metric calculation
+      - model fitting or normalization
+      - feature, architecture, loss, threshold, or controller selection
+    release_condition:
+      - model architecture, features, normalization, parameters, and checkpoint frozen
+      - physics and calibration profiles frozen
+      - evaluation metrics and acceptance thresholds frozen
+      - independent release approval recorded
+    contamination_action:
+      - relabel the complete contaminated group as development
+      - withdraw claims that consulted its outcomes
+      - preallocate and acquire a same-campaign replacement group before inspection
+acquisitions:
+  - acquisition_id: S002-A00
+    priority: 1
+    title: Calibration and physical-parameter identity freeze
+    acquisition_type: calibration-and-profile-foundation
+    depends_on: []
+    failed_gates_closed: [calibration-absent, missing-causal-input]
+    measured_signals:
+      - arm encoder counts against independently counted revolutions in both directions
+      - pendulum ADC counts against referenced angles through forward/reverse rotations
+      - pendulum dead-zone bounds and repeatability
+      - arm and pendulum geometry, mass, center of mass, and free-decay period
+      - motor terminal resistance and voltage/speed evidence used by derived constants
+    identities:
+      calibration_profile_id: s002-calibration-profile-v1
+      physical_parameter_profile_id: s002-physical-parameter-profile-v1
+      required_profile_fields: all-fields-in-protocol-physical_parameter_contract
+    operating_envelope:
+      motor_state: unpowered-except-separately-authorized-bounded-motor-measurements
+      pendulum_motion: manual-slow-rotation-and-free-decay
+      directions: [negative, positive]
+    independent_group_count: 0
+    repetitions:
+      encoder_revolutions_each_direction: 3
+      adc_reference_passes_each_direction: 3
+      free_decay_releases_per_initial_angle: 3
+    randomized_order: randomize direction and reference-angle order with recorded seed
+    acceptance_and_stopping_rules:
+      - metric: profile completeness
+        threshold: every calibration and physical-parameter field has value, unit, method, provenance, uncertainty, and hardware identity
+        pass_action: freeze and hash both profiles before S002-A10
+        failure_action: repeat only the missing measurement; do not invent a binding
+      - metric: calibration repeatability
+        threshold: all repeated residuals are reported and no invalid/dead-zone interval is silently interpolated
+        pass_action: retain profile and exclusion map
+        failure_action: revise procedure and create a new profile revision
+    abort_and_safety_prerequisites:
+      - mechanism restrained or manually controlled for each procedure
+      - motor battery disconnected except during separately authorized powered measurements
+      - existing cutoff, fuse, and supervisor requirements remain applicable
+    estimated_duration_minutes: 90
+    output_bundle_path: results/s002-acquisition/calibration-profile-v1/
+    manifest_path: results/s002-acquisition/calibration-profile-v1/manifest.yaml
+
+  - acquisition_id: S002-A10
+    priority: 2
+    title: Motor/arm fit and development campaign
+    acquisition_type: powered-characterization
+    depends_on: [S002-A00]
+    failed_gates_closed: [insufficient-groups, missing-action-coverage, missing-causal-input, missing-direction, missingness, timing-quality, voltage-coverage, voltage-provenance]
+    measured_signals: *required_measured_signals
+    identities:
+      calibration_profile_id: s002-calibration-profile-v1
+      acquisition_physical_parameter_profile_id: s002-physical-parameter-profile-v1
+      output_fitted_physical_parameter_profile_id: s002-physical-parameter-profile-v2
+      recipe_family: randomized-detached-and-restrained-bidirectional-pulses-and-decays-v1
+    operating_envelope:
+      plant_scopes: [pendulum-detached, pendulum-restrained]
+      absolute_duty_bins: [low, medium, high, very-high]
+      directions: [negative, positive]
+      bridge_modes: [drive, coast, brake]
+      voltage_strata: [low, nominal, high]
+      limits: existing-supervisor-and-characterization-limits
+    independent_group_count: 6
+    repetitions:
+      role_counts: {fit: 5, development: 1}
+      minimum_windows_per_sign_nonzero_bin_per_horizon: 25
+      minimum_windows_per_plant_scope_per_horizon: 100
+    randomized_order: seeded block randomization of voltage stratum, direction, duty bin, and coast/brake decay; record seed in each manifest
+    acceptance_and_stopping_rules:
+      - metric: independent usable groups
+        threshold: at least 5 fit plus 1 development groups pass timing, missingness, identity, and hash checks
+        pass_action: fit and freeze physical-parameter-profile-v2
+        failure_action: acquire a replacement fit/development group; never split a failed group
+      - metric: action coverage
+        threshold: both signs occupy at least 3 nonzero duty bins with at least 25 windows per sign/bin for both horizons
+        pass_action: freeze coverage report before S002-A11
+        failure_action: add only the deficient randomized block in a new group
+      - metric: voltage coverage
+        threshold: at least 90% complete measured sequences and at least 3 occupied half-volt bins
+        pass_action: retain variable-voltage scope
+        failure_action: add a new predeclared voltage-stratum group
+    abort_and_safety_prerequisites:
+      - attended execution with mechanism clearance, cutoff, and fuse
+      - preflight dry run and sensor polarity/calibration verification
+      - existing runtime faults, duty limits, lease, and zero-output shutdown remain enabled
+      - each powered group requires explicit user authorization
+    estimated_duration_minutes: 75
+    output_bundle_path: results/s002-acquisition/{group_id}/
+    manifest_path: results/s002-acquisition/{group_id}/manifest.yaml
+
+  - acquisition_id: S002-A11
+    priority: 3
+    title: Motor/arm frozen-profile validation and holdout campaign
+    acquisition_type: powered-confirmation
+    depends_on: [S002-A10]
+    failed_gates_closed: [insufficient-groups, missingness, no-independent-validation, timing-quality, voltage-coverage, voltage-provenance]
+    measured_signals: *required_measured_signals
+    identities:
+      calibration_profile_id: s002-calibration-profile-v1
+      physical_parameter_profile_id: s002-physical-parameter-profile-v2-frozen
+      recipe_family: frozen-randomized-motor-arm-confirmation-v1
+    operating_envelope:
+      plant_scopes: [pendulum-detached, pendulum-restrained]
+      voltage_strata: [low, nominal, high]
+      directions: [negative, positive]
+      action_bins: [low, medium, high, very-high]
+    independent_group_count: 4
+    repetitions:
+      role_counts: {validation: 2, holdout: 2}
+      complete_recipe_repetitions_per_group: 3
+    randomized_order: use precommitted seeds not used by S002-A10; do not adapt holdout recipes from outcomes
+    acceptance_and_stopping_rules:
+      - metric: validation groups
+        threshold: both validation groups satisfy frozen S002 gates without recipe or threshold change
+        pass_action: retain validation evidence
+        failure_action: return to development and supersede the candidate before any holdout release
+      - metric: holdout custody
+        threshold: two complete groups remain outcome-unread until release conditions are signed
+        pass_action: permit one final frozen-candidate evaluation
+        failure_action: contaminate and replace the complete group
+    abort_and_safety_prerequisites:
+      - same powered preflight and runtime safeguards as S002-A10
+      - fit/development analysis and physical-parameter profile frozen first
+      - holdout custodian confirms write-only destination before acquisition
+    estimated_duration_minutes: 50
+    output_bundle_path: results/s002-acquisition/{group_id}/
+    manifest_path: results/s002-acquisition/{group_id}/manifest.yaml
+
+  - acquisition_id: S002-A20
+    priority: 4
+    title: Attached swing-up, capture, and balance fit/development campaign
+    acquisition_type: powered-dynamic-characterization
+    depends_on: [S002-A00, S002-A10]
+    failed_gates_closed: [insufficient-groups, insufficient-windows, missing-action-coverage, missing-direction, missingness, timing-quality, voltage-coverage, voltage-provenance]
+    measured_signals: *required_measured_signals
+    identities:
+      calibration_profile_id: s002-calibration-profile-v1
+      physical_parameter_profile_id: s002-physical-parameter-profile-v2-frozen
+      recipe_family: attached-regime-coverage-v1
+    operating_envelope:
+      regimes: [swing-up, capture, balance]
+      voltage_strata: [low, nominal, high]
+      swing_up_action_bins: [low, medium, high, very-high]
+      swing_up_directions: [negative, positive]
+      capture_entries: [negative-rate, positive-rate]
+      balance_conditions: [manual-upright-release, controller-captured, bounded-perturbation]
+      limits: existing-supervisor-swing-up-capture-balance-limits
+    independent_group_count: 6
+    repetitions:
+      role_counts: {fit: 5, development: 1}
+      minimum_valid_windows_per_regime_horizon: 100
+      minimum_windows_per_swing_up_sign_nonzero_bin: 25
+      minimum_capture_entries_each_rate_direction_per_group: 3
+      minimum_balance_duration_s_per_group: 15
+    randomized_order: seeded blocks over voltage, initial arm sector, initial pendulum direction, and recipe family; retain aborts and misses
+    acceptance_and_stopping_rules:
+      - metric: regime coverage
+        threshold: at least 5 fit plus 1 development groups each contain 100 valid windows at both horizons for swing-up, capture, and balance
+        pass_action: freeze candidate dataset and preprocessing
+        failure_action: acquire a replacement group targeted to the deficient regime
+      - metric: dynamic action coverage
+        threshold: both signs occupy at least 3 nonzero bins with 25 windows per required sign/bin
+        pass_action: retain full action scope
+        failure_action: add a predeclared deficient-bin block in a new group
+      - metric: quality and voltage
+        threshold: every claimed group passes timing/missingness and aggregate measured-voltage/bin gates
+        pass_action: admit group to its preallocated role
+        failure_action: exclude complete group and acquire same-role replacement
+    abort_and_safety_prerequisites:
+      - attended execution, clear mechanism, cutoff, fuse, and bounded test area
+      - calibration/profile identity and estimator preflight pass before motor enable
+      - existing faults, duty/rate limits, lease, watchdog behavior, and zero-output shutdown remain enabled
+      - each powered group requires explicit user authorization
+    estimated_duration_minutes: 120
+    output_bundle_path: results/s002-acquisition/{group_id}/
+    manifest_path: results/s002-acquisition/{group_id}/manifest.yaml
+
+  - acquisition_id: S002-A21
+    priority: 5
+    title: Attached frozen-candidate validation and holdout campaign
+    acquisition_type: powered-dynamic-confirmation
+    depends_on: [S002-A20]
+    failed_gates_closed: [insufficient-groups, insufficient-windows, missing-action-coverage, missing-direction, missingness, no-independent-validation, timing-quality, voltage-coverage, voltage-provenance]
+    measured_signals: *required_measured_signals
+    identities:
+      calibration_profile_id: s002-calibration-profile-v1
+      physical_parameter_profile_id: s002-physical-parameter-profile-v2-frozen
+      recipe_family: frozen-attached-regime-confirmation-v1
+    operating_envelope:
+      regimes: [swing-up, capture, balance]
+      voltage_strata: [low, nominal, high]
+      directions: [negative, positive]
+      candidate_state: frozen-before-acquisition
+    independent_group_count: 4
+    repetitions:
+      role_counts: {validation: 2, holdout: 2}
+      complete_recipe_repetitions_per_group: 3
+    randomized_order: precommitted seeds stratified by voltage and direction; no outcome-driven reruns
+    acceptance_and_stopping_rules:
+      - metric: validation qualification
+        threshold: both validation groups satisfy every frozen regime/output/horizon gate
+        pass_action: request independent candidate review before holdout release
+        failure_action: return to development; do not inspect holdout outcomes
+      - metric: holdout release
+        threshold: two untouched groups evaluated once against the frozen claim
+        pass_action: report all successes, failures, and category results
+        failure_action: reject or narrow the candidate without threshold changes
+    abort_and_safety_prerequisites:
+      - same powered preflight and runtime safeguards as S002-A20
+      - training, normalization, profiles, model checkpoint, metrics, and thresholds frozen
+      - holdout custodian confirms write-only destination and release checklist
+    estimated_duration_minutes: 80
+    output_bundle_path: results/s002-acquisition/{group_id}/
+    manifest_path: results/s002-acquisition/{group_id}/manifest.yaml
+s003_entry_scope:
+  status: blocked
+  permitted_now:
+    - software-only pipeline development using synthetic fixtures
+    - exploratory analysis of existing inspected data with no qualification claim
+  prohibited_now:
+    - physical residual-model training claim
+    - physical validation or holdout claim
+    - capture/balance model promotion
+  unblock_condition:
+    - S002-A00 profiles are frozen and bound to every admitted group
+    - fit/development campaigns meet frozen coverage and quality gates
+    - validation campaigns pass without threshold changes
+    - future holdout groups remain sealed for later candidate evaluation

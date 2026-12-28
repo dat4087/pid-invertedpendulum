@@ -51,6 +51,8 @@ def load_schema(kind, filename=None):
     }.get(kind, kind)
     if kind == "detached_arm_model" and filename == "identified_v2.yaml":
         schema_name = "detached_arm_model_v2"
+    if kind == "experiments" and filename == "s002_data_gap_matrix.yaml":
+        schema_name = "s002_data_gap_matrix"
     with (CONFIG_ROOT / "schemas" / f"{schema_name}.schema.json").open() as stream:
         return json.load(stream)
 
