@@ -52,6 +52,8 @@ pixi run check-docs
 - `Pass` only if every downstream-required field, exact path, runnable command,
   group/reset boundary, fitting choice, and decision rule is mechanical.
 - At least the six named adverse classes are exercised and rejected.
+- Review also attacks scheduler priority, voltage stratum, counterbalancing,
+  batch/group identity, phase transition, maximum duration, and no-input abort.
 - Review explicitly states that `Pass` freezes contracts but authorizes no hardware.
 
 ## Non-goals and nonclaims

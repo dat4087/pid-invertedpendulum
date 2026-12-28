@@ -19,10 +19,13 @@ and successor recommendation through `S006.WS07`
 
 Planning and repository documentation for S006 are authorized. Implementation,
 local non-hardware tests, and read-only inspection require the normal task
-authorization. A named unpowered/manual A00 session or each powered A00/A10 phase
-requires explicit, attended authorization at execution time. This sprint does not authorize hardware,
-installation, archive/DVC mutation, destructive action, commit, push, publication,
-model training, controller promotion, or holdout inspection.
+authorization. A named unpowered/manual A00 session or each powered A00/A10 batch
+requires explicit authorization at execution time. An authorized powered batch may
+run without operator interaction between phases, but the operator remains present
+and able to use the cutoff because no independent motor-power watchdog is installed.
+This sprint does not authorize physically unattended hardware, installation,
+archive/DVC mutation, destructive action, commit, push, publication, model training,
+controller promotion, or holdout inspection.
 
 ## Objective and user value
 
@@ -47,6 +50,8 @@ complete swing-up, capture, and balance dataset is qualified.
 | Profile v2 | Motor/arm parameters fitted only from the five A10 fit groups and frozen after development review. | A promoted full-pendulum model. |
 | Development group | The sixth A10 group, usable for method and threshold decisions. | Independent validation or untouched holdout. |
 | Dry run | Recipe generation, validation, and runtime exercise with motor output disabled. | A powered characterization run. |
+| Automated batch | One predeclared mechanical configuration executing six logical-group phases without prompts or manual actions between them. | One acquisition group or permission for physical absence. |
+| Interaction-free | The batch needs no operator response after its final start confirmation and stops itself. | Physically unattended operation. |
 
 ## Scope and non-goals
 
@@ -57,8 +62,9 @@ complete swing-up, capture, and balance dataset is qualified.
 - verify 200 Hz logging of raw sensors, measured battery voltage, requested/applied
   action, bridge state, clocks, validity, faults, and anonymous identities;
 - execute A00 after separate authorization and freeze profile-v1 hashes;
-- dry-run and then, phase by phase with separate authorization, execute the five fit
-  and one development A10 acquisitions;
+- dry-run and then execute two separately authorized, interaction-free A10 batches:
+  six detached phases followed, after manual attachment and recalibration, by six
+  restrained phases;
 - preserve raw bytes, assign groups before outcome inspection, create derived
   evidence with lineage, fit profile v2, and determine the next acquisition gate.
 
@@ -86,7 +92,7 @@ complete swing-up, capture, and balance dataset is qualified.
 
 The S002 matrix remains planning-only and grants no execution authority. WS01 and
 WS02 produce/freeze the S006 execution contract; the user separately authorizes
-each named manual session or powered phase. Any mismatch in the bound S002
+each named manual session or powered batch. Any mismatch in the bound S002
 identities blocks implementation until reviewed; an agent may not silently
 regenerate the plan against different evidence.
 
@@ -113,6 +119,28 @@ regenerate the plan against different evidence.
   checks. Before each phase, command zero output for at least 10 seconds, require
   absolute arm rate below `0.05 rad/s` throughout the final 2 seconds, reset the
   estimator/runtime state, and bind the predeclared group seed.
+- The detached phases form one automated batch and the restrained phases form a
+  second. The batches use frozen counterbalanced permutations so a group early in
+  one configuration is late in the other. Within phases, a balanced randomized
+  design prevents direction, duty, and bridge mode from having a fixed relationship
+  to elapsed time or battery discharge.
+- Before execution, every action block receives a seed-derived priority within its
+  voltage stratum. At each block boundary, the Blue-local scheduler reads battery
+  voltage, selects an eligible block in that stratum while minimizing the frozen
+  group/direction/duty imbalance score, and records the voltage, eligible set,
+  scores, priorities, selection, and reason. It never changes block contents or
+  acceptance rules. Voltage outside `7.0–8.49 V`, a required fault, failed settling,
+  logging failure, transition timeout, or lease loss aborts the batch to safe output.
+  No batch may exceed 45 minutes.
+- Every sample carries a batch ID as well as group, phase, calibration-instance, and
+  block IDs. The batch is only an orchestration envelope: after every phase, the
+  runner finalizes and hashes its log, revokes the lease, verifies safe disarmed
+  output, exits the native process, then starts a fresh process, lease generation,
+  estimator/controller state, manifest, and log. No telemetry or runtime state
+  continues across phases. Failure of any separation check blocks the next phase.
+  These boundaries preserve six independently initialized acquisition groups, while
+  analysis must not represent two shared physical batches as six independent
+  environmental sessions.
 - Five groups are assigned `fit`; one is assigned `development` before performance
   outcomes are examined. None may be called validation or holdout.
 - No interpolation repairs physical evidence. A failed group remains evidence and
@@ -162,7 +190,8 @@ WS07 reviews an exact committed candidate and performs no repairs.
 | A00 schema validity | Profile validation | Every field has value or explicit unavailable status plus unit, method, provenance, uncertainty, and anonymous hardware identity |
 | A00 gate completeness | Profile validation | Every protocol-required calibration and physical-parameter field has a measured or derived value; any unavailable required value returns `FoundationBlocked` |
 | Calibration repetition | A00 report | Three repetitions in each required direction/order are retained; residuals and dead-zone exclusions are reported without interpolation |
-| Dry run | WS04 tests/log | Output remains disabled; recipe, manifests, clocks, aborts, hashes, and all required fields validate |
+| Dry run | WS04 tests/log | Output remains disabled; both complete six-phase batches, recipes, manifests, clocks, aborts, hashes, and all required fields validate |
+| Batch automation | WS04 fault-injection tests | After one start, transitions require no operator input; every phase gets a distinct finalized log, manifest, process, lease generation, and reset state; every injected fault, timeout, invalid voltage, separation failure, or lease loss blocks later phases and commands safe output; each batch duration is <=45 minutes |
 | Group custody | Allocation and manifests | Exactly five planned fit IDs and one planned development ID are assigned before outcome inspection; no group spans roles |
 | A10 usable groups | Qualification report | At least five fit plus one development group pass identity/hash, timing, and missingness gates |
 | Timing/missingness | Per-group report | Missing required slots <=1%; nearest-rank p99 absolute timing error <=0.5 ms |
@@ -194,6 +223,12 @@ the sprint with `AcquisitionIncomplete`.
   detach/reattach events while preserving group identities, records every event,
   and prevents post-outcome reordering. Mechanical configuration may be blocked;
   direction, duty, and bridge order remain randomized within each block.
+- Battery decline can confound time, group, direction, and duty. Counterbalanced
+  phase/action ordering and the measured-voltage-stratified scheduler reduce
+  deterministic alignment and confounding; they retain voltage as a causal input
+  but do not eliminate batch/time correlation or manufacture voltage coverage. If
+  three bins are not observed, the gate fails and only a separately
+  planned supplemental batch may close it.
 - Motor current is not a required signal because the present hardware does not
   provide a qualified current measurement. No current-dependent claim follows.
 - Without motor current, profile v2 cannot separately identify winding-current,
@@ -206,6 +241,10 @@ the sprint with `AcquisitionIncomplete`.
   learned residual, or a deployable controller.
 - Hardware actions, DVC/archive writes, installs, commit, push, and publication each
   require separate authorization.
+- Physically unattended powered execution remains prohibited until an independently
+  tested external circuit can remove motor power or force TB6612 standby after loss
+  of its bounded heartbeat. The AM335x watchdog and software lease do not satisfy
+  that requirement.
 
 ## Scope amendments
 
@@ -217,6 +256,17 @@ treats each reattachment as a calibration-instance boundary, requires reference
 checks around it, and requires WS01 to minimize configuration changes using a
 predeclared blocked order. This clarification affects WS01, WS03, WS04, and WS05;
 it changes neither S002 qualification thresholds nor split roles.
+
+### Automated compound batches and battery counterbalancing
+
+The project owner requested practical automated batches rather than repeated manual
+start confirmations. S006 now combines six detached phases into one batch and six
+restrained phases into a second, with automatic settling, resets, logging, phase
+isolation, and abort. Seeded counterbalanced phase/action ordering and an auditable
+voltage-stratum scheduler prevent deterministic alignment with battery discharge.
+Authorization moves from each phase to each batch. Because the current hardware has
+no independent motor-power watchdog, batches are interaction-free but remain
+operator-monitored; physical absence is outside S006 authority.
 
 ## Completion summary
 

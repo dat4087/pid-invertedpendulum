@@ -50,6 +50,12 @@ model remain unavailable or explicitly lumped; they are not assigned plausible
 values. All code and tests carry purpose, units/timing, failure behavior, and
 comments for non-obvious scientific choices.
 
+Analyze battery voltage as a measured causal input and audit every frozen scheduler
+decision. Report coverage and residuals by voltage stratum, elapsed-time position,
+mechanical batch, logical group, direction, duty, and bridge mode. Use
+batch-clustered uncertainty where applicable and never describe the two physical
+batches as six independent environmental sessions.
+
 ## Required tests and verification
 
 ```sh

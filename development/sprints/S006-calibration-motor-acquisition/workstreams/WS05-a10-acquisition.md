@@ -1,15 +1,16 @@
-# S006.WS05 — A10 attended motor/arm acquisition
+# S006.WS05 — A10 automated motor/arm acquisition
 
 Status: `Planned`
 
 ## Agent prompt
 
-Execute the frozen A10 plan one independent group phase at a time only after WS03
-and WS04 pass. Before each powered phase, show the exact identity, role, plant scope, plan
-hash, preflight result, and expected duration, then wait for explicit user
-authorization. Preserve every attempt and report failures without adjusting the
-recipe or criteria from observed outcomes. Stop immediately on a safety/runtime
-fault or user instruction.
+Execute the frozen A10 plan as two interaction-free compound batches only after WS03
+and WS04 pass. Before each batch, show its identity, six ordered phases, roles,
+plant scope, plan/profile hashes, preflight result, voltage policy, and maximum
+duration, then wait for one explicit authorization. After start, require no operator
+or Mac interaction between phases. Preserve every attempt and report failures
+without changing the recipe or criteria. The Blue-local orchestrator stops the
+complete batch on any safety/runtime fault.
 
 ## Objective
 
@@ -21,7 +22,7 @@ timing, identity, and lineage evidence.
 - Depends on WS03 A10-ready handoff and WS04 passing dry run.
 - Frozen group allocation, profile-v1 hashes, recipe/plan hash, runtime binary hash,
   repository commit, and operator runbook.
-- Each powered phase has separate attended authorization; earlier authorization
+- Each powered batch has separate authorization; earlier authorization
   does not carry forward automatically.
 
 ## Ownership
@@ -41,11 +42,12 @@ timing, identity, and lineage evidence.
 
 ## Implementation constraints
 
-The operator controls battery connection and mechanism configuration. Existing fuse,
+The operator controls battery connection and mechanism configuration and remains
+able to use the cutoff, but need not respond during a running batch. Existing fuse,
 cutoff, supervisor faults, duty limits, lease/watchdog, and zero-output shutdown stay
-enabled. The agent announces an audible countdown specified by the reviewed runbook.
-Do not ask the operator to defeat a fault or safety interlock. Do not replace a
-failed group in place; allocate a linked new attempt through the frozen procedure.
+enabled. The local runner announces the reviewed audible countdown. Do not ask the
+operator to defeat a fault or safety interlock. Do not replace a failed group in
+place; allocate a linked new attempt through the frozen procedure.
 
 Follow the frozen blocked configuration order so the pendulum is not repeatedly
 removed merely to interleave actions. Record each detach/reattach event. After every
@@ -55,25 +57,29 @@ missing check blocks that acquisition rather than reusing the earlier offset.
 
 ## Required tests and verification
 
-Before every group phase:
+Before each compound batch:
 
 ```sh
-pixi run python -m pidpendulum.s006_acquisition preflight --plan config/experiments/s006_a00_a10.yaml --group GROUP_ID --phase PHASE
+pixi run python -m pidpendulum.s006_acquisition preflight --plan config/experiments/s006_a00_a10.yaml --batch BATCH_ID
 ```
 
 The powered command is printed by the validated preflight and must exactly match the
-command frozen in `config/experiments/s006_a00_a10.yaml`. After every group phase:
+command frozen in `config/experiments/s006_a00_a10.yaml`. After each batch:
 
 ```sh
-pixi run python -m pidpendulum.s006_acquisition validate-bundle --group GROUP_ID --phase PHASE
+pixi run python -m pidpendulum.s006_acquisition validate-bundle --batch BATCH_ID
 ```
 
 ## Acceptance criteria
 
-- Every energization has a contemporaneous explicit authorization and successful
+- Every batch energization has a contemporaneous explicit authorization and successful
   preflight record.
-- Every attempt terminates at zero output and retains a hash-verified bundle,
+- Every phase attempt terminates at zero output and retains a hash-verified bundle,
   including aborts and failures.
+- Every phase has a finalized log/manifest and distinct process, lease generation,
+  and reset state; a failed separation check prevents the next phase.
+- Both batches require no operator input after start, finish within 45 minutes, and
+  stop before any later phase after a fault, invalid voltage, timeout, or lease loss.
 - Five planned fit groups and one planned development group complete, or the
   workstream returns `Incomplete` with exact missing groups and no qualification
   claim.

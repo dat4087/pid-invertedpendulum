@@ -40,6 +40,14 @@ data; failed gate hidden by aggregation; threshold/recipe drift; lineage break;
 unidentifiable parameter presented as measured; and widened S003/A11 claims. No
 hardware, installation, archive mutation, commit, push, training, or promotion.
 
+Also attack falling/noisy/out-of-range voltage scheduling, altered random priority,
+phase-order counterbalancing, skipped reset, automatic transition after a fault,
+batch timeout, Mac/SSH loss, local-orchestrator/lease loss, and any claim that two
+batches constitute six independent environmental sessions.
+Test process/log/manifest/lease/state leakage between phases, voltage boundary
+hysteresis and no-eligible behavior, discharge-only waiting, and deterministic
+retry membership/order without trajectory inspection.
+
 ## Required tests and verification
 
 ```sh

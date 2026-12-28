@@ -45,7 +45,7 @@ consume before implementation or physical outcomes can influence them.
 
 | Deliverable | Required content |
 | --- | --- |
-| Schemas | Calibration, physical parameters, acquisition bundle/manifest, recipe, allocation, lineage |
+| Schemas | Calibration, physical parameters, acquisition bundle/manifest, recipe, batch/phase/group allocation, scheduler decisions, lineage |
 | Candidate specs | Exact A00 methods; six preassigned A10 group IDs/roles; seeded block-generation rule |
 | Fixtures/tests | Valid minimum documents and mutations for missing identities, units, provenance, uncertainty, signals, hashes, and split leakage |
 | Contract document | Field meanings, units, conventions, lifecycle, commands, and failure behavior |
@@ -76,6 +76,45 @@ later phases in that block until a new calibration instance is recorded; prior r
 phases remain immutable. A logical group is indivisible and complete only when both
 matching phases pass custody checks.
 
+Freeze two compound batch IDs, a maximum 45-minute duration for each, seeded
+counterbalanced permutations of the six phases, and balanced seeded ordering of
+direction/duty/bridge blocks within phases. Freeze the online scheduler as a
+deterministic function of plan, seed, completed quotas, and measured pre-block
+voltage: choose only an eligible block in the current `0.5 V` stratum, minimize the
+declared group/direction/duty imbalance score, then break ties by preassigned random
+priority. Record every candidate, score, priority, selection, and voltage. The
+scheduler never changes block definitions, group roles, thresholds, or labels and
+aborts outside `7.0–8.49 V`.
+
+Scheduler voltage is the median of the final 200 valid 200 Hz battery samples during
+the settled zero-output interval, rounded to `0.01 V`; loaded samples never select
+the next block. Initial scheduler stratum uses the exact S002 ranges. Thereafter a
+one-second median must cross a boundary by `0.05 V` before scheduler-stratum state
+changes. Analysis coverage always uses measured sample voltage and exact S002 bins,
+not the hysteretic scheduler label. If the current stratum has no eligible block,
+the batch terminates normally as `coverage_pending`; it never idles or drives solely
+to discharge the battery and never substitutes a block from another stratum.
+
+An interrupted or aborted batch gets a new batch-attempt ID. Completed phases remain
+immutable and are not rerun. A failed phase receives a linked replacement attempt;
+not-started and replacement phases retain their roles, original relative order, and
+seed-derived retry priorities. Retry membership and order are computed mechanically
+from terminal status before trajectory outcomes may be viewed. No favorable attempt
+is selected and counterbalancing is not redesigned after inspection.
+
+Every record carries batch, logical-group, phase, calibration-instance, and block
+IDs. Contracts distinguish independent initialization from environmental-session
+independence; reports cluster by batch and state that two compound batches are not
+six independent environmental sessions.
+
+The automation batch is not a related-acquisition group. Each phase closes and
+hashes its log and manifest, revokes its lease, verifies safe/disarmed output,
+terminates the native process, and starts the next phase with a new process, lease
+generation, estimator/controller state, manifest, and log. No telemetry stream or
+runtime state may cross that boundary. Failure of finalization, safe-state
+verification, process exit, or fresh-start identity blocks the next phase. Tests
+reject process, lease, state, manifest, or log continuity across phases.
+
 WS01 must place exact runnable commands and exact generated/output paths in
 `config/experiments/s006_a00_a10.yaml` and
 `docs/data/S006_ACQUISITION_CONTRACT.md`. WS02 reviews those resolved commands.
@@ -99,6 +138,10 @@ pixi run check-docs
   invalid, and excluded fields mechanically.
 - A reader can trace each attached/restrained sample to the calibration instance
   established after its most recent reattachment.
+- Fixed seeds and a recorded voltage trace reproduce every scheduler decision; a
+  voltage, eligible-set, score, or priority mutation is rejected.
+- Batch retry from terminal statuses reproduces the same remaining-phase membership,
+  relative order, and priorities without reading trajectory outcomes.
 - No hardware, result bundle, fitted value, or holdout outcome is created/read.
 
 ## Non-goals and nonclaims
