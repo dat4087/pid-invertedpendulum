@@ -21,7 +21,7 @@ workstreams:
   - id: S002.WS04
     specification: workstreams/WS04-coverage-qualification.md
     depends_on: [S002.WS03]
-    status: Planned
+    status: Completed
   - id: S002.WS05
     specification: workstreams/WS05-experiment-holdout-plan.md
     depends_on: [S002.WS04]

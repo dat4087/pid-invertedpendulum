@@ -1,0 +1,2268 @@
+schema_version: 1
+summary_id: s002-physical-dataset-qualification-summary-v1
+status: candidate
+protocol_canonical_sha256: cd50f54f1b7d907e66ccf333783039a735f355771d7db6a62333c0067d057986
+audit_dataset_id: s002-annotated-windows-v1
+source_count: 401
+related_group_count: 23
+existing_data_inspection_state: inspected
+untouched_holdout_present: false
+group_assignments:
+- related_group_id: .
+  role: excluded
+  inspection_state: inspected
+- related_group_id: arm-position-motion-boost-attached-v1
+  role: excluded
+  inspection_state: inspected
+- related_group_id: arm-position-motion-boost-v1
+  role: excluded
+  inspection_state: inspected
+- related_group_id: arm-position-qualification-positive-v1-compensated-no-motion
+  role: excluded
+  inspection_state: inspected
+- related_group_id: arm-position-qualification-positive-v1-duty010-no-motion
+  role: excluded
+  inspection_state: inspected
+- related_group_id: arm-position-qualification-positive-v1-duty0125
+  role: excluded
+  inspection_state: inspected
+- related_group_id: arm-position-qualification-positive-v1-duty075
+  role: excluded
+  inspection_state: inspected
+- related_group_id: arm-position-qualification-positive-v1-no-motion
+  role: excluded
+  inspection_state: inspected
+- related_group_id: attached-free-decay-capture-v1
+  role: excluded
+  inspection_state: inspected
+- related_group_id: attached-free-decay-medium-v1
+  role: excluded
+  inspection_state: inspected
+- related_group_id: attached-pendulum-pulse-130-recovery-20261222/native
+  role: excluded
+  inspection_state: inspected
+- related_group_id: attached-pendulum-system-id-20261222-retry1/native
+  role: excluded
+  inspection_state: inspected
+- related_group_id: detached-arm-breakaway-20261222-v1/native
+  role: fit
+  inspection_state: inspected
+- related_group_id: detached-arm-breakaway-20261222-v3/native
+  role: development
+  inspection_state: inspected
+- related_group_id: detached-arm-steady-decay-20261224-001/native
+  role: fit
+  inspection_state: inspected
+- related_group_id: detached-arm-system-id-20261222-retry1/native
+  role: fit
+  inspection_state: inspected
+- related_group_id: manual-free-decay-10deg-v2
+  role: excluded
+  inspection_state: inspected
+- related_group_id: manual-free-decay-locked-v1
+  role: fit
+  inspection_state: inspected
+- related_group_id: manual-free-decay-locked-v2
+  role: fit
+  inspection_state: inspected
+- related_group_id: manual-free-decay-locked-v3
+  role: fit
+  inspection_state: inspected
+- related_group_id: supervised-motor-standby-20261223
+  role: excluded
+  inspection_state: inspected
+- related_group_id: supervised-sensor-runtime-20261223
+  role: fit
+  inspection_state: inspected
+- related_group_id: supervised-sensor-runtime-final-20261223
+  role: validation
+  inspection_state: inspected
+decision_count: 60
+decisions:
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - voltage-provenance
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-detached
+    outputs:
+    - arm_position_rad
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: &id001
+    independent_groups:
+      actual: 4
+      threshold: 5
+      passed: false
+      group_ids:
+      - detached-arm-breakaway-20261222-v1/native
+      - detached-arm-breakaway-20261222-v3/native
+      - detached-arm-steady-decay-20261224-001/native
+      - detached-arm-system-id-20261222-retry1/native
+    nonoverlapping_windows:
+      actual: 525243
+      threshold: 100
+      passed: true
+      counts_by_group:
+        detached-arm-breakaway-20261222-v1/native: 10833
+        detached-arm-breakaway-20261222-v3/native: 57777
+        detached-arm-steady-decay-20261224-001/native: 311223
+        detached-arm-system-id-20261222-retry1/native: 145410
+    direction_groups:
+      actual:
+        negative: 4
+        positive: 4
+      threshold: 2
+      passed: true
+      group_ids_by_direction:
+        negative:
+        - detached-arm-breakaway-20261222-v1/native
+        - detached-arm-breakaway-20261222-v3/native
+        - detached-arm-steady-decay-20261224-001/native
+        - detached-arm-system-id-20261222-retry1/native
+        positive:
+        - detached-arm-breakaway-20261222-v1/native
+        - detached-arm-breakaway-20261222-v3/native
+        - detached-arm-steady-decay-20261224-001/native
+        - detached-arm-system-id-20261222-retry1/native
+    action_coverage:
+      actual:
+        negative: 4
+        positive: 4
+      threshold:
+        minimum_occupied_nonzero_bins_per_sign: 3
+        minimum_windows_per_sign_bin: 25
+      passed: true
+      window_counts_by_sign_bin:
+        negative:low: 1695
+        negative:medium: 19910
+        negative:high: 12500
+        negative:very-high: 6075
+        positive:low: 1738
+        positive:medium: 19910
+        positive:high: 12500
+        positive:very-high: 6075
+      required_for_regime: false
+    measured_voltage_sequence_fraction:
+      actual: null
+      threshold: 0.9
+      passed: false
+      unavailable_reason: only-initial-boundary-provenance-was-annotated
+      diagnostic_initial_boundary_fraction: 1.0
+    initial_voltage_bins:
+      actual: 4
+      threshold: 3
+      passed: true
+      diagnostic_only: true
+      occupied_half_volt_bin_indices:
+      - 14
+      - 15
+      - 16
+      - 17
+    group_p99_timing_error_ns:
+      actual: 181105
+      threshold: 500000
+      passed: true
+      values_by_group:
+        detached-arm-breakaway-20261222-v1/native: 178811
+        detached-arm-breakaway-20261222-v3/native: 168609
+        detached-arm-steady-decay-20261224-001/native: 181105
+        detached-arm-system-id-20261222-retry1/native: 177782
+      failing_group_ids: []
+      percentile_method: nearest-rank
+    maximum_missing_required_fraction_per_group:
+      actual: null
+      threshold: 0.01
+      passed: false
+      unavailable_reason: WS03-has-field-counts-but-not-exact-invalid-required-sample-counts-by-group
+    physical_parameter_binding:
+      actual: false
+      threshold: true
+      passed: false
+      provenance_counts:
+        unavailable: 525243
+    independent_validation:
+      actual: 0
+      threshold: 1
+      passed: false
+      group_ids: []
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - voltage-provenance
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-detached
+    outputs:
+    - pendulum_position_rad
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id001
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - voltage-provenance
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-detached
+    outputs:
+    - arm_velocity_rad_s
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id001
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - voltage-provenance
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-detached
+    outputs:
+    - pendulum_velocity_rad_s
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id001
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - voltage-provenance
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-detached
+    outputs:
+    - arm_count_delta
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: no-independent-validation
+  evidence: *id001
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - voltage-provenance
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-detached
+    outputs:
+    - pendulum_adc_delta
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: no-independent-validation
+  evidence: *id001
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - voltage-provenance
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-detached
+    outputs:
+    - arm_position_rad
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: &id002
+    independent_groups:
+      actual: 4
+      threshold: 5
+      passed: false
+      group_ids:
+      - detached-arm-breakaway-20261222-v1/native
+      - detached-arm-breakaway-20261222-v3/native
+      - detached-arm-steady-decay-20261224-001/native
+      - detached-arm-system-id-20261222-retry1/native
+    nonoverlapping_windows:
+      actual: 26145
+      threshold: 100
+      passed: true
+      counts_by_group:
+        detached-arm-breakaway-20261222-v1/native: 538
+        detached-arm-breakaway-20261222-v3/native: 2868
+        detached-arm-steady-decay-20261224-001/native: 15536
+        detached-arm-system-id-20261222-retry1/native: 7203
+    direction_groups:
+      actual:
+        negative: 4
+        positive: 4
+      threshold: 2
+      passed: true
+      group_ids_by_direction:
+        negative:
+        - detached-arm-breakaway-20261222-v1/native
+        - detached-arm-breakaway-20261222-v3/native
+        - detached-arm-steady-decay-20261224-001/native
+        - detached-arm-system-id-20261222-retry1/native
+        positive:
+        - detached-arm-breakaway-20261222-v1/native
+        - detached-arm-breakaway-20261222-v3/native
+        - detached-arm-steady-decay-20261224-001/native
+        - detached-arm-system-id-20261222-retry1/native
+    action_coverage:
+      actual:
+        negative: 4
+        positive: 4
+      threshold:
+        minimum_occupied_nonzero_bins_per_sign: 3
+        minimum_windows_per_sign_bin: 25
+      passed: true
+      window_counts_by_sign_bin:
+        negative:low: 87
+        negative:medium: 988
+        negative:high: 622
+        negative:very-high: 301
+        positive:low: 88
+        positive:medium: 988
+        positive:high: 623
+        positive:very-high: 301
+      required_for_regime: false
+    measured_voltage_sequence_fraction:
+      actual: null
+      threshold: 0.9
+      passed: false
+      unavailable_reason: only-initial-boundary-provenance-was-annotated
+      diagnostic_initial_boundary_fraction: 1.0
+    initial_voltage_bins:
+      actual: 4
+      threshold: 3
+      passed: true
+      diagnostic_only: true
+      occupied_half_volt_bin_indices:
+      - 14
+      - 15
+      - 16
+      - 17
+    group_p99_timing_error_ns:
+      actual: 181105
+      threshold: 500000
+      passed: true
+      values_by_group:
+        detached-arm-breakaway-20261222-v1/native: 178811
+        detached-arm-breakaway-20261222-v3/native: 168609
+        detached-arm-steady-decay-20261224-001/native: 181105
+        detached-arm-system-id-20261222-retry1/native: 177782
+      failing_group_ids: []
+      percentile_method: nearest-rank
+    maximum_missing_required_fraction_per_group:
+      actual: null
+      threshold: 0.01
+      passed: false
+      unavailable_reason: WS03-has-field-counts-but-not-exact-invalid-required-sample-counts-by-group
+    physical_parameter_binding:
+      actual: false
+      threshold: true
+      passed: false
+      provenance_counts:
+        unavailable: 26145
+    independent_validation:
+      actual: 0
+      threshold: 1
+      passed: false
+      group_ids: []
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - voltage-provenance
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-detached
+    outputs:
+    - pendulum_position_rad
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id002
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - voltage-provenance
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-detached
+    outputs:
+    - arm_velocity_rad_s
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id002
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - voltage-provenance
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-detached
+    outputs:
+    - pendulum_velocity_rad_s
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id002
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - voltage-provenance
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-detached
+    outputs:
+    - arm_count_delta
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: no-independent-validation
+  evidence: *id002
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - voltage-provenance
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-detached
+    outputs:
+    - pendulum_adc_delta
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: no-independent-validation
+  evidence: *id002
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-restrained
+    outputs:
+    - arm_position_rad
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: &id003
+    independent_groups:
+      actual: 3
+      threshold: 5
+      passed: false
+      group_ids:
+      - manual-free-decay-locked-v1
+      - manual-free-decay-locked-v2
+      - manual-free-decay-locked-v3
+    nonoverlapping_windows:
+      actual: 15259
+      threshold: 100
+      passed: true
+      counts_by_group:
+        manual-free-decay-locked-v1: 5208
+        manual-free-decay-locked-v2: 5445
+        manual-free-decay-locked-v3: 4606
+    direction_groups:
+      actual:
+        negative: 0
+        positive: 0
+      threshold: 2
+      passed: false
+      group_ids_by_direction:
+        negative: []
+        positive: []
+    action_coverage:
+      actual:
+        negative: 0
+        positive: 0
+      threshold:
+        minimum_occupied_nonzero_bins_per_sign: 3
+        minimum_windows_per_sign_bin: 25
+      passed: true
+      window_counts_by_sign_bin:
+        negative:low: 0
+        negative:medium: 0
+        negative:high: 0
+        negative:very-high: 0
+        positive:low: 0
+        positive:medium: 0
+        positive:high: 0
+        positive:very-high: 0
+      required_for_regime: false
+    measured_voltage_sequence_fraction:
+      actual: null
+      threshold: 0.9
+      passed: false
+      unavailable_reason: only-initial-boundary-provenance-was-annotated
+      diagnostic_initial_boundary_fraction: 1.0
+    initial_voltage_bins:
+      actual: 1
+      threshold: 3
+      passed: false
+      diagnostic_only: true
+      occupied_half_volt_bin_indices:
+      - 0
+    group_p99_timing_error_ns:
+      actual: 184650
+      threshold: 500000
+      passed: true
+      values_by_group:
+        manual-free-decay-locked-v1: 167372
+        manual-free-decay-locked-v2: 184650
+        manual-free-decay-locked-v3: 184628
+      failing_group_ids: []
+      percentile_method: nearest-rank
+    maximum_missing_required_fraction_per_group:
+      actual: null
+      threshold: 0.01
+      passed: false
+      unavailable_reason: WS03-has-field-counts-but-not-exact-invalid-required-sample-counts-by-group
+    physical_parameter_binding:
+      actual: false
+      threshold: true
+      passed: false
+      provenance_counts:
+        unavailable: 15259
+    independent_validation:
+      actual: 0
+      threshold: 1
+      passed: false
+      group_ids: []
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-restrained
+    outputs:
+    - pendulum_position_rad
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id003
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-restrained
+    outputs:
+    - arm_velocity_rad_s
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id003
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-restrained
+    outputs:
+    - pendulum_velocity_rad_s
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id003
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-restrained
+    outputs:
+    - arm_count_delta
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: no-independent-validation
+  evidence: *id003
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-restrained
+    outputs:
+    - pendulum_adc_delta
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: no-independent-validation
+  evidence: *id003
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-restrained
+    outputs:
+    - arm_position_rad
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: &id004
+    independent_groups:
+      actual: 3
+      threshold: 5
+      passed: false
+      group_ids:
+      - manual-free-decay-locked-v1
+      - manual-free-decay-locked-v2
+      - manual-free-decay-locked-v3
+    nonoverlapping_windows:
+      actual: 762
+      threshold: 100
+      passed: true
+      counts_by_group:
+        manual-free-decay-locked-v1: 260
+        manual-free-decay-locked-v2: 272
+        manual-free-decay-locked-v3: 230
+    direction_groups:
+      actual:
+        negative: 0
+        positive: 0
+      threshold: 2
+      passed: false
+      group_ids_by_direction:
+        negative: []
+        positive: []
+    action_coverage:
+      actual:
+        negative: 0
+        positive: 0
+      threshold:
+        minimum_occupied_nonzero_bins_per_sign: 3
+        minimum_windows_per_sign_bin: 25
+      passed: true
+      window_counts_by_sign_bin:
+        negative:low: 0
+        negative:medium: 0
+        negative:high: 0
+        negative:very-high: 0
+        positive:low: 0
+        positive:medium: 0
+        positive:high: 0
+        positive:very-high: 0
+      required_for_regime: false
+    measured_voltage_sequence_fraction:
+      actual: null
+      threshold: 0.9
+      passed: false
+      unavailable_reason: only-initial-boundary-provenance-was-annotated
+      diagnostic_initial_boundary_fraction: 1.0
+    initial_voltage_bins:
+      actual: 1
+      threshold: 3
+      passed: false
+      diagnostic_only: true
+      occupied_half_volt_bin_indices:
+      - 0
+    group_p99_timing_error_ns:
+      actual: 184650
+      threshold: 500000
+      passed: true
+      values_by_group:
+        manual-free-decay-locked-v1: 167372
+        manual-free-decay-locked-v2: 184650
+        manual-free-decay-locked-v3: 184628
+      failing_group_ids: []
+      percentile_method: nearest-rank
+    maximum_missing_required_fraction_per_group:
+      actual: null
+      threshold: 0.01
+      passed: false
+      unavailable_reason: WS03-has-field-counts-but-not-exact-invalid-required-sample-counts-by-group
+    physical_parameter_binding:
+      actual: false
+      threshold: true
+      passed: false
+      provenance_counts:
+        unavailable: 762
+    independent_validation:
+      actual: 0
+      threshold: 1
+      passed: false
+      group_ids: []
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-restrained
+    outputs:
+    - pendulum_position_rad
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id004
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-restrained
+    outputs:
+    - arm_velocity_rad_s
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id004
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-restrained
+    outputs:
+    - pendulum_velocity_rad_s
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id004
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-restrained
+    outputs:
+    - arm_count_delta
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: no-independent-validation
+  evidence: *id004
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - missingness
+    - no-independent-validation
+    regime: motor-arm-characterization
+    plant_scope: pendulum-restrained
+    outputs:
+    - pendulum_adc_delta
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: no-independent-validation
+  evidence: *id004
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    regime: swing-up
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_position_rad
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: independent-validation
+  evidence: &id005
+    independent_groups:
+      actual: 2
+      threshold: 5
+      passed: false
+      group_ids:
+      - supervised-sensor-runtime-20261223
+      - supervised-sensor-runtime-final-20261223
+    nonoverlapping_windows:
+      actual: 379
+      threshold: 100
+      passed: true
+      counts_by_group:
+        supervised-sensor-runtime-20261223: 305
+        supervised-sensor-runtime-final-20261223: 74
+    direction_groups:
+      actual:
+        negative: 0
+        positive: 0
+      threshold: 2
+      passed: false
+      group_ids_by_direction:
+        negative: []
+        positive: []
+    action_coverage:
+      actual:
+        negative: 0
+        positive: 0
+      threshold:
+        minimum_occupied_nonzero_bins_per_sign: 3
+        minimum_windows_per_sign_bin: 25
+      passed: false
+      window_counts_by_sign_bin:
+        negative:low: 0
+        negative:medium: 0
+        negative:high: 0
+        negative:very-high: 0
+        positive:low: 0
+        positive:medium: 0
+        positive:high: 0
+        positive:very-high: 0
+      required_for_regime: true
+    measured_voltage_sequence_fraction:
+      actual: null
+      threshold: 0.9
+      passed: false
+      unavailable_reason: only-initial-boundary-provenance-was-annotated
+      diagnostic_initial_boundary_fraction: 1.0
+    initial_voltage_bins:
+      actual: 1
+      threshold: 3
+      passed: false
+      diagnostic_only: true
+      occupied_half_volt_bin_indices:
+      - 0
+    group_p99_timing_error_ns:
+      actual: 8731759727147
+      threshold: 500000
+      passed: false
+      values_by_group:
+        supervised-sensor-runtime-20261223: 8598539786041
+        supervised-sensor-runtime-final-20261223: 8731759727147
+      failing_group_ids:
+      - supervised-sensor-runtime-20261223
+      - supervised-sensor-runtime-final-20261223
+      percentile_method: nearest-rank
+    maximum_missing_required_fraction_per_group:
+      actual: null
+      threshold: 0.01
+      passed: false
+      unavailable_reason: WS03-has-field-counts-but-not-exact-invalid-required-sample-counts-by-group
+    physical_parameter_binding:
+      actual: false
+      threshold: true
+      passed: false
+      provenance_counts:
+        unavailable: 379
+    independent_validation:
+      actual: 1
+      threshold: 1
+      passed: true
+      group_ids:
+      - supervised-sensor-runtime-final-20261223
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    regime: swing-up
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_position_rad
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: independent-validation
+  evidence: *id005
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    regime: swing-up
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_velocity_rad_s
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: independent-validation
+  evidence: *id005
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    regime: swing-up
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_velocity_rad_s
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: independent-validation
+  evidence: *id005
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    regime: swing-up
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_count_delta
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: independent-validation
+  evidence: *id005
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    regime: swing-up
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_adc_delta
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: independent-validation
+  evidence: *id005
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    regime: swing-up
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_position_rad
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: independent-validation
+  evidence: &id006
+    independent_groups:
+      actual: 2
+      threshold: 5
+      passed: false
+      group_ids:
+      - supervised-sensor-runtime-20261223
+      - supervised-sensor-runtime-final-20261223
+    nonoverlapping_windows:
+      actual: 10
+      threshold: 100
+      passed: false
+      counts_by_group:
+        supervised-sensor-runtime-20261223: 9
+        supervised-sensor-runtime-final-20261223: 1
+    direction_groups:
+      actual:
+        negative: 0
+        positive: 0
+      threshold: 2
+      passed: false
+      group_ids_by_direction:
+        negative: []
+        positive: []
+    action_coverage:
+      actual:
+        negative: 0
+        positive: 0
+      threshold:
+        minimum_occupied_nonzero_bins_per_sign: 3
+        minimum_windows_per_sign_bin: 25
+      passed: false
+      window_counts_by_sign_bin:
+        negative:low: 0
+        negative:medium: 0
+        negative:high: 0
+        negative:very-high: 0
+        positive:low: 0
+        positive:medium: 0
+        positive:high: 0
+        positive:very-high: 0
+      required_for_regime: true
+    measured_voltage_sequence_fraction:
+      actual: null
+      threshold: 0.9
+      passed: false
+      unavailable_reason: only-initial-boundary-provenance-was-annotated
+      diagnostic_initial_boundary_fraction: 1.0
+    initial_voltage_bins:
+      actual: 1
+      threshold: 3
+      passed: false
+      diagnostic_only: true
+      occupied_half_volt_bin_indices:
+      - 0
+    group_p99_timing_error_ns:
+      actual: 8731759727147
+      threshold: 500000
+      passed: false
+      values_by_group:
+        supervised-sensor-runtime-20261223: 8598539786041
+        supervised-sensor-runtime-final-20261223: 8731759727147
+      failing_group_ids:
+      - supervised-sensor-runtime-20261223
+      - supervised-sensor-runtime-final-20261223
+      percentile_method: nearest-rank
+    maximum_missing_required_fraction_per_group:
+      actual: null
+      threshold: 0.01
+      passed: false
+      unavailable_reason: WS03-has-field-counts-but-not-exact-invalid-required-sample-counts-by-group
+    physical_parameter_binding:
+      actual: false
+      threshold: true
+      passed: false
+      provenance_counts:
+        unavailable: 10
+    independent_validation:
+      actual: 1
+      threshold: 1
+      passed: true
+      group_ids:
+      - supervised-sensor-runtime-final-20261223
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    regime: swing-up
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_position_rad
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: independent-validation
+  evidence: *id006
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    regime: swing-up
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_velocity_rad_s
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: independent-validation
+  evidence: *id006
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    regime: swing-up
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_velocity_rad_s
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: independent-validation
+  evidence: *id006
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    regime: swing-up
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_count_delta
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: independent-validation
+  evidence: *id006
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    regime: swing-up
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_adc_delta
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: independent-validation
+  evidence: *id006
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: capture
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_position_rad
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: &id007
+    independent_groups:
+      actual: 0
+      threshold: 5
+      passed: false
+      group_ids: []
+    nonoverlapping_windows:
+      actual: 0
+      threshold: 100
+      passed: false
+      counts_by_group: {}
+    direction_groups:
+      actual:
+        negative: 0
+        positive: 0
+      threshold: 2
+      passed: false
+      group_ids_by_direction:
+        negative: []
+        positive: []
+    action_coverage:
+      actual:
+        negative: 0
+        positive: 0
+      threshold:
+        minimum_occupied_nonzero_bins_per_sign: 3
+        minimum_windows_per_sign_bin: 25
+      passed: false
+      window_counts_by_sign_bin:
+        negative:low: 0
+        negative:medium: 0
+        negative:high: 0
+        negative:very-high: 0
+        positive:low: 0
+        positive:medium: 0
+        positive:high: 0
+        positive:very-high: 0
+      required_for_regime: true
+    measured_voltage_sequence_fraction:
+      actual: null
+      threshold: 0.9
+      passed: false
+      unavailable_reason: only-initial-boundary-provenance-was-annotated
+      diagnostic_initial_boundary_fraction: 0.0
+    initial_voltage_bins:
+      actual: 0
+      threshold: 3
+      passed: false
+      diagnostic_only: true
+      occupied_half_volt_bin_indices: []
+    group_p99_timing_error_ns:
+      actual: null
+      threshold: 500000
+      passed: false
+      values_by_group: {}
+      failing_group_ids: []
+      percentile_method: nearest-rank
+    maximum_missing_required_fraction_per_group:
+      actual: null
+      threshold: 0.01
+      passed: false
+      unavailable_reason: WS03-has-field-counts-but-not-exact-invalid-required-sample-counts-by-group
+    physical_parameter_binding:
+      actual: false
+      threshold: true
+      passed: false
+      provenance_counts: {}
+    independent_validation:
+      actual: 0
+      threshold: 1
+      passed: false
+      group_ids: []
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: capture
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_position_rad
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id007
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: capture
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_velocity_rad_s
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id007
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: capture
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_velocity_rad_s
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id007
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: capture
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_count_delta
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: no-independent-validation
+  evidence: *id007
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: capture
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_adc_delta
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: no-independent-validation
+  evidence: *id007
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: capture
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_position_rad
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: &id008
+    independent_groups:
+      actual: 0
+      threshold: 5
+      passed: false
+      group_ids: []
+    nonoverlapping_windows:
+      actual: 0
+      threshold: 100
+      passed: false
+      counts_by_group: {}
+    direction_groups:
+      actual:
+        negative: 0
+        positive: 0
+      threshold: 2
+      passed: false
+      group_ids_by_direction:
+        negative: []
+        positive: []
+    action_coverage:
+      actual:
+        negative: 0
+        positive: 0
+      threshold:
+        minimum_occupied_nonzero_bins_per_sign: 3
+        minimum_windows_per_sign_bin: 25
+      passed: false
+      window_counts_by_sign_bin:
+        negative:low: 0
+        negative:medium: 0
+        negative:high: 0
+        negative:very-high: 0
+        positive:low: 0
+        positive:medium: 0
+        positive:high: 0
+        positive:very-high: 0
+      required_for_regime: true
+    measured_voltage_sequence_fraction:
+      actual: null
+      threshold: 0.9
+      passed: false
+      unavailable_reason: only-initial-boundary-provenance-was-annotated
+      diagnostic_initial_boundary_fraction: 0.0
+    initial_voltage_bins:
+      actual: 0
+      threshold: 3
+      passed: false
+      diagnostic_only: true
+      occupied_half_volt_bin_indices: []
+    group_p99_timing_error_ns:
+      actual: null
+      threshold: 500000
+      passed: false
+      values_by_group: {}
+      failing_group_ids: []
+      percentile_method: nearest-rank
+    maximum_missing_required_fraction_per_group:
+      actual: null
+      threshold: 0.01
+      passed: false
+      unavailable_reason: WS03-has-field-counts-but-not-exact-invalid-required-sample-counts-by-group
+    physical_parameter_binding:
+      actual: false
+      threshold: true
+      passed: false
+      provenance_counts: {}
+    independent_validation:
+      actual: 0
+      threshold: 1
+      passed: false
+      group_ids: []
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: capture
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_position_rad
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id008
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: capture
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_velocity_rad_s
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id008
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: capture
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_velocity_rad_s
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id008
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: capture
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_count_delta
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: no-independent-validation
+  evidence: *id008
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - missing-action-coverage
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: capture
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_adc_delta
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: both-signs-three-nonzero-bins
+    direction_scope: negative-and-positive
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: no-independent-validation
+  evidence: *id008
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: balance
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_position_rad
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: &id009
+    independent_groups:
+      actual: 0
+      threshold: 5
+      passed: false
+      group_ids: []
+    nonoverlapping_windows:
+      actual: 0
+      threshold: 100
+      passed: false
+      counts_by_group: {}
+    direction_groups:
+      actual:
+        negative: 0
+        positive: 0
+      threshold: 2
+      passed: false
+      group_ids_by_direction:
+        negative: []
+        positive: []
+    action_coverage:
+      actual:
+        negative: 0
+        positive: 0
+      threshold:
+        minimum_occupied_nonzero_bins_per_sign: 3
+        minimum_windows_per_sign_bin: 25
+      passed: true
+      window_counts_by_sign_bin:
+        negative:low: 0
+        negative:medium: 0
+        negative:high: 0
+        negative:very-high: 0
+        positive:low: 0
+        positive:medium: 0
+        positive:high: 0
+        positive:very-high: 0
+      required_for_regime: false
+    measured_voltage_sequence_fraction:
+      actual: null
+      threshold: 0.9
+      passed: false
+      unavailable_reason: only-initial-boundary-provenance-was-annotated
+      diagnostic_initial_boundary_fraction: 0.0
+    initial_voltage_bins:
+      actual: 0
+      threshold: 3
+      passed: false
+      diagnostic_only: true
+      occupied_half_volt_bin_indices: []
+    group_p99_timing_error_ns:
+      actual: null
+      threshold: 500000
+      passed: false
+      values_by_group: {}
+      failing_group_ids: []
+      percentile_method: nearest-rank
+    maximum_missing_required_fraction_per_group:
+      actual: null
+      threshold: 0.01
+      passed: false
+      unavailable_reason: WS03-has-field-counts-but-not-exact-invalid-required-sample-counts-by-group
+    physical_parameter_binding:
+      actual: false
+      threshold: true
+      passed: false
+      provenance_counts: {}
+    independent_validation:
+      actual: 0
+      threshold: 1
+      passed: false
+      group_ids: []
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: balance
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_position_rad
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id009
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: balance
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_velocity_rad_s
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id009
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: balance
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_velocity_rad_s
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id009
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: balance
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_count_delta
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: no-independent-validation
+  evidence: *id009
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: balance
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_adc_delta
+    horizon: one-step-5ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: no-independent-validation
+  evidence: *id009
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: balance
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_position_rad
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: &id010
+    independent_groups:
+      actual: 0
+      threshold: 5
+      passed: false
+      group_ids: []
+    nonoverlapping_windows:
+      actual: 0
+      threshold: 100
+      passed: false
+      counts_by_group: {}
+    direction_groups:
+      actual:
+        negative: 0
+        positive: 0
+      threshold: 2
+      passed: false
+      group_ids_by_direction:
+        negative: []
+        positive: []
+    action_coverage:
+      actual:
+        negative: 0
+        positive: 0
+      threshold:
+        minimum_occupied_nonzero_bins_per_sign: 3
+        minimum_windows_per_sign_bin: 25
+      passed: true
+      window_counts_by_sign_bin:
+        negative:low: 0
+        negative:medium: 0
+        negative:high: 0
+        negative:very-high: 0
+        positive:low: 0
+        positive:medium: 0
+        positive:high: 0
+        positive:very-high: 0
+      required_for_regime: false
+    measured_voltage_sequence_fraction:
+      actual: null
+      threshold: 0.9
+      passed: false
+      unavailable_reason: only-initial-boundary-provenance-was-annotated
+      diagnostic_initial_boundary_fraction: 0.0
+    initial_voltage_bins:
+      actual: 0
+      threshold: 3
+      passed: false
+      diagnostic_only: true
+      occupied_half_volt_bin_indices: []
+    group_p99_timing_error_ns:
+      actual: null
+      threshold: 500000
+      passed: false
+      values_by_group: {}
+      failing_group_ids: []
+      percentile_method: nearest-rank
+    maximum_missing_required_fraction_per_group:
+      actual: null
+      threshold: 0.01
+      passed: false
+      unavailable_reason: WS03-has-field-counts-but-not-exact-invalid-required-sample-counts-by-group
+    physical_parameter_binding:
+      actual: false
+      threshold: true
+      passed: false
+      provenance_counts: {}
+    independent_validation:
+      actual: 0
+      threshold: 1
+      passed: false
+      group_ids: []
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: balance
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_position_rad
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id010
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: balance
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_velocity_rad_s
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id010
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: balance
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_velocity_rad_s
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: calibrated-si
+    validation_availability: no-independent-validation
+  evidence: *id010
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: balance
+    plant_scope: pendulum-attached
+    outputs:
+    - arm_count_delta
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: no-independent-validation
+  evidence: *id010
+- decision:
+    status: failed
+    failure_codes:
+    - missing-causal-input
+    - insufficient-groups
+    - insufficient-windows
+    - missing-direction
+    - voltage-provenance
+    - voltage-coverage
+    - calibration-absent
+    - timing-quality
+    - missingness
+    - no-independent-validation
+    regime: balance
+    plant_scope: pendulum-attached
+    outputs:
+    - pendulum_adc_delta
+    horizon: short-horizon-100ms
+    voltage_scope: fixed-or-assumed-voltage
+    action_scope: zero-only
+    direction_scope: none
+    calibration_scope: uncalibrated-raw-coordinate-only
+    validation_availability: no-independent-validation
+  evidence: *id010
+restricted_passing_tuples: []
+ws04_result: no-qualified-or-reduced-tuples
+nonclaims:
+- window volume does not establish independent excitation or identifiability
+- no existing inspected group is an untouched holdout
+- this result does not evaluate neural residual improvement
+input_sha256:
+  protocol: 3649e4bbf74aaef6cd1f0254c7cc05911ff8e03391fd57d6dc744d221f7323a3
+  audit: 2e86ab891997cd1fc8533426c4a78f6c291e6a681a69d3f4673020145e9fad4b

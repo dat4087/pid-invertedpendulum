@@ -1,6 +1,6 @@
 # S002.WS04 — Coverage and qualification decision
 
-Status: `Planned`
+Status: `Completed`
 
 ## Agent prompt
 
@@ -47,4 +47,17 @@ fit/development/validation/excluded, never holdout, with no group spanning roles
 YAML and report agree; negative evidence remains visible. Threshold passage does not
 prove identifiability or neural improvement. Handoff lists failures and exact
 restricted passing tuples; WS05 may not reinterpret them.
+
+## Completion evidence
+
+- Evaluated five exact regime/plant scopes, two horizons, and six output coordinates
+  as 60 protocol-valid decision tuples.
+- Found no qualified or reduced passing tuple; unavailable evidence was failed, not
+  inferred from initial samples or unrelated repository configuration.
+- Assigned every existing related group exactly one deterministic
+  fit/development/validation/excluded role; none is holdout.
+- Retained arithmetic group, window, direction, action, voltage, timing,
+  missingness, calibration, causal-input, and validation evidence with every tuple.
+- Added maintained adverse tests and documented conclusions and nonclaims in
+  `docs/data/S002_COVERAGE_REPORT.md`.
 
