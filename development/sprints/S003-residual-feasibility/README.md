@@ -16,9 +16,13 @@ pipeline completion from scientific support and preserve negative results.
 
 ## Entry gate
 
-S002 must return `DatasetQualified` or `QualifiedForReducedRegimes`, with reviewed
-splits, annotations, suitability report, and residual-relevant signals. A reduced
-disposition narrows S003 before its training recipe is frozen.
+S002 returned `DataInsufficient`, so physical S003 claims remain blocked. S006 and
+its acquisition successors must produce reviewed calibration/parameter identities,
+qualified fit/development and validation evidence, and sealed holdouts. A later
+reviewed qualification may return `DatasetQualified` or
+`QualifiedForReducedRegimes`; a reduced disposition narrows S003 before its
+training recipe is frozen. Software-only pipeline work may use synthetic fixtures
+but cannot satisfy this physical entry gate.
 
 ## Provisional work areas
 
@@ -58,4 +62,4 @@ No outcome promotes a model to closed-loop or Blue use.
 
 Exact feature availability, qualified regimes, sample counts, split/group structure,
 architecture size, metrics, thresholds, and artifact storage must be revised from
-S002 evidence before workstreams are delegated.
+reviewed S006 and successor-acquisition evidence before workstreams are delegated.

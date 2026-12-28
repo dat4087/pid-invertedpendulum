@@ -37,7 +37,8 @@ learning, not necessarily a conventional PINN trained on equation residuals.
 | --- | --- | --- | --- |
 | [S001](S001-modeling-dataset-backends/README.md) | Reproducible contracts and interoperability smoke path | Fully specified | None |
 | [S002](S002-physical-dataset-qualification/README.md) | Dataset suitability and experiment/holdout plan | Executable specification | S001 plus reproducible physical inputs |
-| [S003](S003-residual-feasibility/README.md) | PyTorch physics-plus-residual feasibility | Provisional scientific protocol | S002 qualified data or approved reduced scope |
+| [S006](S006-calibration-motor-acquisition/README.md) | Calibration and motor/arm dataset foundation | Executable specification | S002 `DataInsufficient` disposition and reviewed acquisition plan |
+| [S003](S003-residual-feasibility/README.md) | PyTorch physics-plus-residual feasibility | Provisional scientific protocol | S006 plus successor acquisitions produce reviewed qualified data or approved reduced scope |
 | [S004](S004-compute-scaling/README.md) | CPU, PyTorch/MPS, and time-boxed Mojo/MAX comparison | Provisional benchmark boundary | S003 fixed model/workload |
 | [S005](S005-integrated-decision/README.md) | Integrated recommendation and next-stage disposition | Outcome-level | Reviewed S001–S004 evidence |
 
@@ -47,11 +48,14 @@ learning, not necessarily a conventional PINN trained on equation residuals.
 2. S002 returns `DatasetQualified`, `QualifiedForReducedRegimes`, or
    `DataInsufficient`. Insufficient data produces a reviewed collection plan and
    pauses S003 rather than encouraging synthetic substitution.
-3. S003 separates pipeline completion from scientific support. A negative result is
+3. S006 executes the calibration and motor/arm fit-development foundation required
+   by S002. Later acquisition work must still qualify attached dynamics and preserve
+   validation/holdout custody before physical S003 claims begin.
+4. S003 separates pipeline completion from scientific support. A negative result is
    retained evidence and does not trigger architecture search inside S003.
-4. S004 compares compute paths only on the fixed S003 problem. Mojo/MAX is
+5. S004 compares compute paths only on the fixed S003 problem. Mojo/MAX is
    time-boxed and may be rejected without blocking the program.
-5. S005 recommends continuation, targeted collection, model revision,
+6. S005 recommends continuation, targeted collection, model revision,
    infrastructure adoption, or termination.
 
 ## Cross-sprint invariants

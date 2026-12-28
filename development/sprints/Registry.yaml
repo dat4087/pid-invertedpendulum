@@ -1,5 +1,5 @@
 schema_version: 1
-next_id: S006
+next_id: S007
 sprints:
   - id: S001
     title: Reproducible model-learning foundations
@@ -24,5 +24,10 @@ sprints:
   - id: S005
     title: Integrated evaluation and next-platform decision
     path: development/sprints/S005-integrated-decision/README.md
+    owner_role: Project owner
+    status: Planned
+  - id: S006
+    title: Calibration and motor/arm dataset foundation
+    path: development/sprints/S006-calibration-motor-acquisition/README.md
     owner_role: Project owner
     status: Planned
