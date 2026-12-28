@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dataset_qualification.schema.json",
+  "title": "S002 physical dataset qualification protocol",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "protocol_id", "protocol_revision", "status", "s001_boundary", "state_contract", "prediction_horizons", "allowed_provenance", "required_semantics", "target_contract", "history_contract", "physical_parameter_contract", "calibration_bindings", "regimes", "window_rules", "quality_thresholds", "action_coverage", "voltage_coverage", "calibration", "grouping_and_splits", "calculation_rules", "decisions"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "protocol_id": {"const": "s002-physical-dataset-qualification-v1"},
+    "protocol_revision": {"const": 1},
+    "status": {"enum": ["candidate", "frozen", "superseded"]},
+    "s001_boundary": {"$ref": "#/$defs/s001Boundary"},
+    "state_contract": {"$ref": "#/$defs/stateContract"},
+    "prediction_horizons": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/horizon"}},
+    "allowed_provenance": {"type": "array", "uniqueItems": true, "items": {"enum": ["measured", "applied", "commanded", "estimated", "derived", "assumed", "unavailable"]}},
+    "required_semantics": {"type": "object", "additionalProperties": false, "required": ["causal_inputs", "targets", "full_claim_input_provenance"], "properties": {"causal_inputs": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "targets": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "full_claim_input_provenance": {"type": "object"}}},
+    "target_contract": {"type": "object"},
+    "history_contract": {"type": "object"},
+    "physical_parameter_contract": {"type": "object"},
+    "calibration_bindings": {"type": "object"},
+    "regimes": {"type": "object", "required": ["annotation_precedence", "invalid", "motor-arm-characterization", "balance", "capture", "swing-up"]},
+    "window_rules": {"type": "object", "additionalProperties": false, "required": ["nominal_period_s", "no_cross", "maximum_gap_periods", "interpolation_allowed", "overlap_allowed_for_coverage_counts", "stable_selection_order", "regime_assignment", "regime_crossing", "invalidity_scope"], "properties": {"nominal_period_s": {"type": "number", "exclusiveMinimum": 0}, "no_cross": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "maximum_gap_periods": {"type": "integer", "minimum": 0}, "interpolation_allowed": {"type": "boolean"}, "overlap_allowed_for_coverage_counts": {"type": "boolean"}, "stable_selection_order": {"type": "array", "items": {"type": "string"}}, "regime_assignment": {"type": "string"}, "regime_crossing": {"type": "string"}, "invalidity_scope": {"type": "string"}}},
+    "quality_thresholds": {"type": "object", "additionalProperties": false, "required": ["maximum_missing_required_fraction_per_group", "maximum_p99_absolute_timing_error_s", "minimum_independent_groups_per_claim", "minimum_nonoverlapping_windows_per_regime_horizon", "minimum_groups_per_required_direction"], "properties": {"maximum_missing_required_fraction_per_group": {"type": "number", "minimum": 0, "maximum": 1}, "maximum_p99_absolute_timing_error_s": {"type": "number", "minimum": 0}, "minimum_independent_groups_per_claim": {"type": "integer", "minimum": 1}, "minimum_nonoverlapping_windows_per_regime_horizon": {"type": "integer", "minimum": 1}, "minimum_groups_per_required_direction": {"type": "integer", "minimum": 1}}},
+    "action_coverage": {"type": "object", "required": ["absolute_duty_bins", "full_dynamic_claim_regimes", "required_signs", "minimum_occupied_nonzero_bins_per_sign", "minimum_windows_per_required_sign_bin"]},
+    "voltage_coverage": {"type": "object", "additionalProperties": false, "required": ["measured_window_fraction", "bin_width_v", "minimum_occupied_bins", "bin_origin_v", "edge_rule", "reduced_scope_without_threshold"], "properties": {"measured_window_fraction": {"type": "number", "minimum": 0, "maximum": 1}, "bin_width_v": {"type": "number", "exclusiveMinimum": 0}, "minimum_occupied_bins": {"type": "integer", "minimum": 1}, "bin_origin_v": {"type": "number"}, "edge_rule": {"type": "string"}, "reduced_scope_without_threshold": {"type": "string"}}},
+    "calibration": {"type": "object", "additionalProperties": false, "required": ["required_for_physical_coordinate_claim", "reduced_scope_without_identity"], "properties": {"required_for_physical_coordinate_claim": {"type": "boolean"}, "reduced_scope_without_identity": {"type": "string"}}},
+    "grouping_and_splits": {"type": "object", "required": ["indivisible_unit", "existing_inspection_state", "permitted_existing_roles", "prohibited_existing_roles", "assignment_seed", "minimum_qualifying_groups_for_validation", "minimum_validation_groups"]},
+    "calculation_rules": {"type": "object"},
+    "decisions": {"type": "object", "required": ["statuses", "sprint_dispositions", "manual_borderline_action", "reduced_claim_dimensions", "failure_codes"]}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "s001Boundary": {"type": "object", "additionalProperties": false, "required": ["reviewed_commit", "source_count", "related_group_count", "retained_sources_sha256", "frozen_inputs"], "properties": {"reviewed_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"}, "source_count": {"const": 401}, "related_group_count": {"const": 23}, "retained_sources_sha256": {"$ref": "#/$defs/sha256"}, "frozen_inputs": {"type": "object", "minProperties": 1, "propertyNames": {"type": "string", "minLength": 1}, "additionalProperties": {"$ref": "#/$defs/sha256"}}}},
+    "stateContract": {"type": "object", "additionalProperties": false, "required": ["order", "units", "upright_pendulum_angle_rad"], "properties": {"order": {"const": ["arm_position_rad", "pendulum_position_rad", "arm_velocity_rad_s", "pendulum_velocity_rad_s"]}, "units": {"const": ["rad", "rad", "rad/s", "rad/s"]}, "upright_pendulum_angle_rad": {"type": "number"}}},
+    "horizon": {"type": "object", "additionalProperties": false, "required": ["horizon_id", "interval_count", "duration_s"], "properties": {"horizon_id": {"type": "string"}, "interval_count": {"type": "integer", "minimum": 1}, "duration_s": {"type": "number", "exclusiveMinimum": 0}}}
+  }
+}

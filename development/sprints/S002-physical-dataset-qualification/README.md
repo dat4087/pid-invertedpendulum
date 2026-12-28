@@ -1,6 +1,6 @@
 # S002 — Physical dataset qualification
 
-Status: `Planned`
+Status: `InProgress`
 
 Specification maturity: `Executable`
 
@@ -17,10 +17,10 @@ qualification, and experiment plan through `S002.WS06`
 
 ## Authorization status
 
-Planning and repository-document updates are authorized. Dataset retrieval, physical
-data analysis, derived-data generation, implementation, destructive action,
-hardware operation, dependency installation, external mutation, commit, push, and
-publication remain separately authorized. This plan does not grant those authorities.
+Planning, implementation, repository writes, and read-only analysis within S002 are
+authorized. Hardware operation, destructive action, dependency installation,
+external archive mutation, commit, push, and publication remain separately
+authorized. This plan does not grant those authorities.
 
 ## Objective and user value
 
@@ -155,8 +155,8 @@ regime outcomes. Later workstreams cannot weaken the reviewed thresholds.
 
 | ID | Specification | Depends on | Owned paths | Status |
 | --- | --- | --- | --- | --- |
-| `S002.WS01` | [`workstreams/WS01-qualification-protocol.md`](workstreams/WS01-qualification-protocol.md) | S001 | protocol/schema/tests | Planned |
-| `S002.WS02` | [`workstreams/WS02-protocol-freeze-review.md`](workstreams/WS02-protocol-freeze-review.md) | WS01 | protocol review | Planned |
+| `S002.WS01` | [`workstreams/WS01-qualification-protocol.md`](workstreams/WS01-qualification-protocol.md) | S001 | protocol/schema/tests | Completed |
+| `S002.WS02` | [`workstreams/WS02-protocol-freeze-review.md`](workstreams/WS02-protocol-freeze-review.md) | WS01 | protocol review | Completed |
 | `S002.WS03` | [`workstreams/WS03-signal-annotation.md`](workstreams/WS03-signal-annotation.md) | WS02 | audit/annotation/derived manifest | Planned |
 | `S002.WS04` | [`workstreams/WS04-coverage-qualification.md`](workstreams/WS04-coverage-qualification.md) | WS03 | qualification analysis/report | Planned |
 | `S002.WS05` | [`workstreams/WS05-experiment-holdout-plan.md`](workstreams/WS05-experiment-holdout-plan.md) | WS04 | experiment plan/integration | Planned |

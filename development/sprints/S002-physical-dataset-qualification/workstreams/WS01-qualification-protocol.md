@@ -1,6 +1,6 @@
 # S002.WS01 — Qualification protocol and rubric
 
-Status: `Planned`
+Status: `Completed`
 
 ## Agent prompt
 

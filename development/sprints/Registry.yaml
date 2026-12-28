@@ -10,7 +10,7 @@ sprints:
     title: Physical dataset qualification
     path: development/sprints/S002-physical-dataset-qualification/README.md
     owner_role: Project owner
-    status: Planned
+    status: InProgress
   - id: S003
     title: Physics-plus-residual feasibility
     path: development/sprints/S003-residual-feasibility/README.md

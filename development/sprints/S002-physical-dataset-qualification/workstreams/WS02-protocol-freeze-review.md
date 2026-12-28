@@ -1,6 +1,6 @@
 # S002.WS02 — Independent protocol-freeze review
 
-Status: `Planned`
+Status: `Completed`
 
 ## Agent prompt
 

@@ -1,0 +1,151 @@
+schema_version: 1
+protocol_id: s002-physical-dataset-qualification-v1
+protocol_revision: 1
+status: frozen
+s001_boundary:
+  reviewed_commit: b63415f5a56e0a3c99ac4a875564c6b96a8fd949
+  source_count: 401
+  related_group_count: 23
+  retained_sources_sha256: ef01398b78bf77b4438ee19c378bbecc7ba5fbbba68084aef841da4b681edee0
+  frozen_inputs:
+    config/datasets/existing_results.yaml: 355752e246b7b665b83f781cb836c56a4a4ec37b9924ac61f142313ac6de845e
+    config/datasets/source_archive.yaml: e4f89eaf95ba274ee665a3b0656e7992601cc3b609994aa467a11f0b82ec6341
+    config/datasets/source_inventory.yaml: f06b12158358d9d3ad8269695153eb2ea6272b3508b2b172d519a4c12f0a2b15
+    config/schemas/dataset_manifest.schema.json: 97543a65974890710b7d15d93b444c11ff1fa34013fd3b9db16bda578d01bcc1
+    config/schemas/experiment_run.schema.json: 614059913b79bc5cdb196ce45546ce353a2de99f5ed4dadbe39d9abf1f6f186b
+    docs/contracts/ROLLOUT_BACKEND_CONTRACT.md: e622bceb3c0d1397bb8151c1d48d987fe8eb45621902a130c7ab410bac29c4bf
+state_contract:
+  order: [arm_position_rad, pendulum_position_rad, arm_velocity_rad_s, pendulum_velocity_rad_s]
+  units: [rad, rad, rad/s, rad/s]
+  upright_pendulum_angle_rad: 3.141592653589793
+prediction_horizons:
+  - horizon_id: one-step-5ms
+    interval_count: 1
+    duration_s: 0.005
+  - horizon_id: short-horizon-100ms
+    interval_count: 20
+    duration_s: 0.1
+allowed_provenance: [measured, applied, commanded, estimated, derived, assumed, unavailable]
+required_semantics:
+  causal_inputs: [initial_state_history, state_validity_history, motor_action_sequence, bridge_mode_sequence, battery_voltage_sequence, physical_parameters]
+  targets: [arm_position_rad, pendulum_position_rad, arm_velocity_rad_s, pendulum_velocity_rad_s]
+  full_claim_input_provenance:
+    initial_state_history: [measured, derived]
+    state_validity_history: [measured, derived]
+    motor_action_sequence: [applied]
+    bridge_mode_sequence: [applied]
+    battery_voltage_sequence: [measured]
+    physical_parameters: [measured, derived]
+target_contract:
+  representation: absolute-future-state
+  equation: target[k]=state_at_initial_boundary_plus_k_intervals
+  endpoint_included: true
+  units: [rad, rad, rad/s, rad/s]
+  angle_storage: continuous-unwrapped
+history_contract:
+  sample_count: 5
+  sample_period_s: 0.005
+  includes_initial_boundary: true
+  ordering: oldest-to-newest
+  padding: forbidden
+  no_cross: [source, related_group, reset, invalid_interval]
+physical_parameter_contract:
+  provenance: [measured, derived]
+  fields: [arm_inertia_kg_m2, pendulum_mass_kg, arm_radius_m, pendulum_com_m, pendulum_length_m, pendulum_pivot_inertia_kg_m2, arm_viscous_friction_n_m_s, pendulum_viscous_friction_n_m_s, pendulum_coulomb_friction_n_m, pendulum_coulomb_smoothing_rad_s, gravity_m_s2, pendulum_coordinate_sign, resistance_ohm, torque_constant_n_m_a, back_emf_v_s_rad, reduction_ratio, driver_resistance_ohm, brake_resistance_ohm]
+  bus_voltage_excluded_reason: time-varying sequence input
+calibration_bindings:
+  arm_position_rad: arm-encoder-counts-to-radians
+  pendulum_position_rad: pendulum-adc-to-continuous-radians
+  arm_velocity_rad_s: derived-from-calibrated-arm-position
+  pendulum_velocity_rad_s: derived-from-calibrated-pendulum-position
+  uncalibrated_permitted_targets: [arm_count_delta, pendulum_adc_delta]
+regimes:
+  annotation_precedence: [invalid, motor-arm-characterization, balance, capture, swing-up]
+  invalid:
+    disposition: exclude-with-lineage
+  motor-arm-characterization:
+    permitted_plant_scopes: [pendulum-detached, pendulum-restrained]
+    scope_must_be_recorded: true
+  balance:
+    minimum_abs_upright_error_rad: 0.0
+    maximum_abs_upright_error_rad: 0.2617993877991494
+    lower_inclusive: true
+    upper_inclusive: true
+  capture:
+    minimum_abs_upright_error_rad: 0.2617993877991494
+    maximum_abs_upright_error_rad: 0.7853981633974483
+    lower_inclusive: false
+    upper_inclusive: true
+  swing-up:
+    minimum_abs_upright_error_rad: 0.7853981633974483
+    maximum_abs_upright_error_rad: 3.141592653589793
+    lower_inclusive: false
+    upper_inclusive: true
+window_rules:
+  nominal_period_s: 0.005
+  no_cross: [source, related_group, reset, invalid_interval]
+  maximum_gap_periods: 1
+  interpolation_allowed: false
+  overlap_allowed_for_coverage_counts: false
+  stable_selection_order: [related_group_id, source_id, initial_record_index, horizon_interval_count]
+  regime_assignment: initial-boundary
+  regime_crossing: retain-in-initial-regime-and-label-crossing
+  invalidity_scope: history-and-complete-prediction-horizon
+quality_thresholds:
+  maximum_missing_required_fraction_per_group: 0.01
+  maximum_p99_absolute_timing_error_s: 0.0005
+  minimum_independent_groups_per_claim: 5
+  minimum_nonoverlapping_windows_per_regime_horizon: 100
+  minimum_groups_per_required_direction: 2
+action_coverage:
+  absolute_duty_bins:
+    - {bin_id: zero, minimum: 0.0, maximum: 0.0, lower_inclusive: true, upper_inclusive: true}
+    - {bin_id: low, minimum: 0.0, maximum: 0.15, lower_inclusive: false, upper_inclusive: false}
+    - {bin_id: medium, minimum: 0.15, maximum: 0.35, lower_inclusive: true, upper_inclusive: false}
+    - {bin_id: high, minimum: 0.35, maximum: 0.60, lower_inclusive: true, upper_inclusive: false}
+    - {bin_id: very-high, minimum: 0.60, maximum: 1.0, lower_inclusive: true, upper_inclusive: true}
+  full_dynamic_claim_regimes: [swing-up, capture]
+  required_signs: [negative, positive]
+  minimum_occupied_nonzero_bins_per_sign: 3
+  minimum_windows_per_required_sign_bin: 25
+  direction_definition: sign-of-applied-duty
+  zero_direction_threshold: exact-zero
+voltage_coverage:
+  measured_window_fraction: 0.90
+  bin_width_v: 0.5
+  minimum_occupied_bins: 3
+  bin_origin_v: 0.0
+  edge_rule: lower-inclusive-upper-exclusive-except-final
+  reduced_scope_without_threshold: fixed-or-assumed-voltage
+calibration:
+  required_for_physical_coordinate_claim: true
+  reduced_scope_without_identity: uncalibrated-raw-coordinate-only
+grouping_and_splits:
+  indivisible_unit: related_acquisition_group
+  existing_inspection_state: inspected
+  permitted_existing_roles: [fit, development, validation, excluded]
+  prohibited_existing_roles: [holdout]
+  assignment_seed: 2002
+  minimum_qualifying_groups_for_validation: 6
+  minimum_validation_groups: 1
+  assignment_algorithm: sha256-seed-plus-group-id-ascending
+  assignment_algorithm_detail: score=unsigned-big-endian-sha256(utf8(seed:group_id));sort=(score,group_id);if-count>=6-first-validation-next-development-rest-fit;otherwise-first-development-rest-fit
+  role_order: [validation, development, fit]
+  development_groups_when_six_or_more: 1
+  validation_groups_when_six_or_more: 1
+calculation_rules:
+  direction_counts_use: applied-duty-at-window-initial-boundary
+  missing_fraction_numerator: missing-or-invalid-required-samples
+  missing_fraction_denominator: scheduled-required-sample-slots
+  timing_reference: scheduled-monotonic-release-time
+  timing_error: absolute-sample-time-minus-scheduled-time
+  percentile_method: nearest-rank
+  voltage_bin_index: floor((measured_voltage_v-bin_origin_v)/bin_width_v)
+  nonoverlapping_window_selection: greedy-stable-order-earliest-first
+decisions:
+  statuses: [qualified, reduced, failed]
+  sprint_dispositions: [DatasetQualified, QualifiedForReducedRegimes, DataInsufficient]
+  manual_borderline_action: protocol-amendment-or-exclusion
+  reduced_claim_dimensions: [regime, plant_scope, outputs, horizon, voltage_scope, action_scope, direction_scope, calibration_scope, validation_availability]
+  failure_codes: [missing-causal-input, insufficient-groups, insufficient-windows, missing-direction, missing-action-coverage, voltage-provenance, voltage-coverage, calibration-absent, timing-quality, missingness, no-independent-validation, unsupported-reader, invalid-lineage]
+

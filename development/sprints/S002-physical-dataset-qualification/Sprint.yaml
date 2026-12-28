@@ -1,7 +1,7 @@
 schema_version: 1
 sprint_id: S002
 title: Physical dataset qualification
-status: Planned
+status: InProgress
 specification_maturity: Executable
 owner_role: Project owner
 integration_owner: S002.WS05
@@ -9,11 +9,11 @@ workstreams:
   - id: S002.WS01
     specification: workstreams/WS01-qualification-protocol.md
     depends_on: [S001]
-    status: Planned
+    status: Completed
   - id: S002.WS02
     specification: workstreams/WS02-protocol-freeze-review.md
     depends_on: [S002.WS01]
-    status: Planned
+    status: Completed
   - id: S002.WS03
     specification: workstreams/WS03-signal-annotation.md
     depends_on: [S002.WS02]
