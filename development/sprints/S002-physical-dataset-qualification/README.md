@@ -157,7 +157,7 @@ regime outcomes. Later workstreams cannot weaken the reviewed thresholds.
 | --- | --- | --- | --- | --- |
 | `S002.WS01` | [`workstreams/WS01-qualification-protocol.md`](workstreams/WS01-qualification-protocol.md) | S001 | protocol/schema/tests | Completed |
 | `S002.WS02` | [`workstreams/WS02-protocol-freeze-review.md`](workstreams/WS02-protocol-freeze-review.md) | WS01 | protocol review | Completed |
-| `S002.WS03` | [`workstreams/WS03-signal-annotation.md`](workstreams/WS03-signal-annotation.md) | WS02 | audit/annotation/derived manifest | Planned |
+| `S002.WS03` | [`workstreams/WS03-signal-annotation.md`](workstreams/WS03-signal-annotation.md) | WS02 | audit/annotation/derived manifest | Completed |
 | `S002.WS04` | [`workstreams/WS04-coverage-qualification.md`](workstreams/WS04-coverage-qualification.md) | WS03 | qualification analysis/report | Planned |
 | `S002.WS05` | [`workstreams/WS05-experiment-holdout-plan.md`](workstreams/WS05-experiment-holdout-plan.md) | WS04 | experiment plan/integration | Planned |
 | `S002.WS06` | [`workstreams/WS06-independent-review.md`](workstreams/WS06-independent-review.md) | WS05 | final review | Planned |

@@ -25,8 +25,14 @@ history/horizon lineage, existing related groups cannot leak across split roles,
 measured-voltage coverage is recalculated from per-window provenance, and every
 full/reduced/failed result carries all eight scope dimensions. The protocol's
 canonical parsed SHA-256 is
-`1b1196291d44912caa2a577f60623d3814e9c278da74f4f6963374ad69047a1f`;
+`cd50f54f1b7d907e66ccf333783039a735f355771d7db6a62333c0067d057986`;
 any content change requires a new reviewed revision.
+
+Calibrated windows use absolute future SI states. When a source lacks calibration
+identity, a separate reduced window contract can retain only raw encoder/ADC count
+deltas from the initial boundary to the endpoint. The two target vocabularies and
+calibration scopes are mutually exclusive; raw deltas cannot be presented as
+calibrated state evidence.
 
 Full claims require causally available inputs, applied motor action and bridge mode,
 measured battery voltage, calibrated coordinates, timing/missingness limits,

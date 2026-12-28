@@ -167,6 +167,13 @@ def _window() -> dict:
             "physical_parameters": "measured",
         },
         "target_representation": "absolute-future-state",
+        "target_outputs": [
+            "arm_position_rad",
+            "pendulum_position_rad",
+            "arm_velocity_rad_s",
+            "pendulum_velocity_rad_s",
+        ],
+        "calibration_scope": "calibrated-si",
     }
 
 
@@ -210,6 +217,15 @@ def test_window_contract_rejects_gap_reset_group_and_history_crossings():
     invalid["input_provenance"]["motor_action_sequence"] = "commanded"
     with pytest.raises(QualificationProtocolError, match="provenance value"):
         validate_window_candidate(invalid)
+
+    raw = copy.deepcopy(valid)
+    raw["target_representation"] = "raw-coordinate-delta"
+    raw["target_outputs"] = ["arm_count_delta", "pendulum_adc_delta"]
+    raw["calibration_scope"] = "uncalibrated-raw-coordinate-only"
+    validate_window_candidate(raw)
+    raw["target_outputs"] = ["arm_position_rad"]
+    with pytest.raises(QualificationProtocolError, match="target representation"):
+        validate_window_candidate(raw)
 
 
 def test_group_assignments_reject_leakage_and_existing_holdout():

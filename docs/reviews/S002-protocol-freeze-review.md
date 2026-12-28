@@ -141,6 +141,94 @@ promotion.
 
 ---
 
+# Protocol amendment review — calibrated and raw window targets
+
+Amendment decision: `Pass`
+
+This review covers the pre-WS03 amendment prompted by format-only probing. The
+previous `Pass` and all earlier correction history remain intact. The reviewer made
+no repair and changed only this record. The reviewer did not open raw telemetry or
+analyze aggregate outcomes; the candidate records that only representative format
+records were viewed before this amendment, and no WS03 aggregate artifact is
+present in the reviewed diff.
+
+## Exact amendment boundary
+
+- Base commit: `99c09030865a060d4bfb01a4c0306e487681fadf`
+- Tracked binary-diff SHA-256, excluding this review:
+  `87401fb73c558bc77a3b58428f42731ddae3456f1d0d7cb9b2e290fdb5506eeb`
+- The candidate changes exactly four protocol-owned files:
+  - protocol YAML:
+    `3649e4bbf74aaef6cd1f0254c7cc05911ff8e03391fd57d6dc744d221f7323a3`
+  - protocol implementation:
+    `17df15ae7e68c3fd3c7ce8421dcf940a4eaad2f2b166a7c079e36108ad4980f3`
+  - focused tests:
+    `5dcd88fc0b4720262e2e884889e69ad4b92cac050ac31c57da153c37b7651521`
+  - protocol documentation:
+    `1f02305842671570b153929aceb54dac1d3a9a6d477beb0132937c5dc71c942d`
+- The unchanged qualification schema SHA-256 is
+  `a68903f88ab9e155debbe0f34f673b932d326ccdfb4402f2df94a9403c9cf19b`.
+- Amended parsed canonical protocol SHA-256:
+  `cd50f54f1b7d907e66ccf333783039a735f355771d7db6a62333c0067d057986`.
+
+## Amendment verification
+
+The protocol now contains two explicit and mutually exclusive target contracts:
+
+- `calibrated-si`: `absolute-future-state`, endpoint included, continuous/unwrapped
+  angles, and only the four SI state targets; and
+- `uncalibrated-raw-coordinate-only`: `raw-coordinate-delta`, endpoint raw value
+  minus initial-boundary raw value, and only `arm_count_delta` and
+  `pendulum_adc_delta` in counts.
+
+The same calibration-scope relationship is enforced by both the window validator
+and qualification-decision validator. Independent constructed metadata established:
+
+| Combination | Window | Decision |
+| --- | --- | --- |
+| Calibrated scope + absolute future SI targets | Accept | Accept |
+| Uncalibrated scope + raw coordinate deltas | Accept | Accept |
+| Calibrated scope + raw coordinate deltas | Reject | Reject |
+| Uncalibrated scope + absolute future SI targets | Reject | Reject |
+
+Empty or mixed target sets cannot bypass the required subset and representation
+checks. The existing five-sample causal history, endpoint, horizon, lineage,
+topology, provenance, split, and qualification-scope contracts are unchanged.
+
+## Checks
+
+| Check | Result |
+| --- | --- |
+| Protocol command | Pass; emitted canonical SHA-256 `cd50f54f...d057986` |
+| Focused protocol tests | Pass: 23 |
+| Independent four-way window/decision target matrix | Pass |
+| Documentation coverage | Pass |
+| `git diff --check` | Pass |
+
+No new blocking, major, or advisory finding was identified within the amendment.
+
+## Replay obligations and decision
+
+`Pass`. The amended protocol supersedes the previously frozen canonical hash for
+all S002 work after this point. WS03–WS05 must bind
+`cd50f54f1b7d907e66ccf333783039a735f355771d7db6a62333c0067d057986`
+and the artifact hashes above.
+
+Any window, audit, coverage, split, qualification, or experiment-plan artifact
+created using the prior protocol hash is invalidated and must be regenerated and
+revalidated from its authoritative inputs. Format-only observations may guide the
+reader mapping but are not qualification evidence; their source groups remain
+`inspected` and cannot become holdout. Because no aggregate outcome was analyzed
+and no downstream derived artifact exists in this candidate, no outcome threshold
+or qualification decision requires withdrawal.
+
+This amendment pass permits WS03 to begin only under its existing authorization and
+the amended identity. It does not itself authorize DVC retrieval, raw-data analysis,
+hardware, external mutation, a qualification claim, promotion, commit, push, or
+publication.
+
+---
+
 # Third successor review — calibration/output cross-product
 
 Third-successor decision: `Pass`

@@ -37,11 +37,19 @@ required_semantics:
     battery_voltage_sequence: [measured]
     physical_parameters: [measured, derived]
 target_contract:
-  representation: absolute-future-state
-  equation: target[k]=state_at_initial_boundary_plus_k_intervals
-  endpoint_included: true
-  units: [rad, rad, rad/s, rad/s]
-  angle_storage: continuous-unwrapped
+  calibrated_si:
+    representation: absolute-future-state
+    equation: target[k]=state_at_initial_boundary_plus_k_intervals
+    endpoint_included: true
+    outputs: [arm_position_rad, pendulum_position_rad, arm_velocity_rad_s, pendulum_velocity_rad_s]
+    units: [rad, rad, rad/s, rad/s]
+    angle_storage: continuous-unwrapped
+  uncalibrated_raw:
+    representation: raw-coordinate-delta
+    equation: target_delta=raw_at_endpoint-raw_at_initial_boundary
+    endpoint_included: true
+    outputs: [arm_count_delta, pendulum_adc_delta]
+    units: [count, count]
 history_contract:
   sample_count: 5
   sample_period_s: 0.005

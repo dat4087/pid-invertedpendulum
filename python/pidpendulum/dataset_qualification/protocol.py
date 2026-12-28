@@ -47,7 +47,7 @@ EXPECTED_SPRINT_DISPOSITIONS = {
     "DataInsufficient",
 }
 EXPECTED_PROTOCOL_CANONICAL_SHA256 = (
-    "1b1196291d44912caa2a577f60623d3814e9c278da74f4f6963374ad69047a1f"
+    "cd50f54f1b7d907e66ccf333783039a735f355771d7db6a62333c0067d057986"
 )
 EXPECTED_REDUCED_DIMENSIONS = {
     "regime",
@@ -246,11 +246,26 @@ def _validate_action_bins(protocol: dict[str, Any]) -> None:
 def _validate_operational_rules(protocol: dict[str, Any]) -> None:
     """Freeze target, history, annotation, calculation, and split algorithms."""
     if protocol["target_contract"] != {
-        "representation": "absolute-future-state",
-        "equation": "target[k]=state_at_initial_boundary_plus_k_intervals",
-        "endpoint_included": True,
-        "units": ["rad", "rad", "rad/s", "rad/s"],
-        "angle_storage": "continuous-unwrapped",
+        "calibrated_si": {
+            "representation": "absolute-future-state",
+            "equation": "target[k]=state_at_initial_boundary_plus_k_intervals",
+            "endpoint_included": True,
+            "outputs": [
+                "arm_position_rad",
+                "pendulum_position_rad",
+                "arm_velocity_rad_s",
+                "pendulum_velocity_rad_s",
+            ],
+            "units": ["rad", "rad", "rad/s", "rad/s"],
+            "angle_storage": "continuous-unwrapped",
+        },
+        "uncalibrated_raw": {
+            "representation": "raw-coordinate-delta",
+            "equation": "target_delta=raw_at_endpoint-raw_at_initial_boundary",
+            "endpoint_included": True,
+            "outputs": ["arm_count_delta", "pendulum_adc_delta"],
+            "units": ["count", "count"],
+        },
     }:
         raise QualificationProtocolError("target contract differs")
     if protocol["history_contract"] != {
@@ -362,6 +377,8 @@ def validate_window_candidate(window: dict[str, Any]) -> None:
         "regime_crossing",
         "input_provenance",
         "target_representation",
+        "target_outputs",
+        "calibration_scope",
     }
     if not isinstance(window, dict) or set(window) != required:
         raise QualificationProtocolError("window fields differ")
@@ -400,7 +417,26 @@ def validate_window_candidate(window: dict[str, Any]) -> None:
             raise QualificationProtocolError("motor-arm window plant scope differs")
     elif window["plant_scope"] != "pendulum-attached":
         raise QualificationProtocolError("dynamic window requires attached pendulum")
-    if window["target_representation"] != "absolute-future-state":
+    target_relationships = {
+        "calibrated-si": (
+            "absolute-future-state",
+            EXPECTED_TARGETS,
+        ),
+        "uncalibrated-raw-coordinate-only": (
+            "raw-coordinate-delta",
+            REDUCED_RAW_TARGETS,
+        ),
+    }
+    if window["calibration_scope"] not in target_relationships:
+        raise QualificationProtocolError("window calibration scope differs")
+    representation, permitted_outputs = target_relationships[
+        window["calibration_scope"]
+    ]
+    if (
+        window["target_representation"] != representation
+        or not window["target_outputs"]
+        or not set(window["target_outputs"]).issubset(permitted_outputs)
+    ):
         raise QualificationProtocolError("window target representation differs")
     provenance = window["input_provenance"]
     if set(provenance) != EXPECTED_CAUSAL_INPUTS:

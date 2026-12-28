@@ -1,6 +1,6 @@
 # S002.WS03 — Signal audit, annotations, and derived windows
 
-Status: `Planned`
+Status: `Completed`
 
 ## Agent prompt
 
@@ -45,4 +45,17 @@ Exactly 401 dispositions and 23 groups match S001. Every window has lineage and
 satisfies frozen rules; every rejection has a reason. Raw hashes remain unchanged.
 No qualification or holdout claim appears. Handoff includes hashes, commands,
 annotation/exclusion counts, and reader limitations for WS04 and WS06 review.
+
+## Completion evidence
+
+- Audited exactly 401 frozen source hashes across 23 related groups without changing
+  raw bytes.
+- Emitted the candidate `PhysicalDerived` audit and reversible compact lineage at
+  `config/datasets/s002_annotated_windows.yaml`.
+- Documented reader semantics, provenance, topology inference, calibration absence,
+  exclusions, encoding, and WS04 limitations in `docs/data/S002_SIGNAL_AUDIT.md`.
+- Protected hash failures, malformed input, boundary/validity/fault exclusions,
+  deterministic annotations, exact encoding round trips, and complete artifact
+  coverage with focused tests.
+- Made no qualification, split, holdout, model, or controller decision.
 
