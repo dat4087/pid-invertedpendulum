@@ -281,8 +281,8 @@ fitting_protocol:
 commands:
   validate_contract: PYTHONPATH=python pixi run python -m pidpendulum.s006_contracts plan
   test_contract: pixi run python -m pytest -q tests/data/test_s006_contracts.py
-  a00_calibration: pixi run python -m pidpendulum.s006_calibration --plan config/experiments/s006_a00_a10.yaml
-  dry_run_batches: pixi run python -m pidpendulum.s006_acquisition dry-run --plan config/experiments/s006_a00_a10.yaml --all-batches
-  preflight_batch: pixi run python -m pidpendulum.s006_acquisition preflight --plan config/experiments/s006_a00_a10.yaml --batch BATCH_ID
-  validate_batch: pixi run python -m pidpendulum.s006_acquisition validate-bundle --batch BATCH_ID
+  a00_calibration: PYTHONPATH=python pixi run python -m pidpendulum.s006_calibration --plan config/experiments/s006_a00_a10.yaml
+  dry_run_batches: PYTHONPATH=python pixi run python -m pidpendulum.s006_acquisition dry-run --plan config/experiments/s006_a00_a10.yaml --all-batches
+  preflight_batch: PYTHONPATH=python pixi run python -m pidpendulum.s006_acquisition preflight --plan config/experiments/s006_a00_a10.yaml --batch BATCH_ID
+  validate_batch: PYTHONPATH=python pixi run python -m pidpendulum.s006_acquisition validate-bundle --batch BATCH_ID
   qualify: pixi run s006-qualification

@@ -1,6 +1,10 @@
 # S006.WS03 — A00 calibration and physical-profile foundation
 
-Status: `Planned`
+Status: `Blocked`
+
+Software-only tooling and tests are complete. Producing the immutable A00 bundle
+and complete profile-v1 files is blocked on a separately authorized manual session
+and any separately authorized powered motor-reference procedure.
 
 ## Agent prompt
 

@@ -153,8 +153,8 @@ regenerate the plan against different evidence.
 | --- | --- | --- | --- | --- | --- |
 | `S006.WS01` | [`workstreams/WS01-foundation-contracts.md`](workstreams/WS01-foundation-contracts.md) | S002 | None | profile/acquisition schemas, candidate specs, contract tests | Completed |
 | `S006.WS02` | [`workstreams/WS02-foundation-freeze-review.md`](workstreams/WS02-foundation-freeze-review.md) | WS01 | None | foundation review only | Completed |
-| `S006.WS03` | [`workstreams/WS03-a00-calibration.md`](workstreams/WS03-a00-calibration.md) | WS02 | None | A00 tooling, profiles, A00 bundle/report | Planned |
-| `S006.WS04` | [`workstreams/WS04-a10-tooling-dry-run.md`](workstreams/WS04-a10-tooling-dry-run.md) | WS02 | WS03 implementation only | A10 recipes/tooling/tests | Planned |
+| `S006.WS03` | [`workstreams/WS03-a00-calibration.md`](workstreams/WS03-a00-calibration.md) | WS02 | None | A00 tooling, profiles, A00 bundle/report | Blocked — tooling complete; physical A00 authorization/evidence required |
+| `S006.WS04` | [`workstreams/WS04-a10-tooling-dry-run.md`](workstreams/WS04-a10-tooling-dry-run.md) | WS02 | WS03 implementation only | A10 recipes/tooling/tests | Completed |
 | `S006.WS05` | [`workstreams/WS05-a10-acquisition.md`](workstreams/WS05-a10-acquisition.md) | WS03, WS04 | None | six raw group bundles and execution ledger | Planned |
 | `S006.WS06` | [`workstreams/WS06-analysis-integration.md`](workstreams/WS06-analysis-integration.md) | WS05 | None | derived dataset, v2 profile, report, sprint integration | Planned |
 | `S006.WS07` | [`workstreams/WS07-independent-review.md`](workstreams/WS07-independent-review.md) | WS06 | None | final review only | Planned |

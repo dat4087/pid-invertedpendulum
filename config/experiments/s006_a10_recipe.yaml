@@ -1,0 +1,60 @@
+schema_version: 1
+experiment_id: s006-a10-output-disabled-dry-run-v1
+experiment_revision: 1
+purpose: Exercise frozen S006 A10 scheduling and custody with output structurally disabled.
+backend: structural-no-output-v1
+plant: s006-a10-no-physical-plant
+controller: s006-a10-planner-only
+safety: frozen-s006-safety-contract-no-output
+required_capabilities: []
+control_period_s: 0.005
+frozen_inputs:
+  s006_plan_contract: 72d5b102b56436221af496f53f13b0de405edcc829781b0bde9700783830a9f7
+limits:
+  s006:
+    schema_version: 1
+    recipe_id: s006-a10-output-disabled-dry-run-v1
+    plan_contract_sha256: 72d5b102b56436221af496f53f13b0de405edcc829781b0bde9700783830a9f7
+    mode: output-disabled
+    actuator_backend: structural-no-output-v1
+    structural_interlocks:
+      accepts_nonzero_output: false
+      opens_motor_device: false
+      starts_native_powered_runtime: false
+      applied_duty: 0.0
+      applied_bridge: standby
+    timing:
+      sample_period_s: 0.005
+      zero_output_settling_s: 10.0
+      settled_window_s: 2.0
+      maximum_abs_arm_rate_rad_s: 0.05
+      batch_deadline_s: 2700
+    local_supervision:
+      lease_duration_s: 0.5
+      renewal_period_s: 0.1
+      remote_connection_required_after_start: false
+      lost_orchestrator_action: safe-output-and-abort
+    operator_indication:
+      countdown_s: 5
+      beep_pattern: [ready, three, two, one, start]
+      dry_run_message: OUTPUT DISABLED; DO NOT CONNECT THIS COMMAND TO A MOTOR BACKEND
+    calibration_binding:
+      detached_requirement: arm-profile-instance
+      restrained_requirement: new-post-attachment-pendulum-instance
+      hanging_reference_tolerance_count: 20
+      stale_or_missing_action: block-phase
+    dry_run_identities:
+      hardware_unit_id: dry-run-unit
+      repository_commit: "0000000000000000000000000000000000000000"
+      native_binary_sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+      calibration_profile_id: s006-calibration-profile-v1-dry-run
+      physical_parameter_profile_id: s006-physical-parameter-profile-v1-dry-run
+    synthetic_voltage_traces:
+      falling: {start_v: 8.20, end_v: 7.20}
+      flat: {start_v: 7.80, end_v: 7.80}
+      noisy_nominal_high_boundary: {center_v: 8.05, amplitude_v: 0.02}
+      out_of_range: {value_v: 6.99, expected_action: abort-batch-safe-output}
+    commands:
+      dry_run_all: PYTHONPATH=python pixi run python -m pidpendulum.s006_acquisition dry-run --plan config/experiments/s006_a00_a10.yaml --all-batches
+      preflight: PYTHONPATH=python pixi run python -m pidpendulum.s006_acquisition preflight --plan config/experiments/s006_a00_a10.yaml --batch BATCH_ID
+      validate: PYTHONPATH=python pixi run python -m pidpendulum.s006_acquisition validate-bundle --batch BATCH_PATH

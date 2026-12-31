@@ -32,7 +32,7 @@ MANIFEST_SCHEMA_PATH = ROOT / "config/schemas/s006_acquisition_manifest.schema.j
 # ``candidate`` to ``frozen`` without changing scientific meaning. Every other
 # plan byte represented by the canonical mapping remains consequential.
 EXPECTED_PLAN_CONTRACT_SHA256 = (
-    "f313a1b63c77e0fdf8958f3d160a2efccfc0825c767ca99bb94af6a6b9f28361"
+    "72d5b102b56436221af496f53f13b0de405edcc829781b0bde9700783830a9f7"
 )
 
 CALIBRATION_FIELD_CONTRACTS: dict[str, dict[str, tuple[str, str]]] = {

@@ -503,6 +503,18 @@ def test_exact_paths_commands_and_no_pii_are_frozen():
     )
     assert "--all-batches" in plan["commands"]["dry_run_batches"]
     assert "BATCH_ID" in plan["commands"]["preflight_batch"]
+    assert all(
+        command.startswith("PYTHONPATH=python ")
+        for name, command in plan["commands"].items()
+        if name
+        in {
+            "validate_contract",
+            "a00_calibration",
+            "dry_run_batches",
+            "preflight_batch",
+            "validate_batch",
+        }
+    )
     tracked_text = PLAN_PATH.read_text(encoding="utf-8")
     assert "/Users/" not in tracked_text
     assert "@" not in tracked_text
