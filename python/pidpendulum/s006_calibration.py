@@ -15,7 +15,9 @@ import hashlib
 import json
 import math
 import os
+import re
 import statistics
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -35,11 +37,33 @@ from pidpendulum.s006_contracts import (
 )
 
 ADC_MODULUS = 4096
+ANONYMOUS_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
+HEX_40_RE = re.compile(r"^[0-9a-f]{40}$")
+HEX_64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _canonical_json(value: Any) -> str:
     """Serialize dual-entered evidence in the same stable form on every host."""
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def _validate_bundle_metadata(document: dict[str, Any]) -> None:
+    """Reject nonportable identities, PII-shaped text, and malformed provenance."""
+    for field in ("bundle_id", "hardware_unit_id", "calibration_instance_id"):
+        value = document[field]
+        if not isinstance(value, str) or not ANONYMOUS_ID_RE.fullmatch(value):
+            raise ContractError(f"A00 {field} is not an anonymous portable identity")
+    if not HEX_40_RE.fullmatch(document["repository_commit"]):
+        raise ContractError("A00 repository commit is not a 40-character SHA-1")
+    if not HEX_64_RE.fullmatch(document["tool_sha256"]):
+        raise ContractError("A00 tool identity is not a SHA-256")
+    timestamp = document["captured_at_utc"]
+    if not isinstance(timestamp, str) or not timestamp.endswith("Z"):
+        raise ContractError("A00 capture timestamp must be UTC with Z suffix")
+    try:
+        datetime.fromisoformat(timestamp.removesuffix("Z") + "+00:00")
+    except ValueError as error:
+        raise ContractError("A00 capture timestamp is malformed") from error
 
 
 def require_dual_entry(primary: dict[str, Any], verification: dict[str, Any]) -> None:
@@ -343,6 +367,7 @@ def finalize_observations(
     }
     if set(primary) != required or primary["schema_version"] != 1:
         raise ContractError("A00 observation document fields differ")
+    _validate_bundle_metadata(primary)
     hardware_id = primary["hardware_unit_id"]
     instance_id = primary["calibration_instance_id"]
     if not isinstance(hardware_id, str) or not hardware_id or not instance_id:

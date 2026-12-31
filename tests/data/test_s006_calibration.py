@@ -219,6 +219,30 @@ def test_complete_ingestion_rejects_mismatch_missing_trials_and_fields():
         finalize_observations(missing_field, copy.deepcopy(missing_field), plan)
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("bundle_id", "person@example.com", "anonymous portable identity"),
+        ("bundle_id", "../../other", "anonymous portable identity"),
+        ("hardware_unit_id", "Operator Name", "anonymous portable identity"),
+        ("calibration_instance_id", "/Users/person", "anonymous portable identity"),
+        ("repository_commit", "not-a-commit", "40-character SHA-1"),
+        ("tool_sha256", "f" * 63, "SHA-256"),
+        ("captured_at_utc", "2030-01-01 00:00 local", "UTC with Z suffix"),
+        ("captured_at_utc", "not-a-dateZ", "timestamp is malformed"),
+    ],
+)
+def test_complete_ingestion_rejects_pii_paths_and_malformed_metadata(
+    field: str, value: str, message: str
+):
+    """Keep retained identities portable, anonymous, hash-bound, and UTC-dated."""
+    plan = load_mapping(PLAN_PATH)
+    observations = _complete_observations()
+    observations[field] = value
+    with pytest.raises(ContractError, match=message):
+        finalize_observations(observations, copy.deepcopy(observations), plan)
+
+
 def test_complete_ingestion_rejects_missing_or_malformed_dead_zone():
     """Ensure finalization never treats an absent dead zone as continuous sensing."""
     plan = load_mapping(PLAN_PATH)

@@ -500,3 +500,74 @@ or WS03 requests a physical session.
 This review authorizes no hardware, collection, archive/DVC mutation, installation,
 commit, push, fitting, training, publication, or promotion. Profile absence
 continues to block WS05.
+
+---
+
+## WS03/WS04 custody-correction review of candidate `58cb3be`
+
+Decision: `CorrectionRequired`
+
+### Boundary and verification
+
+An independent reviewer inspected exact commit
+`58cb3bed5abb6a26cd0a4e00f25ad92b02306b4b`. The reviewer did not author the
+candidate and made no candidate repair. The command/hash amendment remains correct,
+the plan remains frozen without hardware authority, and the dry-run backend still
+has no powered adapter and rejects nonzero output.
+
+| Check | Result |
+| --- | --- |
+| `pixi run python -m pytest -q config/tests tests/data/test_s006_contracts.py tests/data/test_s006_calibration.py tests/runtime/test_s006_acquisition.py` | Pass: 167 tests |
+| `pixi run check` | Pass: 455 Python tests, 7 skipped; 17 native tests; 64 runtime-integration tests |
+| Formatting, lint, and documentation coverage | Pass |
+
+### Resolution of the three predecessor findings
+
+The candidate closes the three findings recorded for `1595ef9`:
+
+1. WS03 now consumes exact dual-entered observation documents, enforces every
+   frozen encoder/ADC trial position and complete physical-field vocabulary,
+   derives deterministic profiles, retains both original byte streams with hashes,
+   refuses overwrite, and rejects mismatched, missing, or malformed dead-zone
+   evidence.
+2. WS04 attempt 02 and later require the preceding bundle and a retry reason, bind
+   its index hash and attempt identity, exclude completed groups, reproduce the
+   frozen retry order, populate manifest lineage, and reject missing or cross-batch
+   predecessors.
+3. An unexpected failure after closed phases publishes a partial bundle with
+   terminal statuses and failure metadata; a failure before any phase leaves no
+   false bundle. The retained prefix remains hash- and custody-valid.
+
+### Blocking custody finding
+
+The new A00 finalizer does not validate the identities that make the retained raw
+bundle attributable and private. Disposable mutations showed that all of the
+following complete candidates are accepted and produce `complete` profiles:
+
+- `repository_commit: banana` instead of a 40-character Git identity;
+- `tool_sha256: banana` instead of a SHA-256 identity;
+- `captured_at_utc: banana` instead of a timestamp; and
+- `bundle_id` values `../other`, `user@example.com`, and the empty string.
+
+The bundle ID is embedded in tracked profile provenance, so the accepted values can
+create path traversal-like lineage, empty lineage, or PII-bearing provenance. This
+is a concrete dataset-custody and repository-privacy failure, not a request for
+exhaustive validation. The Dataset Custody policy requires acquisition repository,
+software/tool, source, and privacy identities to be mechanical.
+
+Require an anonymous path-safe bundle ID, a lowercase 40-hex repository commit, a
+lowercase 64-hex tool hash, and a parseable UTC timestamp with an explicit accepted
+format before profile construction or file publication. Add adverse tests for the
+mutations above. The finalized manifest should continue to carry these validated
+values unchanged.
+
+### Disposition
+
+`CorrectionRequired`. Retry and partial-evidence custody are now sufficient, and
+the complete-profile construction path is substantively present. One small but
+blocking input-identity validation correction remains before the A00 finalizer can
+be treated as ready for separately authorized physical observations.
+
+This disposition authorizes no hardware, collection, archive/DVC mutation,
+installation, fitting, training, push, publication, or promotion. WS03 and WS05
+remain blocked.
