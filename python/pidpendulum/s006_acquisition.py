@@ -27,6 +27,7 @@ from pidpendulum.s006_contracts import (
     canonical_sha256,
     construct_phase_blocks,
     load_mapping,
+    retry_phase_order,
     scheduler_decision,
     validate_manifest,
     validate_manifest_chain,
@@ -42,6 +43,16 @@ SAMPLE_PERIOD_NS = 5_000_000
 
 class AcquisitionError(RuntimeError):
     """Reject an unsafe, ambiguous, incomplete, or custody-invalid A10 action."""
+
+
+class PartialBatchError(AcquisitionError):
+    """Report a safely published partial attempt after an unexpected failure."""
+
+    def __init__(self, path: Path, cause: str):
+        """Retain the immutable bundle path and bounded failure description."""
+        super().__init__(f"partial batch retained at {path}: {cause}")
+        self.path = path
+        self.cause = cause
 
 
 class NoOutputBackend:
@@ -303,11 +314,14 @@ def run_dry_batch(
     expected_reference_count: int | None = None,
     observed_reference_count: int | None = None,
     abort_after_phase: int | None = None,
+    prior_attempt: Path | None = None,
+    retry_reason: str | None = None,
 ) -> Path:
-    """Write one atomic six-phase dry-run bundle without touching a motor backend.
+    """Write one atomic initial or hash-linked retry attempt without motor access.
 
     ``abort_after_phase`` is fault injection for tests: completed phases remain
-    immutable and no later phase is created.  It is not a physical retry command.
+    immutable and no later phase is created. A retry requires the immediately prior
+    attempt, preserves its completed groups, and derives order from terminal status.
     """
     validate_plan_recipe(plan, recipe)
     batch = _batch(plan, batch_id)
@@ -318,13 +332,46 @@ def run_dry_batch(
     destination = output_root / f"{batch_id}-attempt-{attempt_number:02d}"
     if destination.exists():
         raise AcquisitionError("dry-run destination already exists")
+    prior_index: dict[str, Any] | None = None
+    prior_manifests: list[dict[str, Any]] = []
+    if attempt_number == 1:
+        if prior_attempt is not None or retry_reason is not None:
+            raise AcquisitionError("initial attempt cannot name retry lineage")
+        phase_statuses = {group: "not-started" for group in batch["phase_group_order"]}
+        execution_groups = list(batch["phase_group_order"])
+    else:
+        if prior_attempt is None or not retry_reason:
+            raise AcquisitionError("retry attempt requires prior attempt and reason")
+        prior_manifests = validate_batch_bundle(prior_attempt, plan)
+        prior_index = load_mapping(prior_attempt / "batch-index.yaml")
+        expected_prior_id = _attempt_id(batch_id, attempt_number - 1)
+        if (
+            prior_index.get("batch_id") != batch_id
+            or prior_index.get("batch_attempt_id") != expected_prior_id
+        ):
+            raise AcquisitionError("retry predecessor is another batch or attempt")
+        phase_statuses = copy.deepcopy(prior_index["phase_statuses"])
+        execution_groups = retry_phase_order(
+            plan,
+            batch_id,
+            _attempt_id(batch_id, attempt_number),
+            phase_statuses,
+        )
+        if not execution_groups:
+            raise AcquisitionError("prior attempt has no retry-eligible phase")
     output_root.mkdir(parents=True, exist_ok=True)
     temporary = Path(tempfile.mkdtemp(prefix=f".{batch_id}-", dir=output_root))
     manifests: list[dict[str, Any]] = []
+    manifest_paths: list[str] = []
+    previous = prior_manifests[-1] if prior_manifests else None
+    operator_aborted = False
     try:
-        for phase_index, group_id in enumerate(batch["phase_group_order"]):
-            if abort_after_phase is not None and phase_index > abort_after_phase:
+        for execution_index, group_id in enumerate(execution_groups):
+            if abort_after_phase is not None and execution_index > abort_after_phase:
+                phase_statuses[group_id] = "aborted"
+                operator_aborted = True
                 break
+            phase_index = batch["phase_group_order"].index(group_id)
             manifest = _write_dry_phase(
                 plan,
                 recipe,
@@ -332,34 +379,152 @@ def run_dry_batch(
                 batch,
                 group_id,
                 phase_index,
+                execution_index,
                 attempt_number,
-                manifests[-1] if manifests else None,
+                previous,
+                prior_index["batch_attempt_id"] if prior_index else None,
+                retry_reason,
             )
             manifests.append(manifest)
-        validate_manifest_chain(manifests, plan)
-        _write_yaml_atomic(
-            temporary / "batch-index.yaml",
-            {
-                "schema_version": 1,
-                "batch_id": batch_id,
-                "batch_attempt_id": _attempt_id(batch_id, attempt_number),
-                "output_disabled": True,
-                "complete": len(manifests) == len(batch["phase_group_order"]),
-                "manifest_paths": [
-                    f"phase-{item['phase_index']:02d}/manifest.yaml"
-                    for item in manifests
-                ],
-            },
+            manifest_paths.append(f"phase-{execution_index:02d}/manifest.yaml")
+            phase_statuses[group_id] = "complete"
+            previous = manifest
+        _validate_attempt_manifests(
+            manifests, plan, prior_index=prior_index, prior_manifests=prior_manifests
         )
+        index = _batch_index(
+            batch_id,
+            attempt_number,
+            manifest_paths,
+            phase_statuses,
+            prior_attempt,
+            prior_index,
+            retry_reason,
+            failure=(
+                {
+                    "cause": "operator_abort",
+                    "safe_output_verified": True,
+                    "completed_phase_count": len(manifests),
+                }
+                if operator_aborted
+                else None
+            ),
+        )
+        _write_yaml_atomic(temporary / "batch-index.yaml", index)
         os.replace(temporary, destination)
-    except Exception:
+    except Exception as error:
+        if manifests:
+            failed_group = next(
+                (
+                    group
+                    for group in execution_groups
+                    if phase_statuses[group] != "complete"
+                ),
+                None,
+            )
+            if failed_group is not None:
+                phase_statuses[failed_group] = "failed"
+            index = _batch_index(
+                batch_id,
+                attempt_number,
+                manifest_paths,
+                phase_statuses,
+                prior_attempt,
+                prior_index,
+                retry_reason,
+                failure={
+                    "cause": "logging_failed",
+                    "exception_type": type(error).__name__,
+                    "safe_output_verified": True,
+                    "completed_phase_count": len(manifests),
+                },
+            )
+            _write_yaml_atomic(temporary / "batch-index.yaml", index)
+            os.replace(temporary, destination)
+            raise PartialBatchError(destination, type(error).__name__) from error
         shutil.rmtree(temporary, ignore_errors=True)
         raise
     return destination
 
 
-def validate_batch_bundle(path: Path, plan: dict[str, Any]) -> list[dict[str, Any]]:
-    """Rehash, parse, and validate one output-disabled batch from immutable files."""
+def _batch_index(
+    batch_id: str,
+    attempt_number: int,
+    manifest_paths: list[str],
+    phase_statuses: dict[str, str],
+    prior_attempt: Path | None,
+    prior_index: dict[str, Any] | None,
+    retry_reason: str | None,
+    failure: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Create batch-level retry, terminal-status, and partial-failure custody."""
+    predecessor_id = prior_index["batch_attempt_id"] if prior_index else None
+    predecessor_hash = (
+        _file_sha256(prior_attempt / "batch-index.yaml") if prior_attempt else None
+    )
+    return {
+        "schema_version": 1,
+        "batch_id": batch_id,
+        "batch_attempt_id": _attempt_id(batch_id, attempt_number),
+        "output_disabled": True,
+        "complete": all(status == "complete" for status in phase_statuses.values()),
+        "manifest_paths": manifest_paths,
+        "phase_statuses": phase_statuses,
+        "predecessor_attempt_id": predecessor_id,
+        "predecessor_batch_index_sha256": predecessor_hash,
+        "retry_reason": retry_reason,
+        "failure": failure,
+    }
+
+
+def _validate_attempt_manifests(
+    manifests: list[dict[str, Any]],
+    plan: dict[str, Any],
+    *,
+    prior_index: dict[str, Any] | None,
+    prior_manifests: list[dict[str, Any]],
+) -> None:
+    """Validate an initial chain or a retry chain spanning the prior attempt."""
+    if not manifests:
+        raise AcquisitionError("attempt contains no completed phase evidence")
+    if prior_index is None:
+        validate_manifest_chain(manifests, plan)
+        return
+    previous = prior_manifests[-1]
+    for manifest in manifests:
+        validate_manifest(manifest, plan)
+        if (
+            manifest["lineage"]["predecessor_attempt_id"]
+            != prior_index["batch_attempt_id"]
+        ):
+            raise AcquisitionError("retry manifest lacks predecessor attempt lineage")
+        if not manifest["lineage"]["retry_reason"]:
+            raise AcquisitionError("retry manifest lacks retry reason")
+        separation = manifest["separation_evidence"]
+        previous_raw = next(
+            item for item in previous["files"] if item["role"] == "raw-telemetry"
+        )
+        if separation["previous_manifest_sha256"] != canonical_sha256(previous):
+            raise AcquisitionError("retry predecessor manifest hash differs")
+        if (
+            separation["previous_process_instance_id"]
+            != previous["identities"]["process_instance_id"]
+        ):
+            raise AcquisitionError("retry predecessor process differs")
+        if (
+            separation["previous_lease_generation"]
+            != previous["identities"]["lease_generation"]
+        ):
+            raise AcquisitionError("retry predecessor lease differs")
+        if separation["previous_log_sha256"] != previous_raw["sha256"]:
+            raise AcquisitionError("retry predecessor log differs")
+        previous = manifest
+
+
+def validate_batch_bundle(
+    path: Path, plan: dict[str, Any], prior_attempt: Path | None = None
+) -> list[dict[str, Any]]:
+    """Rehash and validate an initial or mechanically linked retry attempt."""
     index = load_mapping(path / "batch-index.yaml")
     if index.get("output_disabled") is not True:
         raise AcquisitionError("bundle does not prove output-disabled execution")
@@ -378,24 +543,75 @@ def validate_batch_bundle(path: Path, plan: dict[str, Any]) -> list[dict[str, An
         decisions = _load_jsonl(phase_directory / "scheduler-decisions.jsonl")
         phase_quality_report(records, decisions, plan)
         manifests.append(manifest)
-    validate_manifest_chain(manifests, plan)
-    ordered = sorted(manifests, key=lambda item: item["phase_index"])
-    for previous, current in zip(ordered, ordered[1:]):
+    predecessor_id = index.get("predecessor_attempt_id")
+    prior_index: dict[str, Any] | None = None
+    prior_manifests: list[dict[str, Any]] = []
+    if predecessor_id is not None:
+        prior_path = prior_attempt or path.parent / predecessor_id
+        if not prior_path.is_dir():
+            raise AcquisitionError("retry predecessor bundle is unavailable")
+        prior_manifests = validate_batch_bundle(prior_path, plan)
+        prior_index = load_mapping(prior_path / "batch-index.yaml")
+        if prior_index["batch_id"] != index["batch_id"]:
+            raise AcquisitionError("retry predecessor belongs to another batch")
+        if prior_index["batch_attempt_id"] != predecessor_id:
+            raise AcquisitionError("retry predecessor attempt identity differs")
+        if _file_sha256(prior_path / "batch-index.yaml") != index.get(
+            "predecessor_batch_index_sha256"
+        ):
+            raise AcquisitionError("retry predecessor batch index hash differs")
+        expected_order = retry_phase_order(
+            plan,
+            index["batch_id"],
+            index["batch_attempt_id"],
+            prior_index["phase_statuses"],
+        )
+        observed_order = [item["group_id"] for item in manifests]
+        if observed_order != expected_order[: len(observed_order)]:
+            raise AcquisitionError("retry manifest order differs from frozen priority")
+        completed_prior = {
+            group
+            for group, status in prior_index["phase_statuses"].items()
+            if status == "complete"
+        }
+        if completed_prior & set(observed_order):
+            raise AcquisitionError("retry reruns a completed prior phase")
+    elif prior_attempt is not None:
+        raise AcquisitionError("initial attempt cannot accept predecessor bundle")
+    _validate_attempt_manifests(
+        manifests, plan, prior_index=prior_index, prior_manifests=prior_manifests
+    )
+    for previous, current in zip(manifests, manifests[1:]):
         if (
             previous["timing"]["ended_monotonic_ns"]
             >= current["timing"]["started_monotonic_ns"]
         ):
             raise AcquisitionError("phase clocks overlap or fail to advance")
-    if ordered:
+    if manifests:
         duration_s = (
-            ordered[-1]["timing"]["ended_monotonic_ns"]
-            - ordered[0]["timing"]["started_monotonic_ns"]
+            manifests[-1]["timing"]["ended_monotonic_ns"]
+            - manifests[0]["timing"]["started_monotonic_ns"]
         ) / 1e9
         if duration_s > plan["safety_contract"]["batch_deadline_s"]:
             raise AcquisitionError("batch timing exceeds frozen deadline")
-    expected_complete = len(_batch(plan, index["batch_id"])["phase_group_order"])
-    if index["complete"] != (len(manifests) == expected_complete):
-        raise AcquisitionError("batch completion flag disagrees with manifest count")
+    complete_from_status = all(
+        status == "complete" for status in index["phase_statuses"].values()
+    )
+    if index["complete"] != complete_from_status:
+        raise AcquisitionError("batch completion flag disagrees with phase statuses")
+    observed_complete = {item["group_id"] for item in manifests}
+    for group, status in index["phase_statuses"].items():
+        if (
+            status == "complete"
+            and group not in observed_complete
+            and (
+                prior_index is None
+                or prior_index["phase_statuses"].get(group) != "complete"
+            )
+        ):
+            raise AcquisitionError("completed phase has no retained manifest")
+    if not index["complete"] and index.get("failure") is None:
+        raise AcquisitionError("partial attempt lacks failure metadata")
     return manifests
 
 
@@ -513,18 +729,27 @@ def _write_dry_phase(
     batch: dict[str, Any],
     group_id: str,
     phase_index: int,
+    execution_index: int,
     attempt_number: int,
     previous: dict[str, Any] | None,
+    predecessor_attempt_id: str | None,
+    retry_reason: str | None,
 ) -> dict[str, Any]:
     """Create one closed dry phase with fresh process, lease, state, and evidence."""
-    phase_directory = root / f"phase-{phase_index:02d}"
+    phase_directory = root / f"phase-{execution_index:02d}"
     phase_directory.mkdir()
     traces = [
         [7.8] * 200 for _ in construct_phase_blocks(plan, group_id, batch["phase"])
     ]
     decisions, _remaining = schedule_phase(plan, batch["batch_id"], group_id, traces)
     records = _dry_records(
-        plan, recipe, batch, group_id, phase_index, attempt_number, decisions
+        plan,
+        recipe,
+        batch,
+        group_id,
+        execution_index,
+        attempt_number,
+        decisions,
     )
     raw_path = phase_directory / "raw-telemetry.jsonl"
     decisions_path = phase_directory / "scheduler-decisions.jsonl"
@@ -539,7 +764,7 @@ def _write_dry_phase(
         "safe_disarmed_verified": True,
         "lease_revoked": True,
         "process_exited": True,
-        "fresh_state_token": f"state-{phase_index:02d}",
+        "fresh_state_token": f"state-{attempt_number:02d}-{execution_index:02d}",
     }
     _write_json_atomic(ledger_path, ledger)
     logical_root = f"results/s002-acquisition/{_attempt_id(batch['batch_id'], attempt_number)}/{group_id}"
@@ -557,8 +782,10 @@ def _write_dry_phase(
         ),
     ]
     group = next(item for item in plan["groups"] if item["group_id"] == group_id)
-    process_id = f"dry-process-{batch['phase']}-{phase_index:02d}"
-    lease_generation = phase_index + 1
+    process_id = (
+        f"dry-process-{batch['phase']}-{attempt_number:02d}-{execution_index:02d}"
+    )
+    lease_generation = attempt_number * 100 + execution_index + 1
     separation = {
         "previous_manifest_sha256": canonical_sha256(previous) if previous else None,
         "previous_process_instance_id": previous["identities"]["process_instance_id"]
@@ -637,10 +864,10 @@ def _write_dry_phase(
             "process_exited": True,
         },
         "lineage": {
-            "predecessor_attempt_id": None,
+            "predecessor_attempt_id": predecessor_attempt_id,
             "source_record_start": 0,
             "source_record_end": len(records) - 1,
-            "retry_reason": None,
+            "retry_reason": retry_reason,
         },
     }
     validate_manifest(manifest, plan)
@@ -653,7 +880,7 @@ def _dry_records(
     recipe: dict[str, Any],
     batch: dict[str, Any],
     group_id: str,
-    phase_index: int,
+    execution_index: int,
     attempt_number: int,
     decisions: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
@@ -661,13 +888,15 @@ def _dry_records(
     identities = recipe["dry_run_identities"]
     backend = NoOutputBackend()
     applied_duty, applied_bridge = backend.apply(0.0, "standby")
-    process_id = f"dry-process-{batch['phase']}-{phase_index:02d}"
+    process_id = (
+        f"dry-process-{batch['phase']}-{attempt_number:02d}-{execution_index:02d}"
+    )
     records: list[dict[str, Any]] = []
     block_ids = ["settling"] * 2000 + [item["selected_block_id"] for item in decisions]
     for tick, block_id in enumerate(block_ids):
         # Twenty seconds leaves a non-overlap margin around the 10.24 s synthetic
         # phase while keeping the complete batch far below its frozen deadline.
-        release = (phase_index * 20_000_000_000) + tick * SAMPLE_PERIOD_NS
+        release = (execution_index * 20_000_000_000) + tick * SAMPLE_PERIOD_NS
         records.append(
             {
                 "arm_encoder_count": 0,
@@ -702,7 +931,7 @@ def _dry_records(
                 ],
                 "controller_or_recipe_config_sha256": recipe["_source_sha256"],
                 "process_instance_id": process_id,
-                "lease_generation": phase_index + 1,
+                "lease_generation": attempt_number * 100 + execution_index + 1,
             }
         )
     return records

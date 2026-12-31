@@ -427,3 +427,76 @@ physical collection, DVC/archive mutation, installation, fitting, training,
 commit, push, publication, or dataset/model/controller promotion. Those actions
 remain subject to their workstream prerequisites, policies, and explicit user
 authority.
+
+---
+
+## WS03/WS04 command-amendment review of candidate `1595ef9`
+
+Decision: `CorrectionRequired`
+
+### Boundary and verification
+
+An independent reviewer inspected exact commit
+`1595ef9b04bfd2bb106d9be807b024fd268a21eb`. The scientific thresholds, split
+roles, safety limits, fitting rules, custody vocabulary, and claim boundaries are
+unchanged from the bounded `507beb3` pass. The command-only amendment correctly:
+
+- adds `PYTHONPATH=python` to repository module commands that otherwise fail from
+  a clean shell;
+- rebinds the semantic plan, maintained validator, golden fixture, and dry-run
+  recipe to
+  `72d5b102b56436221af496f53f13b0de405edcc829781b0bde9700783830a9f7`;
+- keeps the plan frozen, planning-only, and without hardware authority; and
+- exposes only output-disabled preflight, dry-run, and bundle-validation commands.
+
+The amended plan command, A00 plan command, and A10 preflight ran successfully.
+Preflight reported missing profiles, `hardware_authorized: false`, and
+`powered_ready: false`. The structural backend imports no motor adapter and rejects
+every nonzero-duty/non-standby request.
+
+| Check | Result |
+| --- | --- |
+| `pixi run python -m pytest -q config/tests tests/data/test_s006_contracts.py tests/data/test_s006_calibration.py tests/runtime/test_s006_acquisition.py` | Pass: 161 tests |
+| `pixi run check` | Pass: 449 Python tests, 7 skipped; 17 native tests; 62 runtime-integration tests |
+| Formatting, lint, and documentation coverage | Pass |
+
+### Blocking findings
+
+1. **WS03 cannot yet execute its authorized future procedure mechanically.** The
+   implementation plans encoder/ADC trials, derives their scale/sign, checks exact
+   dual entry, and emits blocked profiles. It does not define or ingest the complete
+   immutable A00 observation bundle, construct complete calibration/direct-physical
+   profiles, or deterministically derive the required geometry/inertia, free-decay,
+   arm-drag, and motor-electrical fields. Repository commit/tool identities,
+   timestamps, raw manifest, exclusions, failures, and derivation lineage therefore
+   still require ad hoc manual construction. Physical authorization would not fix
+   that tooling gap. The statement that software-only tooling is complete is too
+   broad; WS03 should remain `InProgress` or explicitly blocked on implementation
+   as well as later physical authority.
+
+2. **WS04 retry custody is incomplete despite `Completed` status.** A dry batch may
+   choose attempt number 02 and the shared function can order retry membership, but
+   every phase manifest still writes `predecessor_attempt_id: null` and
+   `retry_reason: null`. No API consumes a prior partial attempt, verifies completed
+   phases are excluded, or binds replacement evidence to that attempt. Thus the
+   required linked replacement attempt is not implemented.
+
+3. **Unexpected failures discard already completed partial evidence.** On any
+   exception, `run_dry_batch` recursively removes its temporary batch directory.
+   This can erase closed phases produced before a later logging/transition failure,
+   contrary to the workstream requirement that failed and partial logs remain
+   distinguishable and retained. The explicit `abort_after_phase` test publishes a
+   partial bundle, but does not protect the ordinary exception path.
+
+### Disposition
+
+`CorrectionRequired`. The narrow command/hash amendment itself passes and does not
+reopen the frozen scientific foundation. However, WS03/WS04 handoff statuses claim
+more implementation completeness than the candidate provides. Correct the A00
+bundle/profile construction path and A10 retry/partial-evidence custody, add adverse
+tests, then replay a successor integration review before WS04 is marked completed
+or WS03 requests a physical session.
+
+This review authorizes no hardware, collection, archive/DVC mutation, installation,
+commit, push, fitting, training, publication, or promotion. Profile absence
+continues to block WS05.

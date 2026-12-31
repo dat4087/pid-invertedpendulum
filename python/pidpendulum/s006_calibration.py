@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import math
+import os
 import statistics
 from pathlib import Path
 from typing import Any
@@ -283,6 +285,313 @@ def validate_complete_pair(
         raise ContractError("A00 profile hardware identities differ")
 
 
+def _require_trial_order(
+    observations: list[dict[str, Any]], plan: dict[str, Any], category: str
+) -> None:
+    """Reject an observation list that does not match every frozen trial position."""
+    expected = [item["trial_id"] for item in a00_randomized_order(plan, category)]
+    if [item.get("trial_id") for item in observations] != expected:
+        raise ContractError(f"{category} trial IDs/order differ from frozen plan")
+
+
+def _profile_item(
+    status: str,
+    value: Any,
+    units: str,
+    method: str,
+    provenance: str,
+    uncertainty: float,
+    hardware_unit_id: str,
+) -> dict[str, Any]:
+    """Assemble one profile item without implicit units, provenance, or ownership."""
+    return {
+        "status": status,
+        "value": value,
+        "units": units,
+        "method": method,
+        "provenance": provenance,
+        "uncertainty": uncertainty,
+        "hardware_unit_id": hardware_unit_id,
+    }
+
+
+def finalize_observations(
+    primary: dict[str, Any], verification: dict[str, Any], plan: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Create complete profiles from exact dual-entered retained A00 observations.
+
+    The function has no hardware interface.  It requires all repeated readings,
+    rejects unavailable or invented fields, and derives every scalar as a median
+    with maximum-residual uncertainty.  Both original input documents remain raw
+    evidence and are never corrected here.
+    """
+    validate_plan(plan)
+    require_dual_entry(primary, verification)
+    required = {
+        "schema_version",
+        "bundle_id",
+        "hardware_unit_id",
+        "calibration_instance_id",
+        "captured_at_utc",
+        "repository_commit",
+        "tool_sha256",
+        "encoder_trials",
+        "encoder_zero_reference_counts",
+        "adc_trials",
+        "dead_zone_intervals",
+        "physical_parameter_repetitions",
+    }
+    if set(primary) != required or primary["schema_version"] != 1:
+        raise ContractError("A00 observation document fields differ")
+    hardware_id = primary["hardware_unit_id"]
+    instance_id = primary["calibration_instance_id"]
+    if not isinstance(hardware_id, str) or not hardware_id or not instance_id:
+        raise ContractError("A00 hardware/calibration identity is missing")
+    provenance = (
+        f"results/s002-acquisition/a00/{primary['bundle_id']}/observations-primary.yaml"
+    )
+
+    encoder_trials = primary["encoder_trials"]
+    _require_trial_order(encoder_trials, plan, "encoder_directions")
+    encoder_scale, encoder_sign, encoder_residual = derive_encoder_scale(encoder_trials)
+    zero, zero_uncertainty = repeated_scalar(primary["encoder_zero_reference_counts"])
+    if not zero.is_integer():
+        raise ContractError("encoder zero-reference median is not an integer")
+
+    adc_trials = primary["adc_trials"]
+    _require_trial_order(adc_trials, plan, "adc_direction_angle_pairs")
+    references: dict[int, list[float]] = {0: [], 90: [], 180: [], 270: []}
+    for trial in adc_trials:
+        if trial.get("direction") not in {"negative", "positive"}:
+            raise ContractError("ADC trial direction is invalid")
+        references[trial["angle_deg"]].append(trial["raw_count"])
+    adc_scale, adc_sign, adc_residual = derive_adc_scale(references)
+    hanging, hanging_uncertainty = repeated_scalar(references[0], minimum_count=6)
+    if not hanging.is_integer():
+        raise ContractError("ADC hanging-reference median is not an integer")
+    dead_zones = primary["dead_zone_intervals"]
+    if not isinstance(dead_zones, list) or not dead_zones:
+        raise ContractError("measured ADC dead-zone evidence is required")
+    if any(
+        not isinstance(interval, list)
+        or len(interval) != 2
+        or not all(isinstance(value, (int, float)) for value in interval)
+        or interval[0] > interval[1]
+        for interval in dead_zones
+    ):
+        raise ContractError("ADC dead-zone interval is invalid")
+
+    arm_values = {
+        "counts_per_revolution": ("derived", encoder_scale, encoder_residual),
+        "coordinate_sign": ("derived", encoder_sign, 0.0),
+        "zero_reference_count": ("measured", int(zero), zero_uncertainty),
+    }
+    adc_values = {
+        "counts_per_radian": ("derived", adc_scale, adc_residual),
+        "coordinate_sign": ("derived", adc_sign, 0.0),
+        "hanging_reference_count": (
+            "measured",
+            int(hanging),
+            hanging_uncertainty,
+        ),
+        "dead_zone_intervals": ("measured", dead_zones, 0.0),
+        "maximum_repeatability_residual_count": ("derived", adc_residual, 0.0),
+    }
+
+    def channel(name: str, values: dict[str, tuple[str, Any, float]]) -> dict[str, Any]:
+        """Assemble a channel with exact methods and measured dead-zone exclusions."""
+        return {
+            "calibration_instance_id": instance_id,
+            "reference_configuration": (
+                "ten-revolution-traversal"
+                if name == "arm_encoder"
+                else "hanging-down-cardinal-references"
+            ),
+            "measurements": {
+                field: _profile_item(
+                    status,
+                    value,
+                    CALIBRATION_FIELD_CONTRACTS[name][field][1],
+                    f"s006-a00-{field}-v1",
+                    provenance,
+                    uncertainty,
+                    hardware_id,
+                )
+                for field, (status, value, uncertainty) in values.items()
+            },
+            "exclusions": (
+                [
+                    {
+                        "minimum_raw": interval[0],
+                        "maximum_raw": interval[1],
+                        "reason": "measured ADC dead zone; interpolation forbidden",
+                    }
+                    for interval in dead_zones
+                ]
+                if name == "pendulum_adc"
+                else []
+            ),
+            "repeatability": {
+                "repetition_count": 3,
+                "maximum_residual": (
+                    encoder_residual if name == "arm_encoder" else adc_residual
+                ),
+                "units": "count",
+            },
+        }
+
+    orders = trial_plan(plan)["orders"]
+    calibration = {
+        "schema_version": 1,
+        "profile_id": plan["a00"]["profile_ids"]["calibration"],
+        "revision": 1,
+        "status": "complete",
+        "hardware_unit_id": hardware_id,
+        "created_from_bundle": f"results/s002-acquisition/a00/{primary['bundle_id']}/",
+        "channels": {
+            "arm_encoder": channel("arm_encoder", arm_values),
+            "pendulum_adc": channel("pendulum_adc", adc_values),
+        },
+        "randomization_evidence": {
+            "seed": plan["a00"]["randomization"]["seed"],
+            "generated_orders": orders,
+            "completed_orders": orders,
+        },
+        "sha256": "",
+    }
+    calibration["sha256"] = profile_content_sha256(calibration)
+
+    repeated = primary["physical_parameter_repetitions"]
+    physical_names = plan["a00"]["required_physical_parameter_fields"]
+    if set(repeated) != set(physical_names):
+        raise ContractError("physical parameter fields differ from frozen plan")
+    derived_names = {
+        "arm_inertia_kg_m2",
+        "pendulum_pivot_inertia_kg_m2",
+        "gravity_m_s2",
+        "pendulum_coordinate_sign",
+        "torque_constant_n_m_a",
+        "back_emf_v_s_rad",
+        "driver_resistance_ohm",
+        "brake_resistance_ohm",
+    }
+    parameters: dict[str, Any] = {}
+    for name in physical_names:
+        value, uncertainty = repeated_scalar(repeated[name])
+        method = f"s006-a00-{name}-v1"
+        item_provenance = provenance
+        if name == "gravity_m_s2":
+            if any(candidate != 9.80665 for candidate in repeated[name]):
+                raise ContractError(
+                    "gravity differs from conventional standard gravity"
+                )
+            method, item_provenance = (
+                "conventional-standard-gravity-CGPM-1901",
+                "CGPM-1901",
+            )
+        if name == "pendulum_coordinate_sign":
+            if value != adc_sign or value not in {-1, 1}:
+                raise ContractError("physical pendulum sign differs from calibration")
+            value = int(value)
+        parameters[name] = _profile_item(
+            "derived" if name in derived_names else "measured",
+            value,
+            DIRECT_PHYSICAL_UNITS[name],
+            method,
+            item_provenance,
+            uncertainty,
+            hardware_id,
+        )
+    physical = {
+        "schema_version": 1,
+        "profile_id": plan["a00"]["profile_ids"]["physical"],
+        "revision": 1,
+        "status": "complete",
+        "hardware_unit_id": hardware_id,
+        "parameter_class": "direct-physical-v1",
+        "parameters": parameters,
+        "fit_protocol_id": None,
+        "source_group_ids": [],
+        "limitations": [
+            "Direct A00 profile only; not an effective trajectory fit.",
+            "No validation, holdout, or controller-performance claim follows.",
+        ],
+        "sha256": "",
+    }
+    physical["sha256"] = profile_content_sha256(physical)
+    validate_complete_pair(calibration, physical, plan)
+    return calibration, physical
+
+
+def _sha256(path: Path) -> str:
+    """Return the immutable byte identity of one retained observation file."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def finalize_to_disk(
+    primary_path: Path,
+    verification_path: Path,
+    bundle_directory: Path,
+    calibration_output: Path,
+    physical_output: Path,
+    plan: dict[str, Any],
+) -> dict[str, Any]:
+    """Retain dual entries and complete profiles without overwriting any output."""
+    if any(
+        path.exists()
+        for path in (bundle_directory, calibration_output, physical_output)
+    ):
+        raise ContractError("refusing to overwrite retained A00 output")
+    primary, verification = load_mapping(primary_path), load_mapping(verification_path)
+    calibration, physical = finalize_observations(primary, verification, plan)
+    staging = bundle_directory.with_name(f".{bundle_directory.name}.staging")
+    if staging.exists():
+        raise ContractError("A00 staging path already exists")
+    staging.mkdir(parents=True)
+    try:
+        retained = []
+        for source, name in (
+            (primary_path, "observations-primary.yaml"),
+            (verification_path, "observations-verification.yaml"),
+        ):
+            destination = staging / name
+            destination.write_bytes(source.read_bytes())
+            retained.append(
+                {
+                    "path": name,
+                    "sha256": _sha256(destination),
+                    "size_bytes": destination.stat().st_size,
+                }
+            )
+        manifest = {
+            "schema_version": 1,
+            "bundle_id": primary["bundle_id"],
+            "evidence_class": "PhysicalRaw",
+            "hardware_execution_authorized": False,
+            "hardware_unit_id": primary["hardware_unit_id"],
+            "calibration_instance_id": primary["calibration_instance_id"],
+            "repository_commit": primary["repository_commit"],
+            "tool_sha256": primary["tool_sha256"],
+            "files": retained,
+            "calibration_profile_sha256": calibration["sha256"],
+            "physical_profile_sha256": physical["sha256"],
+        }
+        (staging / "manifest.yaml").write_text(
+            yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8"
+        )
+        bundle_directory.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(staging, bundle_directory)
+        _write_yaml(calibration_output, calibration)
+        _write_yaml(physical_output, physical)
+    except Exception:
+        if staging.exists():
+            for child in staging.iterdir():
+                child.unlink()
+            staging.rmdir()
+        raise
+    return manifest
+
+
 def _write_yaml(path: Path, document: dict[str, Any]) -> None:
     """Write one new profile without overwriting retained evidence."""
     if path.exists():
@@ -309,6 +618,14 @@ def _parse_args() -> argparse.Namespace:
     )
     validate.add_argument("--calibration", required=True, type=Path)
     validate.add_argument("--physical", required=True, type=Path)
+    finalize = subparsers.add_parser(
+        "finalize", help="retain dual entries and create complete profiles"
+    )
+    finalize.add_argument("--primary", required=True, type=Path)
+    finalize.add_argument("--verification", required=True, type=Path)
+    finalize.add_argument("--bundle-output", required=True, type=Path)
+    finalize.add_argument("--calibration-output", required=True, type=Path)
+    finalize.add_argument("--physical-output", required=True, type=Path)
     return parser.parse_args()
 
 
@@ -327,6 +644,16 @@ def main() -> int:
         )
         _write_yaml(args.calibration_output, calibration)
         _write_yaml(args.physical_output, physical)
+        return 0
+    if args.command == "finalize":
+        finalize_to_disk(
+            args.primary,
+            args.verification,
+            args.bundle_output,
+            args.calibration_output,
+            args.physical_output,
+            plan,
+        )
         return 0
     calibration = load_mapping(args.calibration)
     physical = load_mapping(args.physical)

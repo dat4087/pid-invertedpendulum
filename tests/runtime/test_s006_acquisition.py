@@ -16,6 +16,7 @@ from pidpendulum.s006_acquisition import (
     AcquisitionError,
     LocalProgressLease,
     NoOutputBackend,
+    PartialBatchError,
     block_plan,
     calibration_reference_valid,
     load_recipe,
@@ -254,6 +255,80 @@ def test_abort_stops_later_phases_and_retry_ignores_trajectory_outcome(
     )
     assert "s002-motor-fit-01" not in order
     assert set(order) == set(statuses) - {"s002-motor-fit-01"}
+
+
+def test_retry_requires_prior_attempt_links_lineage_and_preserves_completed_phases(
+    contract, tmp_path
+):
+    """Make a retry consume its predecessor without rerunning completed groups."""
+    plan, recipe = contract
+    first = run_dry_batch(
+        plan, recipe, tmp_path, "s006-detached-batch", abort_after_phase=1
+    )
+    retry = run_dry_batch(
+        plan,
+        recipe,
+        tmp_path,
+        "s006-detached-batch",
+        attempt_number=2,
+        prior_attempt=first,
+        retry_reason="operator-abort-replacement",
+    )
+    first_manifests = validate_batch_bundle(first, plan)
+    retry_manifests = validate_batch_bundle(retry, plan, prior_attempt=first)
+    completed = {item["group_id"] for item in first_manifests}
+    assert completed.isdisjoint({item["group_id"] for item in retry_manifests})
+    assert all(
+        item["lineage"]["predecessor_attempt_id"] == "s006-detached-batch-attempt-01"
+        and item["lineage"]["retry_reason"] == "operator-abort-replacement"
+        for item in retry_manifests
+    )
+    with pytest.raises(AcquisitionError, match="requires prior attempt"):
+        run_dry_batch(
+            plan, recipe, tmp_path / "unlinked", "s006-detached-batch", attempt_number=2
+        )
+    with pytest.raises(AcquisitionError, match="another batch or attempt"):
+        run_dry_batch(
+            plan,
+            recipe,
+            tmp_path / "cross-batch",
+            "s006-restrained-batch",
+            attempt_number=2,
+            prior_attempt=first,
+            retry_reason="invalid-cross-batch",
+            expected_reference_count=1000,
+            observed_reference_count=1000,
+        )
+
+
+def test_unexpected_mid_batch_failure_retains_completed_phase_evidence(
+    contract, tmp_path, monkeypatch
+):
+    """Preserve immutable completed phases when a later logging operation fails."""
+    plan, recipe = contract
+    import pidpendulum.s006_acquisition as acquisition
+
+    original = acquisition._write_dry_phase
+    calls = 0
+
+    def fail_third_phase(*args, **kwargs):
+        """Allow two closed phases, then inject an unexpected logging failure."""
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            raise OSError("injected mid-batch failure")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(acquisition, "_write_dry_phase", fail_third_phase)
+    with pytest.raises(PartialBatchError) as raised:
+        run_dry_batch(plan, recipe, tmp_path, "s006-detached-batch")
+    partial = raised.value.path
+    manifests = validate_batch_bundle(partial, plan)
+    assert [item["phase_index"] for item in manifests] == [0, 1]
+    index = load_mapping(partial / "batch-index.yaml")
+    assert index["failure"]["cause"] == "logging_failed"
+    assert index["failure"]["completed_phase_count"] == 2
+    assert index["phase_statuses"]["s002-motor-fit-02"] == "failed"
 
 
 def test_manifest_chain_rejects_reused_process_lease_and_substituted_predecessor(
