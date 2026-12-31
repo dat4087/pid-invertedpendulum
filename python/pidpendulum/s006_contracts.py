@@ -32,7 +32,7 @@ MANIFEST_SCHEMA_PATH = ROOT / "config/schemas/s006_acquisition_manifest.schema.j
 # ``candidate`` to ``frozen`` without changing scientific meaning. Every other
 # plan byte represented by the canonical mapping remains consequential.
 EXPECTED_PLAN_CONTRACT_SHA256 = (
-    "55f0b39153ede190f3cf4fa62fd502cf6dbe42526b50dfdce5bf25ee339371de"
+    "f313a1b63c77e0fdf8958f3d160a2efccfc0825c767ca99bb94af6a6b9f28361"
 )
 
 CALIBRATION_FIELD_CONTRACTS: dict[str, dict[str, tuple[str, str]]] = {
@@ -48,6 +48,16 @@ CALIBRATION_FIELD_CONTRACTS: dict[str, dict[str, tuple[str, str]]] = {
         "dead_zone_intervals": ("interval-list", "count"),
         "maximum_repeatability_residual_count": ("nonnegative-number", "count"),
     },
+}
+
+CALIBRATION_FIELD_STATUS = {
+    "counts_per_revolution": "derived",
+    "coordinate_sign": "derived",
+    "zero_reference_count": "measured",
+    "counts_per_radian": "derived",
+    "hanging_reference_count": "measured",
+    "dead_zone_intervals": "measured",
+    "maximum_repeatability_residual_count": "derived",
 }
 
 DIRECT_PHYSICAL_UNITS = {
@@ -69,6 +79,17 @@ DIRECT_PHYSICAL_UNITS = {
     "reduction_ratio": "1",
     "driver_resistance_ohm": "ohm",
     "brake_resistance_ohm": "ohm",
+}
+
+DIRECT_DERIVED_FIELDS = {
+    "arm_inertia_kg_m2",
+    "pendulum_pivot_inertia_kg_m2",
+    "gravity_m_s2",
+    "pendulum_coordinate_sign",
+    "torque_constant_n_m_a",
+    "back_emf_v_s_rad",
+    "driver_resistance_ohm",
+    "brake_resistance_ohm",
 }
 
 
@@ -193,13 +214,15 @@ def _value_matches(kind: str, value: Any) -> bool:
 def _validate_profile_item(
     item: dict[str, Any],
     *,
-    statuses: set[str],
+    status: str,
     units: str,
     hardware_unit_id: str,
     value_kind: str,
+    method: str,
+    provenance_prefix: str,
 ) -> None:
     """Validate value shape, dimensions, method lineage, and hardware ownership."""
-    _require(_usable_value(item, statuses), "profile contains unusable field")
+    _require(_usable_value(item, {status}), "profile contains unusable field")
     _require(
         _value_matches(value_kind, item["value"]), "profile field has wrong value type"
     )
@@ -207,16 +230,9 @@ def _validate_profile_item(
     _require(
         item["hardware_unit_id"] == hardware_unit_id, "profile field hardware differs"
     )
+    _require(item["method"] == method, "profile field has unapproved method")
     _require(
-        item["method"].startswith(
-            ("s006-a00-", "retained-s002-", "conventional-standard-")
-        ),
-        "profile field has unapproved method",
-    )
-    _require(
-        item["provenance"].startswith(
-            ("results/s002-acquisition/", "config/", "CGPM-1901")
-        ),
+        item["provenance"].startswith(provenance_prefix),
         "profile field has unapproved provenance",
     )
     _require(
@@ -246,11 +262,28 @@ def validate_calibration_profile(profile: dict[str, Any], plan: dict[str, Any]) 
             kind, units = CALIBRATION_FIELD_CONTRACTS[channel][name]
             _validate_profile_item(
                 measurements[name],
-                statuses={"measured", "derived"},
+                status=CALIBRATION_FIELD_STATUS[name],
                 units=units,
                 hardware_unit_id=profile["hardware_unit_id"],
                 value_kind=kind,
+                method=f"s006-a00-{name}-v1",
+                provenance_prefix="results/s002-acquisition/a00/",
             )
+    evidence = profile["randomization_evidence"]
+    _require(
+        evidence["seed"] == plan["a00"]["randomization"]["seed"],
+        "A00 evidence seed differs",
+    )
+    for category in plan["a00"]["randomization"]["categories"]:
+        expected_order = a00_randomized_order(plan, category)
+        _require(
+            evidence["generated_orders"][category] == expected_order,
+            f"A00 generated order differs: {category}",
+        )
+        _require(
+            evidence["completed_orders"][category] == expected_order,
+            f"A00 completed order differs: {category}",
+        )
 
 
 def _effective_parameter_names(plan: dict[str, Any]) -> set[str]:
@@ -275,7 +308,6 @@ def validate_physical_profile(profile: dict[str, Any], plan: dict[str, Any]) -> 
         return
     if profile["parameter_class"] == "direct-physical-v1":
         expected = set(plan["a00"]["required_physical_parameter_fields"])
-        statuses = {"measured", "derived"}
         _require(
             profile.get("fit_protocol_id") is None,
             "direct profile cannot name fit protocol",
@@ -286,7 +318,6 @@ def validate_physical_profile(profile: dict[str, Any], plan: dict[str, Any]) -> 
         )
     else:
         expected = _effective_parameter_names(plan)
-        statuses = {"fitted", "lumped"}
         _require(
             profile["fit_protocol_id"] == plan["fitting_protocol"]["protocol_id"],
             "effective profile has wrong fit protocol",
@@ -301,6 +332,17 @@ def validate_physical_profile(profile: dict[str, Any], plan: dict[str, Any]) -> 
         if profile["parameter_class"] == "direct-physical-v1":
             units = DIRECT_PHYSICAL_UNITS[name]
             kind = "sign" if name == "pendulum_coordinate_sign" else "positive-number"
+            status = "derived" if name in DIRECT_DERIVED_FIELDS else "measured"
+            method = (
+                "conventional-standard-gravity-CGPM-1901"
+                if name == "gravity_m_s2"
+                else f"s006-a00-{name}-v1"
+            )
+            provenance_prefix = (
+                "CGPM-1901"
+                if name == "gravity_m_s2"
+                else "results/s002-acquisition/a00/"
+            )
         else:
             units = (
                 "rad/s2/(V*duty)"
@@ -310,23 +352,47 @@ def validate_physical_profile(profile: dict[str, Any], plan: dict[str, Any]) -> 
                 else "rad/s2"
             )
             kind = "nonnegative-number"
+            status = "fitted"
+            method = "s006-a11-effective-fit-v1"
+            provenance_prefix = "results/s002-acquisition/a11/"
         _validate_profile_item(
             item,
-            statuses=statuses,
+            status=status,
             units=units,
             hardware_unit_id=profile["hardware_unit_id"],
             value_kind=kind,
+            method=method,
+            provenance_prefix=provenance_prefix,
         )
 
 
 def a00_randomized_order(plan: dict[str, Any], category: str) -> list[Any]:
-    """Return the precommitted hash-priority A00 order for one named category."""
+    """Order every repeated A00 trial, not merely each unique factor level."""
+    repetitions = plan["a00"]["repetitions"]
     values = {
-        "encoder_directions": plan["a00"]["methods"]["arm_encoder"]["directions"],
+        "encoder_directions": [
+            {
+                "trial_id": f"encoder-{direction}-r{repetition:02d}",
+                "direction": direction,
+                "repetition": repetition,
+            }
+            for direction in plan["a00"]["methods"]["arm_encoder"]["directions"]
+            for repetition in range(
+                1, repetitions["encoder_revolutions_each_direction"] + 1
+            )
+        ],
         "adc_direction_angle_pairs": [
-            [direction, angle]
+            {
+                "trial_id": f"adc-{direction}-{angle:03d}-r{repetition:02d}",
+                "direction": direction,
+                "angle_deg": angle,
+                "repetition": repetition,
+            }
             for direction in plan["a00"]["methods"]["pendulum_adc"]["directions"]
             for angle in plan["a00"]["methods"]["pendulum_adc"]["reference_angles_deg"]
+            for repetition in range(
+                1, repetitions["adc_reference_passes_each_direction"] + 1
+            )
         ],
     }[category]
     seed = plan["a00"]["randomization"]["seed"]
@@ -430,6 +496,33 @@ def voltage_stratum(plan: dict[str, Any], previous: str, samples: list[float]) -
     return previous
 
 
+def retry_phase_order(
+    plan: dict[str, Any],
+    batch_id: str,
+    attempt_id: str,
+    terminal_statuses: dict[str, str],
+) -> list[str]:
+    """Order retry phases solely from terminal class and the declared group seed."""
+    batch = next(item for item in plan["batches"] if item["batch_id"] == batch_id)
+    group_seeds = {item["group_id"]: item["seed"] for item in plan["groups"]}
+    status_rank = {"failed": 0, "aborted": 1, "not-started": 2}
+    eligible = [
+        group
+        for group in batch["phase_group_order"]
+        if terminal_statuses[group] in status_rank
+    ]
+    return sorted(
+        eligible,
+        key=lambda group: (
+            status_rank[terminal_statuses[group]],
+            hashlib.sha256(
+                f"{group_seeds[group]}:{attempt_id}:{group}".encode()
+            ).digest(),
+            batch["phase_group_order"].index(group),
+        ),
+    )
+
+
 def golden_phase_order(
     plan: dict[str, Any], batch_id: str, group_id: str, stratum: str
 ) -> list[str]:
@@ -530,6 +623,60 @@ def validate_manifest(manifest: dict[str, Any], plan: dict[str, Any]) -> None:
                 != manifest["identities"]["lease_generation"],
                 "lease generation was reused",
             )
+
+
+def validate_manifest_chain(
+    manifests: list[dict[str, Any]], plan: dict[str, Any]
+) -> None:
+    """Verify a complete batch attempt as an unbroken, hash-linked phase chain."""
+    _require(bool(manifests), "manifest chain is empty")
+    for manifest in manifests:
+        validate_manifest(manifest, plan)
+    ordered = sorted(manifests, key=lambda item: item["phase_index"])
+    _require(
+        [item["phase_index"] for item in ordered] == list(range(len(ordered))),
+        "manifest chain skips a phase",
+    )
+    batch_attempt = ordered[0]["batch_attempt_id"]
+    batch_id = ordered[0]["batch_id"]
+    for previous, current in zip(ordered, ordered[1:]):
+        _require(
+            current["batch_attempt_id"] == batch_attempt
+            and current["batch_id"] == batch_id,
+            "manifest chain crosses batch identity",
+        )
+        separation = current["separation_evidence"]
+        previous_raw = next(
+            item for item in previous["files"] if item["role"] == "raw-telemetry"
+        )
+        _require(
+            separation["previous_manifest_sha256"] == canonical_sha256(previous),
+            "predecessor manifest hash differs",
+        )
+        _require(
+            separation["previous_process_instance_id"]
+            == previous["identities"]["process_instance_id"],
+            "predecessor process differs",
+        )
+        _require(
+            separation["previous_lease_generation"]
+            == previous["identities"]["lease_generation"],
+            "predecessor lease differs",
+        )
+        _require(
+            separation["previous_log_sha256"] == previous_raw["sha256"],
+            "predecessor log differs",
+        )
+        _require(
+            previous["termination"]
+            == {
+                "cause": "complete",
+                "safe_output_verified": True,
+                "lease_revoked": True,
+                "process_exited": True,
+            },
+            "predecessor did not terminate safely",
+        )
 
 
 def _parse_args() -> argparse.Namespace:

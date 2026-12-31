@@ -34,7 +34,8 @@ a00:
     seed: 600001
     algorithm: ascending-sha256-of-utf8-seed-category-canonical-json-value
     categories: [encoder_directions, adc_direction_angle_pairs]
-    evidence_fields: [seed, category, generated_order, completed_order]
+    trial_identity: category-factor-levels-plus-one-based-repetition
+    evidence_fields: [seed, generated_orders, completed_orders]
   methods:
     gravity:
       output: gravity_m_s2
@@ -185,8 +186,10 @@ retry_contract:
   new_batch_attempt_id: required
   completed_phases: retain-never-rerun
   failed_phase: linked-replacement-attempt
-  not_started_phases: retain-role-original-relative-order-and-seed-priority
+  not_started_phases: retry-after-failed-and-aborted-phases
   decision_inputs: [terminal_status]
+  group_seed_purpose: retry-order-tie-break-only
+  retry_priority: [terminal-status-rank-failed-aborted-not-started, unsigned-sha256-of-group-seed-new-attempt-id-group-id, original-phase-index]
   trajectory_outcome_access_before_retry_plan: forbidden
 
 required_record_fields:
@@ -255,7 +258,7 @@ fitting_protocol:
     short_horizon_arm_position_rmse_rad_maximum: 0.20
     short_horizon_arm_velocity_rmse_rad_s_maximum: 3.0
     absolute_arm_velocity_bias_rad_s_maximum_by_scope_direction_voltage: 0.75
-    required_cells_with_minimum_25_windows_fraction: 1.0
+    required_cells_meeting_minimum_windows_fraction: 1.0
   metric_contract:
     fit_diagnostics_population: fit-groups-only
     acceptance_population: development-group-only

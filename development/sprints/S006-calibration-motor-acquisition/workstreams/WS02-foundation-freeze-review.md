@@ -50,11 +50,22 @@ pixi run check-docs
 ## Acceptance criteria
 
 - `Pass` only if every downstream-required field, exact path, runnable command,
-  group/reset boundary, fitting choice, and decision rule is mechanical.
+  group/reset boundary, fitting choice, and consequential decision rule is
+  mechanical enough for independent implementations to agree on scientific
+  meaning and custody.
 - At least the six named adverse classes are exercised and rejected.
 - Review also attacks scheduler priority, voltage stratum, counterbalancing,
   batch/group identity, phase transition, maximum duration, and no-input abort.
 - Review explicitly states that `Pass` freezes contracts but authorizes no hardware.
+- Golden fixtures must represent each consequential algorithm class (A00 ordering,
+  normal scheduling, a hysteresis boundary, retry ordering, and manifest chaining).
+  Exhaustive duplication of every unit-test boundary, abort path, phase permutation,
+  or scheduler record is not required when the maintained validator and focused
+  tests already enforce the frozen rule.
+- A correction review may not introduce a new blocking requirement unless it
+  identifies a concrete ambiguity, custody failure, safety failure, or divergent
+  scientific result permitted by the candidate. Additional desirable coverage is
+  recorded as later implementation work rather than extending the freeze loop.
 
 ## Non-goals and nonclaims
 

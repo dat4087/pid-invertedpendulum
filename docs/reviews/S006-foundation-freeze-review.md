@@ -219,3 +219,101 @@ independent review of an exact successor candidate. This disposition freezes
 nothing and authorizes no hardware. Physical collection, fitting, training,
 archive/DVC mutation, dataset/model/controller promotion, commit, push,
 publication, and later S006 work remain unauthorized by this review.
+
+---
+
+## Third review of successor candidate `b5d9941`
+
+Decision: `CorrectionRequired`
+
+### Independence, authority, and candidate identity
+
+- Reviewer: a fresh independent agent assigned to `S006.WS02`; the reviewer did
+  not author WS01 or either correction.
+- Exact commit reviewed:
+  `b5d9941adb426cbab3a51efd89e4f193b6576d1e`.
+- Candidate worktree before review: clean.
+- Reproduced semantic plan identity:
+  `55f0b39153ede190f3cf4fa62fd502cf6dbe42526b50dfdce5bf25ee339371de`.
+- Authority remained limited to inspection, disposable adverse cases, test replay,
+  and this review record. No candidate repair, hardware access, result collection,
+  archive/DVC mutation, installation, fitting, training, commit, push, publication,
+  or promotion occurred.
+
+The two earlier `CorrectionRequired` reviews above remain the dispositions of their
+exact candidates. This section records a distinct successor review and does not
+rewrite that history.
+
+### Candidate artifact identities
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `config/experiments/s006_a00_a10.yaml` | `624a496c7699af43243eb9d5a1990d37e05c1aafa4241355f19b1b9fcf2e4e15` |
+| `config/schemas/s006_acquisition_manifest.schema.json` | `05597dd6a9290f1175ff5d54e4b6c277d8d94204d58112221b08a56c4710e607` |
+| `config/schemas/s006_acquisition_plan.schema.json` | `dd2b2fb974f5e050934c4e572bdf77aa93048f79ce3a14083bf7e480d4da40f0` |
+| `config/schemas/s006_calibration_profile.schema.json` | `5df28167bbecf5c7e5ca7d34af14c2dde8c2b6a2f6184414585f9614edc77b89` |
+| `config/schemas/s006_physical_parameter_profile.schema.json` | `ba3b8eb79b27b3186a6047de5bda6bf2c5ca6dce3e8eaf1ff6e5000ffe10ba03` |
+| `docs/data/S006_ACQUISITION_CONTRACT.md` | `c54813d30497f6dbd15370b99ec0df8283de993ad9af343866e8b0d00a8d1db9` |
+| `python/pidpendulum/s006_contracts.py` | `cf3e7da941093a803ae2ac5c33d8a28635b553d872828fd2ef2fe0c26d0b39cf` |
+| `tests/data/test_s006_contracts.py` | `f971ae282251eb219d370b75c0d3bea81ed4ed54d99e588ed213d8b8d99d6ee8` |
+| `tests/fixtures/s006/golden_contract_v1.yaml` | `ef575df1d5e6e69046cfa7df3dbf29c8ef777e2a2cc9f3f832296343ce078c49` |
+
+### Verification replayed
+
+| Check | Result |
+| --- | --- |
+| `pixi run python -m pytest -q config/tests tests/data` | Pass: 211 tests |
+| `pixi run check-docs` | Pass |
+| `pixi run check` | Pass: 427 Python tests, 7 skipped; 17 native tests; 50 runtime-integration tests |
+
+The candidate now rejects wrong numeric types, dimensions, cross-hardware field
+assembly, effective-profile group leakage, manifest plan substitution, duplicate
+evidence roles, and scheduler path/hash substitution. It also implements canonical
+A00 ordering, voltage hysteresis, scheduler-decision construction, full schedule
+digests, and explicit fit-versus-development populations. These are material
+improvements over `67b61e9`.
+
+### Disposable adverse evidence
+
+The reviewer constructed in-memory profiles and manifests from maintained test
+fixtures and called the maintained semantic validators. Both of these consequential
+invalid documents were accepted:
+
+- a complete physical profile changed gravity's method to
+  `s006-a00-completely-invented`; the prefix-only method check accepted it despite
+  the contract's claim that invented methods are rejected; and
+- a later-phase complete manifest supplied arbitrary non-null predecessor manifest,
+  process, lease, and log identities; no prior manifest or batch ledger was needed
+  to establish that those values belonged to the immediately preceding phase.
+
+Static inspection also found an active metric contradiction: the adequacy metrics
+still require `required_cells_with_minimum_25_windows_fraction`, while the metric
+contract and explanatory document require eight windows. Both values are protected
+by the same semantic plan hash, so an implementer cannot determine which gate is
+authoritative.
+
+### Findings and required corrections
+
+| Severity | Finding | Required correction |
+| --- | --- | --- |
+| Blocking | The metric contract simultaneously names a 25-window adequacy fraction and an eight-window required-development-cell minimum. The golden case exercises only the latter. This makes candidate acceptance internally contradictory. | Replace the two meanings with one consistently named numeric gate, update prose and feasibility reasoning, and add golden boundary cases for one below, at, and above the sole threshold. |
+| Blocking | A00 and retry randomization remain incomplete. A00 orders each unique direction/pair only once although three repeated passes are required, and neither calibration schema nor another evidence contract carries the declared seed/generated/completed order. Group seeds are never consumed by the scheduler, their distinct role from batch seeds is undefined, and retry “seed priority” has no derivation or ordering implementation. The retry fixture tests membership only. | Define complete repeated A00 trial identities and order, add schema/validator-bound order evidence, define every seed's sole purpose and derivation, and implement/golden-test retry ordering (including replacement and not-started phases) without trajectory access. Remove unused seeds rather than leaving implied behavior. |
+| Blocking | Later-phase separation is established from self-asserted non-null strings. `validate_manifest` does not accept or validate the immediately preceding manifest/batch ledger, enforce same batch attempt and previous phase index, or bind predecessor manifest/process/lease/log identities to that evidence. An arbitrary predecessor passes. | Add a batch-ledger or paired-manifest validator that verifies an unbroken phase-index chain, same attempt/batch, previous-manifest content hash, previous process/lease/log equality, current process/lease inequality, safe termination, and state reset. Add first, valid-later, skipped, substituted, cross-attempt, and cross-batch golden/adverse cases. |
+| Major | Method and provenance validation uses permissive prefixes. Any invented `s006-a00-*` method and any unrelated path below `config/` or `results/s002-acquisition/` pass. Status class is likewise not defined per field. This does not implement the promised per-field permitted method/provenance contract. | Enumerate the allowed method identity and status/provenance class for every calibration/direct/effective field, or bind them to an exact versioned source-method table. Add wrong-but-prefixed method and unrelated-but-prefixed provenance attacks. |
+| Major | Golden scheduler coverage is still narrower than claimed. Full-sequence digests cover three fixed-stratum phase schedules, but the fixture does not contain full decision records, completed-quota state, hysteresis transitions in both directions, initial/out-of-range/no-input behavior, phase counterbalance, or retry order. Maintained tests check only two selections and three upward/stay transitions. | Add compact golden input/output traces for all transition boundaries and aborts, both phase orders, changed quotas, full decision fields, and retry order; verify fixture values rather than only hard-coded test literals. |
+
+### Bounded conclusion and disposition
+
+The third candidate closes most profile shape, role leakage, scheduler identity,
+and metric-population gaps. Exact-plan hashing continues to reject consequential
+plan substitutions, source identities remain bound, and authority/claim boundaries
+remain appropriately narrow. However, acceptance criteria, randomization evidence,
+retry behavior, predecessor custody, and allowed profile methods are still not
+mechanical enough for independent A00/A10 implementations to agree without policy
+invention.
+
+`CorrectionRequired`. WS03 and WS04 remain blocked pending a corrected exact
+candidate and another independent review. This review freezes nothing and
+authorizes no hardware. Physical collection, fitting, training, archive/DVC
+mutation, dataset/model/controller promotion, commit, push, publication, and later
+S006 work remain unauthorized.

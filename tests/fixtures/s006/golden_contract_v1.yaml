@@ -1,6 +1,6 @@
 schema_version: 1
 fixture_id: s006-golden-contract-v1
-plan_contract_sha256: 55f0b39153ede190f3cf4fa62fd502cf6dbe42526b50dfdce5bf25ee339371de
+plan_contract_sha256: f313a1b63c77e0fdf8958f3d160a2efccfc0825c767ca99bb94af6a6b9f28361
 case:
   batch_id: s006-detached-batch
   group_id: s002-motor-fit-01
@@ -23,17 +23,20 @@ full_schedule_digests:
   - {batch_id: s006-detached-batch, group_id: s002-motor-fit-01, voltage_stratum: high, sha256: 1ff6b1d780fa74ceb8b6df7a5d801eacf8d42473985b633cfd64763e95c0ae97}
   - {batch_id: s006-restrained-batch, group_id: s002-motor-fit-05, voltage_stratum: nominal, sha256: d74f69496bd898a619dcd1f1a6f13b352ff0a4fdd2e620f450b918b12ac5daf9}
   - {batch_id: s006-detached-batch, group_id: s002-motor-development-01, voltage_stratum: low, sha256: ebd99390b6dd0cc0b85da10ec81d04fcf10cac4d2dbf8fdc396dc3739483994f}
-a00_orders:
-  encoder_directions: [positive, negative]
-  adc_direction_angle_pairs:
-    [[positive, 90], [negative, 90], [negative, 0], [positive, 0], [positive, 180], [negative, 270], [negative, 180], [positive, 270]]
+a00_order_digests:
+  encoder_directions: {trial_count: 6, sha256: 48f90bbae39b9bd832ffeea806512331dd62cdbbbbf39d339cc13bc909db0765}
+  adc_direction_angle_pairs: {trial_count: 24, sha256: 1775a8a9d699cdc4118eb43a2ab3a092145ee72b3f3f9bb5c786b3bd721a0a7f}
 retry_case:
-  terminal_statuses: [complete, failed, aborted, not-started]
-  retained_indexes: [0]
-  retry_indexes: [1, 2, 3]
+  batch_id: s006-detached-batch
+  attempt_id: s006-detached-batch-attempt-02
+  terminal_statuses: {s002-motor-fit-01: complete, s002-motor-fit-04: failed, s002-motor-fit-02: aborted, s002-motor-development-01: not-started, s002-motor-fit-03: not-started, s002-motor-fit-05: not-started}
+  expected_order: [s002-motor-fit-04, s002-motor-fit-02, s002-motor-fit-03, s002-motor-development-01, s002-motor-fit-05]
 metric_boundary_case:
-  development_windows_by_cell: [8, 9, 0]
-  required_observed_cells: [0, 1]
+  development_windows_by_cell: [7, 8, 9, 0]
+  below_threshold_cell: 0
+  threshold_cell: 1
+  above_threshold_cell: 2
+  required_observed_cells: [1, 2]
   absent_voltage_bin_disposition: CoveragePending
 fit_equation_cases:
   - case_id: positive-drive

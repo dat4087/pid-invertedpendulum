@@ -52,11 +52,15 @@ Counts and references are numeric in `count`; scale factors use `count/revolutio
 or `count/rad`; signs are exactly `-1` or `+1`; and dead zones are ordered pairs of
 raw-count endpoints. Direct physical fields use their declared SI dimensions.
 Effective gains use `rad/s2/(V*duty)`, decay terms use `1/s`, and Coulomb terms use
-`rad/s2`. Methods must identify the S006 A00 procedure, a retained S002 procedure,
-or conventional standard gravity; provenance must identify retained acquisition or
-configuration evidence. Every field hardware identity must equal its profile's
-anonymous hardware identity. These rules reject free text in numeric fields,
-dimension substitutions, invented methods, and cross-device assembly.
+`rad/s2`. Each field has one exact versioned method identifier and status class:
+calibration/direct fields use `s006-a00-<field>-v1`, gravity uses
+`conventional-standard-gravity-CGPM-1901`, and effective fields use
+`s006-a11-effective-fit-v1`. A00 provenance must be below the retained
+`results/s002-acquisition/a00/` root, while effective-fit provenance must be below
+`results/s002-acquisition/a11/`; gravity cites `CGPM-1901`. Every field hardware
+identity must equal its profile's anonymous hardware identity. These rules reject
+free text, prefixed but invented methods, unrelated evidence, dimension
+substitutions, and cross-device assembly.
 
 The `sha256` field is the SHA-256 of canonical UTF-8 JSON with mapping keys sorted,
 compact separators, ASCII escaping, and the top-level `sha256` field omitted. It is
@@ -83,9 +87,11 @@ times, and free decay three times from each of 10 and 20 degrees. Dead-zone samp
 remain excluded and are never interpolated.
 
 The direction and ADC reference-angle order is precommitted using seed `600001`.
-Each category/value token is canonical JSON, prefixed by seed and category, hashed
-with SHA-256, and sorted by ascending digest. The generated and completed orders
-and the seed are retained as A00 evidence. Outcomes cannot influence this order.
+Every trial identity contains the category factors and one-based repetition, so the
+order includes all six encoder trials and all 24 ADC trials rather than merely the
+unique factor levels. Each trial is canonical JSON, prefixed by seed and category,
+hashed with SHA-256, and sorted by ascending digest. The calibration profile binds
+the seed plus generated and completed orders. Outcomes cannot influence this order.
 
 Any bounded powered motor-reference measurement is a separate authorization. The
 profile stores the raw observations and method, not only the resulting constant.
@@ -138,12 +144,25 @@ previous manifest, process, lease generation, and closed log, while using a dist
 process and lease. Exactly one raw-telemetry, scheduler-decision, and separation-
 ledger file is required. The scheduler summary path/hash must equal its file entry,
 and the manifest plan identity must equal the frozen semantic-plan hash.
+The batch-chain validator additionally consumes the actual ordered manifests. It
+requires consecutive indices and one batch/attempt identity, hashes the preceding
+manifest, and matches its process, lease, and raw-log identities to the successor's
+predecessor fields. The preceding termination must prove safe output, lease
+revocation, and process exit. Non-null but invented predecessor strings therefore
+cannot establish custody.
 
 Before a phase starts, output remains zero for at least 10 seconds and absolute arm
 rate must stay below `0.05 rad/s` for the final 2 seconds. The runner then resets all
 dynamic state and binds the predeclared group seed. Failed settling ends the attempt.
 
 ## Action design
+
+Seed ownership is singular. Batch seeds break ties between otherwise equally
+balanced action blocks. Group seeds are not used for normal action scheduling; they
+break retry-order ties only, by hashing the group seed, new attempt identity, and
+group identity. Retry ordering first ranks `failed`, then `aborted`, then
+`not-started`; completed phases are never eligible. Trajectory values are forbidden
+inputs to the retry plan.
 
 Each group/phase has three repetitions of every combination of:
 

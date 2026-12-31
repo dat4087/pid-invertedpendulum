@@ -4,7 +4,7 @@
   "title": "S006 immutable sensor calibration profile",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "profile_id", "revision", "status", "hardware_unit_id", "created_from_bundle", "channels", "sha256"],
+  "required": ["schema_version", "profile_id", "revision", "status", "hardware_unit_id", "created_from_bundle", "channels", "randomization_evidence", "sha256"],
   "properties": {
     "schema_version": {"const": 1},
     "profile_id": {"type": "string", "pattern": "^s006-calibration-profile-v[0-9]+$"},
@@ -21,11 +21,30 @@
         "pendulum_adc": {"$ref": "#/$defs/channel"}
       }
     },
+    "randomization_evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seed", "generated_orders", "completed_orders"],
+      "properties": {
+        "seed": {"type": "integer"},
+        "generated_orders": {"$ref": "#/$defs/orders"},
+        "completed_orders": {"$ref": "#/$defs/orders"}
+      }
+    },
     "sha256": {"$ref": "#/$defs/sha256"}
   },
   "$defs": {
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "anonymousId": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$", "not": {"pattern": "[/@]"}},
+    "orders": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["encoder_directions", "adc_direction_angle_pairs"],
+      "properties": {
+        "encoder_directions": {"type": "array", "minItems": 6, "maxItems": 6, "items": {"type": "object"}},
+        "adc_direction_angle_pairs": {"type": "array", "minItems": 24, "maxItems": 24, "items": {"type": "object"}}
+      }
+    },
     "measurement": {
       "type": "object",
       "additionalProperties": false,
