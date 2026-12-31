@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "s006_acquisition_manifest.schema.json",
+  "title": "S006 immutable acquisition phase manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "manifest_id", "status", "batch_attempt_id", "batch_id", "group_id", "split_role", "phase", "plant_scope", "calibration_instance_id", "identities", "files", "timing", "termination", "lineage"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "manifest_id": {"type": "string", "minLength": 1},
+    "status": {"enum": ["planned", "partial", "complete", "failed", "aborted", "invalid"]},
+    "batch_attempt_id": {"type": "string", "pattern": "^s006-(detached|restrained)-batch-attempt-[0-9]{2}$"},
+    "batch_id": {"enum": ["s006-detached-batch", "s006-restrained-batch"]},
+    "group_id": {"type": "string", "pattern": "^s002-motor-(fit-0[1-5]|development-01)$"},
+    "split_role": {"enum": ["fit", "development"]},
+    "phase": {"enum": ["detached", "restrained"]},
+    "plant_scope": {"enum": ["pendulum-detached", "pendulum-restrained"]},
+    "calibration_instance_id": {"type": "string", "minLength": 1},
+    "identities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hardware_unit_id", "repository_commit", "native_binary_sha256", "experiment_spec_id", "plan_sha256", "recipe_sha256", "calibration_profile_id", "physical_parameter_profile_id", "process_instance_id", "lease_generation"],
+      "properties": {
+        "hardware_unit_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$", "not": {"pattern": "[/@]"}},
+        "repository_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "native_binary_sha256": {"$ref": "#/$defs/sha256"},
+        "experiment_spec_id": {"const": "s006-a00-a10-v1"},
+        "plan_sha256": {"$ref": "#/$defs/sha256"},
+        "recipe_sha256": {"$ref": "#/$defs/sha256"},
+        "calibration_profile_id": {"type": "string", "minLength": 1},
+        "physical_parameter_profile_id": {"type": "string", "minLength": 1},
+        "process_instance_id": {"type": "string", "minLength": 1},
+        "lease_generation": {"type": "integer", "minimum": 1}
+      }
+    },
+    "files": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["path", "sha256", "size_bytes", "closed"], "properties": {"path": {"type": "string", "pattern": "^results/s002-acquisition/"}, "sha256": {"$ref": "#/$defs/sha256"}, "size_bytes": {"type": "integer", "minimum": 0}, "closed": {"type": "boolean"}}}},
+    "timing": {"type": "object", "additionalProperties": false, "required": ["sample_period_s", "release_clock", "sample_clock", "started_monotonic_ns", "ended_monotonic_ns"], "properties": {"sample_period_s": {"const": 0.005}, "release_clock": {"const": "CLOCK_MONOTONIC"}, "sample_clock": {"const": "CLOCK_MONOTONIC"}, "started_monotonic_ns": {"type": "integer", "minimum": 0}, "ended_monotonic_ns": {"type": "integer", "minimum": 0}}},
+    "termination": {"type": "object", "additionalProperties": false, "required": ["cause", "safe_output_verified", "lease_revoked", "process_exited"], "properties": {"cause": {"enum": ["complete", "coverage_pending", "fault", "invalid_voltage", "settling_failed", "logging_failed", "transition_timeout", "lease_expired", "batch_deadline", "operator_abort"]}, "safe_output_verified": {"type": "boolean"}, "lease_revoked": {"type": "boolean"}, "process_exited": {"type": "boolean"}}},
+    "lineage": {"type": "object", "additionalProperties": false, "required": ["predecessor_attempt_id", "source_record_start", "source_record_end", "retry_reason"], "properties": {"predecessor_attempt_id": {"type": ["string", "null"]}, "source_record_start": {"type": "integer", "minimum": 0}, "source_record_end": {"type": "integer", "minimum": 0}, "retry_reason": {"type": ["string", "null"]}}}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"batch_id": {"const": "s006-detached-batch"}}},
+      "then": {"properties": {"batch_attempt_id": {"pattern": "^s006-detached-batch-attempt-[0-9]{2}$"}, "phase": {"const": "detached"}, "plant_scope": {"const": "pendulum-detached"}}},
+      "else": {"properties": {"batch_attempt_id": {"pattern": "^s006-restrained-batch-attempt-[0-9]{2}$"}, "phase": {"const": "restrained"}, "plant_scope": {"const": "pendulum-restrained"}}}
+    },
+    {
+      "if": {"properties": {"group_id": {"pattern": "^s002-motor-fit-"}}},
+      "then": {"properties": {"split_role": {"const": "fit"}}},
+      "else": {"properties": {"split_role": {"const": "development"}}}
+    },
+    {
+      "if": {"properties": {"status": {"const": "complete"}}},
+      "then": {
+        "properties": {
+          "files": {"items": {"properties": {"closed": {"const": true}}}},
+          "termination": {"properties": {"safe_output_verified": {"const": true}, "lease_revoked": {"const": true}, "process_exited": {"const": true}}}
+        }
+      }
+    }
+  ],
+  "$defs": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+}

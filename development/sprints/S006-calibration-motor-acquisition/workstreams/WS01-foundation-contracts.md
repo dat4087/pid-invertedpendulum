@@ -36,7 +36,10 @@ consume before implementation or physical outcomes can influence them.
   `config/schemas/s006_acquisition_plan.schema.json`,
   `config/experiments/s006_a00_a10.yaml`,
   `docs/data/S006_ACQUISITION_CONTRACT.md`, and
-  `tests/data/test_s006_contracts.py`.
+  `tests/data/test_s006_contracts.py`;
+  may add only the exact `s006_a00_a10.yaml` schema-routing case to
+  `config/tests/test_schemas.py`, because that existing repository-wide test maps
+  every file in `config/experiments/` to its schema by filename.
 - May read but not change: raw `results/`, frozen S001/S002 artifacts, controller
   configurations, and runtime implementation.
 - Registry, sprint status, Pixi tasks, and final reports belong to WS06.

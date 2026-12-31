@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "s006_calibration_profile.schema.json",
+  "title": "S006 immutable sensor calibration profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "profile_id", "revision", "status", "hardware_unit_id", "created_from_bundle", "channels", "sha256"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "profile_id": {"type": "string", "pattern": "^s006-calibration-profile-v[0-9]+$"},
+    "revision": {"type": "integer", "minimum": 1},
+    "status": {"enum": ["draft", "complete", "blocked", "superseded"]},
+    "hardware_unit_id": {"$ref": "#/$defs/anonymousId"},
+    "created_from_bundle": {"type": "string", "pattern": "^results/s002-acquisition/"},
+    "channels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["arm_encoder", "pendulum_adc"],
+      "properties": {
+        "arm_encoder": {"$ref": "#/$defs/channel"},
+        "pendulum_adc": {"$ref": "#/$defs/channel"}
+      }
+    },
+    "sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "anonymousId": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$", "not": {"pattern": "[/@]"}},
+    "measurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "value", "units", "method", "provenance", "uncertainty", "hardware_unit_id"],
+      "properties": {
+        "status": {"enum": ["measured", "derived", "unavailable", "invalid", "excluded"]},
+        "value": {"type": ["number", "integer", "string", "array", "null"]},
+        "units": {"type": "string", "minLength": 1},
+        "method": {"type": "string", "minLength": 1},
+        "provenance": {"type": "string", "minLength": 1},
+        "uncertainty": {"type": ["number", "null"], "minimum": 0},
+        "hardware_unit_id": {"$ref": "#/$defs/anonymousId"}
+      }
+    },
+    "channel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["calibration_instance_id", "reference_configuration", "measurements", "exclusions", "repeatability"],
+      "properties": {
+        "calibration_instance_id": {"$ref": "#/$defs/anonymousId"},
+        "reference_configuration": {"type": "string", "minLength": 1},
+        "measurements": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/measurement"}},
+        "exclusions": {"type": "array", "items": {"type": "object", "required": ["minimum_raw", "maximum_raw", "reason"], "properties": {"minimum_raw": {"type": "number"}, "maximum_raw": {"type": "number"}, "reason": {"type": "string", "minLength": 1}}}},
+        "repeatability": {"type": "object", "required": ["repetition_count", "maximum_residual", "units"], "properties": {"repetition_count": {"type": "integer", "minimum": 3}, "maximum_residual": {"type": "number", "minimum": 0}, "units": {"type": "string", "minLength": 1}}}
+      }
+    }
+  }
+}

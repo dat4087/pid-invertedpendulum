@@ -53,6 +53,11 @@ def load_schema(kind, filename=None):
         schema_name = "detached_arm_model_v2"
     if kind == "experiments" and filename == "s002_data_gap_matrix.yaml":
         schema_name = "s002_data_gap_matrix"
+    # S006 freezes a multi-stage acquisition contract rather than one legacy
+    # single-run experiment. Route only its exact filename to the dedicated
+    # schema so unrelated experiment documents retain the existing contract.
+    if kind == "experiments" and filename == "s006_a00_a10.yaml":
+        schema_name = "s006_acquisition_plan"
     with (CONFIG_ROOT / "schemas" / f"{schema_name}.schema.json").open() as stream:
         return json.load(stream)
 

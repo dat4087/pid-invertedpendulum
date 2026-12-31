@@ -1,0 +1,236 @@
+schema_version: 1
+plan_id: s006-a00-a10-v1
+status: candidate
+planning_only: true
+hardware_execution_authorized: false
+inputs:
+  s002_gap_matrix_sha256: fd6e63977bef91de72eddf0cbdf1f9b399a9ad3f48ccf2e5659ae037390e8a46
+  s002_protocol_sha256: 3649e4bbf74aaef6cd1f0254c7cc05911ff8e03391fd57d6dc744d221f7323a3
+  s002_final_review_sha256: 6ebd8fb7e4aedd4979baea932b67bf0da70dbda1df19f20676d43c820937d1ce
+  runtime_envelope_sha256: e7c302ed634a1debb2fe944a7992dad948af14e44bc36fc0483c72df5479eae9
+  prior_characterization_envelope_sha256: b8d2772449b51e9994eaaf4328aa5dc609f9e36ce259a4b7f1a6b10115233ee8
+  characterization_runtime_sha256: d013af0956dd1636d3944094d5371e607ab2a28a793fbfde1a38e9716b9d9713
+outputs:
+  calibration_profile: config/calibration/s006_calibration_profile_v1.yaml
+  physical_profile_v1: config/physical_parameters/s006_physical_parameter_profile_v1.yaml
+  physical_profile_v2: config/physical_parameters/s006_physical_parameter_profile_v2.yaml
+  raw_root: results/s002-acquisition/
+  execution_ledger: results/s002-acquisition/s006-execution-ledger.jsonl
+  derived_manifest: config/datasets/s006_motor_arm.yaml
+  report: docs/data/S006_MOTOR_ARM_REPORT.md
+
+a00:
+  acquisition_id: S002-A00
+  manual_session_authorization_scope: one-enumerated-unpowered-session
+  profile_ids:
+    calibration: s006-calibration-profile-v1
+    physical: s006-physical-parameter-profile-v1
+  repetitions:
+    encoder_revolutions_each_direction: 3
+    adc_reference_passes_each_direction: 3
+    free_decay_releases_per_initial_angle: 3
+  methods:
+    arm_encoder:
+      reference: independently-counted-ten-revolution-traversal
+      directions: [negative, positive]
+      outputs: [counts_per_revolution, coordinate_sign, zero_reference_count]
+    pendulum_adc:
+      reference_angles_deg: [0, 90, 180, 270]
+      zero_angle_definition: hanging-down
+      directions: [negative, positive]
+      outputs: [counts_per_radian, coordinate_sign, hanging_reference_count, dead_zone_intervals, maximum_repeatability_residual_count]
+      interpolation_across_dead_zone: forbidden
+    geometry_mass:
+      length_method: three-independent-caliper-readings-at-defined-pivot-datums
+      mass_method: three-independent-scale-readings-after-zero-check
+      center_of_mass_method: three-balance-point-readings-from-pivot-datum
+      inertia_method: uniform-rectangular-link-plus-recorded-point-masses-parallel-axis
+      outputs: [arm_radius_m, pendulum_length_m, pendulum_com_m, pendulum_mass_kg, arm_inertia_kg_m2, pendulum_pivot_inertia_kg_m2]
+      minimum_independent_readings: 3
+    free_decay:
+      initial_abs_angles_deg: [10, 20]
+      method: fit-envelope-and-period-to-gravity-viscous-plus-smoothed-coulomb-model
+      outputs: [pendulum_viscous_friction_n_m_s, pendulum_coulomb_friction_n_m, pendulum_coulomb_smoothing_rad_s]
+    arm_drag:
+      method: unpowered-manual-release-fit-to-viscous-plus-smoothed-coulomb-effective-arm-model
+      outputs: [arm_viscous_friction_n_m_s]
+    motor_electrical_reference:
+      outputs: [resistance_ohm, back_emf_v_s_rad, torque_constant_n_m_a, reduction_ratio, driver_resistance_ohm, brake_resistance_ohm]
+      resistance_method: three-four-wire-or-lead-corrected-terminal-readings-at-separated-rotor-positions
+      back_emf_method: derive-from-recorded-voltage-speed-reference-with-declared-current-loss-bound
+      torque_constant_method: derive-from-back-emf-constant-under-si-pm-motor-reciprocity
+      reduction_ratio_method: derive-from-recorded-rotor-to-output-revolution-counts-or-datasheet-binding
+      driver_resistance_method: derive-from-driver-datasheet-on-resistance-at-recorded-temperature-and-path
+      brake_resistance_method: derive-from-winding-plus-driver-brake-path-resistances
+      current_measurement_required: false
+      unavailable_required_field_action: FoundationBlocked
+  required_physical_parameter_fields:
+    [arm_inertia_kg_m2, pendulum_mass_kg, arm_radius_m, pendulum_com_m, pendulum_length_m, pendulum_pivot_inertia_kg_m2, arm_viscous_friction_n_m_s, pendulum_viscous_friction_n_m_s, pendulum_coulomb_friction_n_m, pendulum_coulomb_smoothing_rad_s, gravity_m_s2, pendulum_coordinate_sign, resistance_ohm, torque_constant_n_m_a, back_emf_v_s_rad, reduction_ratio, driver_resistance_ohm, brake_resistance_ohm]
+
+groups:
+  - {group_id: s002-motor-fit-01, split_role: fit, seed: 600101}
+  - {group_id: s002-motor-fit-02, split_role: fit, seed: 600102}
+  - {group_id: s002-motor-fit-03, split_role: fit, seed: 600103}
+  - {group_id: s002-motor-fit-04, split_role: fit, seed: 600104}
+  - {group_id: s002-motor-fit-05, split_role: fit, seed: 600105}
+  - {group_id: s002-motor-development-01, split_role: development, seed: 600106}
+
+batches:
+  - batch_id: s006-detached-batch
+    phase: detached
+    plant_scope: pendulum-detached
+    seed: 601001
+    phase_group_order: [s002-motor-fit-01, s002-motor-fit-04, s002-motor-fit-02, s002-motor-development-01, s002-motor-fit-03, s002-motor-fit-05]
+    calibration_instance_requirement: arm-profile-instance
+  - batch_id: s006-restrained-batch
+    phase: restrained
+    plant_scope: pendulum-restrained
+    seed: 601002
+    phase_group_order: [s002-motor-fit-05, s002-motor-fit-03, s002-motor-development-01, s002-motor-fit-02, s002-motor-fit-04, s002-motor-fit-01]
+    calibration_instance_requirement: new-post-attachment-pendulum-instance
+maximum_duration_s: 2700
+phase_boundary:
+  zero_output_minimum_s: 10.0
+  settled_window_s: 2.0
+  maximum_abs_arm_rate_rad_s: 0.05
+  finalize_and_hash_log: true
+  revoke_lease: true
+  verify_safe_disarmed_output: true
+  exit_native_process: true
+  require_fresh_process_instance: true
+  require_fresh_lease_generation: true
+  reset_estimator_and_controller: true
+  require_new_manifest_and_log: true
+  boundary_failure_action: abort-batch
+
+action_design:
+  applied_duty_fractions: [0.10, 0.25, 0.45, 0.70]
+  directions: [-1, 1]
+  terminal_bridge_modes: [coast, brake]
+  repetitions_per_group_combination: 3
+  drive_duration_ms_by_abs_duty:
+    "0.10": 1000
+    "0.25": 500
+    "0.45": 250
+    "0.70": 125
+  terminal_duration_ms: 1000
+  block_pause_s: 5.0
+  within_phase_order: seeded-balanced-permutation
+  safety_limits_source: s006-safety-contract-below
+
+safety_contract:
+  fault_bridge_mode: standby
+  maximum_abs_arm_rate_rad_s: 70.0
+  maximum_abs_pendulum_rate_rad_s: 35.0
+  minimum_battery_voltage_v: 7.0
+  maximum_battery_voltage_v: 8.49
+  maximum_abs_duty: 0.70
+  lease_duration_s: 0.5
+  lease_renewal_period_s: 0.1
+  deadline_tolerance_s: 0.1
+  batch_deadline_s: 2700
+  automatic_restart_after_fault: false
+  acknowledgement_required: i-confirm-attended-connected-test-without-independent-watchdog
+  sources:
+    - config/runtime/blue_powered_hybrid_effective_v2.yaml
+    - config/motor_system_id/detached_arm_steady_decay.yaml
+    - hardware/beaglebone_blue/runtime/src/characterization_main.cpp
+
+voltage_scheduler:
+  selection_measurement: median-final-200-valid-zero-output-samples
+  measurement_rounding_v: 0.01
+  analysis_uses_scheduler_label: false
+  initial_strata_v:
+    low: [7.0, 7.49]
+    nominal: [7.5, 7.99]
+    high: [8.0, 8.49]
+  transition_hysteresis_v: 0.05
+  transition_thresholds_v:
+    low_to_nominal: 7.55
+    nominal_to_low: 7.45
+    nominal_to_high: 8.05
+    high_to_nominal: 7.95
+  transition_confirmation_samples: 200
+  imbalance_dimensions: [direction, absolute_duty, terminal_bridge_mode]
+  imbalance_score: 1000000*current_stratum_direction_count+1000*current_stratum_absolute_duty_count+current_stratum_terminal_bridge_count
+  random_priority_derivation: unsigned-big-endian-sha256(utf8(batch_seed:current_stratum:block_id))
+  selection_order: [minimum_imbalance_score, seed_derived_priority, block_id]
+  decision_log_fields: [settled_voltage_v, previous_stratum, selected_stratum, eligible_block_ids, imbalance_scores, random_priorities, selected_block_id, reason]
+  no_eligible_block_action: coverage_pending
+  discharge_only_waiting: forbidden
+  cross_stratum_substitution: forbidden
+  out_of_range_action: abort-batch-safe-output
+
+retry_contract:
+  new_batch_attempt_id: required
+  completed_phases: retain-never-rerun
+  failed_phase: linked-replacement-attempt
+  not_started_phases: retain-role-original-relative-order-and-seed-priority
+  decision_inputs: [terminal_status]
+  trajectory_outcome_access_before_retry_plan: forbidden
+
+required_record_fields:
+  measured: [arm_encoder_count, pendulum_adc_count, battery_voltage_v, raw_validity, faults]
+  applied: [applied_duty, applied_bridge]
+  derived: [arm_position_rad, pendulum_position_rad, arm_velocity_rad_s, pendulum_velocity_rad_s, state_validity]
+  clocks: [release_time_ns, sample_time_ns]
+  identities: [batch_attempt_id, batch_id, group_id, phase, block_id, hardware_unit_id, repository_commit, native_binary_sha256, experiment_spec_id, calibration_profile_id, calibration_instance_id, physical_parameter_profile_id, controller_or_recipe_config_sha256, process_instance_id, lease_generation]
+
+fitting_protocol:
+  protocol_id: s006-effective-motor-arm-fit-v1
+  model_revision: effective-acceleration-domain-v1
+  equation: dtheta_dt=omega; domega_dt=g_scope_direction*battery_voltage_v*applied_duty-b_scope_bridge_direction*omega-c_scope_bridge_direction*tanh(omega/0.25)
+  integration: fixed-step-rk4-0.005s
+  parameter_scopes: [pendulum-detached, pendulum-restrained]
+  parameter_vector_per_scope:
+    gains: [positive_drive_gain_rad_s2_per_v_duty, negative_drive_gain_rad_s2_per_v_duty]
+    viscous_decay: [positive_drive_decay_per_s, negative_drive_decay_per_s, positive_coast_decay_per_s, negative_coast_decay_per_s, positive_brake_decay_per_s, negative_brake_decay_per_s]
+    coulomb_acceleration: [positive_drive_coulomb_rad_s2, negative_drive_coulomb_rad_s2, positive_coast_coulomb_rad_s2, negative_coast_coulomb_rad_s2, positive_brake_coulomb_rad_s2, negative_brake_coulomb_rad_s2]
+  bounds:
+    drive_gain_rad_s2_per_v_duty: [0.0, 50.0]
+    decay_per_s: [0.0, 20.0]
+    coulomb_rad_s2: [0.0, 30.0]
+  preprocessing:
+    fit_groups_only: [s002-motor-fit-01, s002-motor-fit-02, s002-motor-fit-03, s002-motor-fit-04, s002-motor-fit-05]
+    development_group: s002-motor-development-01
+    minimum_abs_arm_rate_rad_s: 0.5
+    invalid_or_excluded_samples: exclude-with-lineage
+    interpolation: forbidden
+    angle_representation: continuous-unwrapped
+  loss:
+    type: huber
+    delta_normalized: 1.0
+    residual_scales: {arm_position_rad: 0.10, arm_velocity_rad_s: 1.0}
+    horizon_weights: {one-step-5ms: 1.0, short-horizon-100ms: 1.0}
+    direction_scope_bridge_weighting: equal-cell-weight
+  optimizer:
+    implementation: scipy.optimize.least_squares
+    method: trf
+    tolerance: 1.0e-10
+    maximum_function_evaluations: 20000
+    multistart_seeds: [606001, 606002, 606003, 606004, 606005]
+  identifiability:
+    scaled_jacobian_condition_number_maximum: 1.0e6
+    bootstrap_group_resamples: 1000
+    bootstrap_seed: 606100
+    required_finite_interval_fraction: 1.0
+    required_gain_sign_fraction: 0.95
+    boundary_parameter_fraction_maximum: 0.20
+  development_permitted_decisions: [accept-or-reject-frozen-candidate]
+  development_forbidden_decisions: [change-model, change-parameters, change-preprocessing, change-loss, change-bounds, change-optimizer, change-thresholds, select-favorable-attempt]
+  adequacy_metrics:
+    one_step_arm_velocity_rmse_rad_s_maximum: 1.5
+    short_horizon_arm_position_rmse_rad_maximum: 0.20
+    short_horizon_arm_velocity_rmse_rad_s_maximum: 3.0
+    absolute_arm_velocity_bias_rad_s_maximum_by_scope_direction_voltage: 0.75
+    required_cells_with_minimum_25_windows_fraction: 1.0
+  pass_rule: all-identifiability-and-adequacy-thresholds-pass
+  nonclaims: [not-independent-torque-constant-identification, not-independent-winding-or-driver-loss-identification, not-physical-friction-separation, not-validation, not-pendulum-dynamics-qualification]
+
+commands:
+  validate_contract: pixi run python -m pytest -q tests/data/test_s006_contracts.py
+  a00_calibration: pixi run python -m pidpendulum.s006_calibration --plan config/experiments/s006_a00_a10.yaml
+  dry_run_batches: pixi run python -m pidpendulum.s006_acquisition dry-run --plan config/experiments/s006_a00_a10.yaml --all-batches
+  preflight_batch: pixi run python -m pidpendulum.s006_acquisition preflight --plan config/experiments/s006_a00_a10.yaml --batch BATCH_ID
+  validate_batch: pixi run python -m pidpendulum.s006_acquisition validate-bundle --batch BATCH_ID
+  qualify: pixi run s006-qualification
