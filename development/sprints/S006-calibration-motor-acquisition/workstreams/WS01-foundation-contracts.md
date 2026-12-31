@@ -1,6 +1,6 @@
 # S006.WS01 — Acquisition foundation contracts
 
-Status: `Planned`
+Status: `Completed`
 
 ## Agent prompt
 

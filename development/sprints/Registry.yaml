@@ -30,4 +30,4 @@ sprints:
     title: Calibration and motor/arm dataset foundation
     path: development/sprints/S006-calibration-motor-acquisition/README.md
     owner_role: Project owner
-    status: Planned
+    status: InProgress

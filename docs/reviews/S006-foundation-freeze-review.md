@@ -317,3 +317,113 @@ candidate and another independent review. This review freezes nothing and
 authorizes no hardware. Physical collection, fitting, training, archive/DVC
 mutation, dataset/model/controller promotion, commit, push, publication, and later
 S006 work remain unauthorized.
+
+---
+
+## Final bounded review of successor candidate `507beb3`
+
+Decision: `Pass`
+
+### Independence, authority, and candidate identity
+
+- Reviewer: a fresh independent agent assigned to `S006.WS02`; the reviewer did
+  not author WS01 or any correction candidate.
+- Exact commit reviewed:
+  `507beb3367ff70a7e6adb1de2f3cab13ee89605c`.
+- Candidate worktree before review: clean.
+- Reproduced semantic plan identity:
+  `f313a1b63c77e0fdf8958f3d160a2efccfc0825c767ca99bb94af6a6b9f28361`.
+- Review authority was limited to inspection, disposable adverse cases, check
+  replay, and this review record. No candidate repair, hardware access, result
+  collection, DVC/archive mutation, installation, fitting, training, commit,
+  push, publication, or promotion occurred.
+
+The three earlier `CorrectionRequired` sections remain the historical decisions
+for their exact candidates. This section reviews only `507beb3` under the bounded
+acceptance criteria adopted before that candidate was created.
+
+### Candidate artifact identities
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `config/experiments/s006_a00_a10.yaml` | `a6d4fbe52c36f61f9dd13aab5754d39ad445afafb957d87a4886b8d57197871b` |
+| `config/schemas/s006_acquisition_manifest.schema.json` | `05597dd6a9290f1175ff5d54e4b6c277d8d94204d58112221b08a56c4710e607` |
+| `config/schemas/s006_acquisition_plan.schema.json` | `dd2b2fb974f5e050934c4e572bdf77aa93048f79ce3a14083bf7e480d4da40f0` |
+| `config/schemas/s006_calibration_profile.schema.json` | `9da9916a2d21d32f035d5057bda1c6b4c695dee032fc6666bb32f57ac2e9e647` |
+| `config/schemas/s006_physical_parameter_profile.schema.json` | `ba3b8eb79b27b3186a6047de5bda6bf2c5ca6dce3e8eaf1ff6e5000ffe10ba03` |
+| `docs/data/S006_ACQUISITION_CONTRACT.md` | `82600eb1a45ca612009cd858084624057eab36427985d472b8afe0da9620e83d` |
+| `python/pidpendulum/s006_contracts.py` | `b869f5a1351c523b07fac8db19bab48c902f4ce03db432919ba183001434c870` |
+| `tests/data/test_s006_contracts.py` | `23263940d16af236a0f59bd75b421a6a51bf7320d3f2d956602e3ff3f871825a` |
+| `tests/fixtures/s006/golden_contract_v1.yaml` | `478674d3c026db56df7e04c50618c56dbefd89cc4de3071f488232f54565a287` |
+
+### Verification replayed
+
+| Check | Result |
+| --- | --- |
+| `pixi run python -m pytest -q config/tests tests/data` | Pass: 212 tests |
+| `pixi run check-docs` | Pass |
+| `pixi run check` | Pass: 428 Python tests, 7 skipped; 17 native tests; 50 runtime-integration tests |
+
+### Resolution of the bounded findings
+
+- **Metric gates:** the contradictory 25-window adequacy key is gone. Candidate
+  acceptance has one eight-window minimum per required observed development cell
+  and requires a `1.0` fraction of those cells to meet it. The separate sprint-level
+  25-window criterion remains an aggregate sign/duty campaign-coverage gate, not a
+  second per-cell acceptance threshold. Golden cases cover seven, eight, and nine
+  windows plus an absent-voltage `CoveragePending` disposition.
+- **A00 order evidence:** the deterministic order contains all six repeated encoder
+  trials and all 24 repeated ADC direction/angle trials. Trial identities include
+  factors and one-based repetition. The calibration schema retains seed, generated
+  order, and completed order; semantic validation rejects a changed seed or order.
+- **Seed and retry meaning:** the A00 seed controls only A00 ordering, batch seeds
+  control normal block tie-breaking, and group seeds control only retry tie-breaking.
+  Retry membership excludes completed phases, ranks failed/aborted/not-started,
+  hashes the new attempt identity with the group seed and identity, and never reads
+  trajectory outcomes. The golden retry case reproduces the complete expected order.
+- **Manifest custody:** individual manifests retain exact evidence roles, plan and
+  scheduler identities, phase position, and separation assertions. The batch-chain
+  validator additionally requires consecutive indices, one batch and attempt,
+  the preceding manifest's canonical hash, exact preceding process/lease/raw-log
+  identities, distinct current process/lease identities, and safe predecessor
+  termination. Adverse cases reject arbitrary hashes, skipped phases, and
+  cross-attempt substitution.
+- **Profile semantics:** every required calibration/direct/effective field now has
+  a numeric shape, dimensional unit, exact status, exact versioned method identity,
+  bounded evidence-root class, uncertainty, and matching anonymous hardware ID.
+  Adverse cases reject invalid types and units, cross-hardware assembly, invented
+  methods including valid-looking `s006-a00-*` prefixes, unrelated acquisition
+  paths, and fit/development lineage leakage.
+- **Representative deterministic evidence:** maintained fixtures and focused tests
+  cover A00 order digests, normal scheduling and changed quotas, both batch seeds,
+  a hysteresis boundary, retry ordering, fit arithmetic, metric boundaries, and a
+  valid/adverse manifest chain. The bounded criterion does not require duplicating
+  every already-enforced unit-test branch inside one YAML fixture.
+- **Authority and claims:** the plan remains planning-only with hardware authority
+  false. S002 inputs and runtime/safety sources are hash-bound. Fit and development
+  roles remain disjoint. Passing produces at most an A11 candidate and makes no
+  validation, pendulum-dynamics, controller-promotion, or independent physical-
+  parameter-identification claim.
+
+### Bounded observations for implementation
+
+WS03/WS04 should call the maintained semantic validators rather than treating JSON
+Schema alone as sufficient, and bundle validation should call
+`validate_manifest_chain` on each retained phase prefix/final chain. Implementers
+may add ordinary boundary tests while building those consumers. Such duplication
+is not a foundation-freeze blocker unless it exposes a concrete divergent result,
+custody break, or safety failure.
+
+### Disposition and frozen scope
+
+`Pass`. Candidate `507beb3` makes the downstream-required scientific meaning,
+custody boundaries, seed use, retry order, fitting rules, acceptance gates, paths,
+and claim limits mechanical enough for independent WS03/WS04 implementations.
+This pass freezes those S006 foundation contracts and unblocks WS03/WS04
+implementation.
+
+This pass authorizes **no hardware execution**. It also grants no authority for
+physical collection, DVC/archive mutation, installation, fitting, training,
+commit, push, publication, or dataset/model/controller promotion. Those actions
+remain subject to their workstream prerequisites, policies, and explicit user
+authority.

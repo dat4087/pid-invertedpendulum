@@ -1,6 +1,6 @@
 schema_version: 1
 plan_id: s006-a00-a10-v1
-status: candidate
+status: frozen
 planning_only: true
 hardware_execution_authorized: false
 inputs:
