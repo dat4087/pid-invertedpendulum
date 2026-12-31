@@ -1,0 +1,28 @@
+schema_version: 1
+fixture_id: s006-golden-contract-v1
+plan_contract_sha256: d6df0dec6110c4771be48cb7a3c09e7ae810888186d93f634c171af656592dc3
+case:
+  batch_id: s006-detached-batch
+  group_id: s002-motor-fit-01
+  phase: detached
+  voltage_stratum: high
+first_block_ids:
+  - s002-motor-fit-01:detached:r02:neg:d070:brake
+  - s002-motor-fit-01:detached:r03:pos:d045:coast
+  - s002-motor-fit-01:detached:r03:neg:d010:brake
+  - s002-motor-fit-01:detached:r03:pos:d025:coast
+  - s002-motor-fit-01:detached:r03:pos:d010:brake
+  - s002-motor-fit-01:detached:r02:neg:d070:coast
+  - s002-motor-fit-01:detached:r01:pos:d045:coast
+  - s002-motor-fit-01:detached:r01:neg:d025:brake
+  - s002-motor-fit-01:detached:r02:pos:d070:coast
+  - s002-motor-fit-01:detached:r03:neg:d045:brake
+  - s002-motor-fit-01:detached:r02:pos:d025:brake
+  - s002-motor-fit-01:detached:r01:neg:d010:coast
+fit_equation_cases:
+  - case_id: positive-drive
+    inputs: {gain: 10.0, battery_voltage_v: 8.0, applied_duty: 0.25, decay_per_s: 2.0, arm_velocity_rad_s: 1.0, coulomb_rad_s2: 3.0}
+    expected_acceleration_rad_s2: 15.0020121007828
+  - case_id: negative-drive
+    inputs: {gain: 12.0, battery_voltage_v: 7.5, applied_duty: -0.4, decay_per_s: 1.5, arm_velocity_rad_s: -2.0, coulomb_rad_s2: 4.0}
+    expected_acceleration_rad_s2: -29.000000900281297

@@ -10,11 +10,22 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 from pathlib import Path
 
 import jsonschema
 import pytest
 import yaml
+from pidpendulum.s006_contracts import (
+    EXPECTED_PLAN_CONTRACT_SHA256,
+    ContractError,
+    golden_phase_order,
+    profile_content_sha256,
+    validate_calibration_profile,
+    validate_manifest,
+    validate_physical_profile,
+    validate_plan,
+)
 
 ROOT = Path(__file__).parents[2]
 PLAN_PATH = ROOT / "config/experiments/s006_a00_a10.yaml"
@@ -138,6 +149,7 @@ def test_plan_validates_and_binds_exact_reviewed_s002_inputs():
     """Reject contract drift away from the independently reviewed S002 evidence."""
     plan = _load_yaml(PLAN_PATH)
     _validate(PLAN_SCHEMA_PATH, plan)
+    validate_plan(plan)
     assert plan["inputs"] == {
         "s002_gap_matrix_sha256": _sha256(
             ROOT / "config/experiments/s002_data_gap_matrix.yaml"
@@ -172,6 +184,32 @@ def test_plan_schema_rejects_identity_and_authority_substitution():
         mutation[key] = value
         with pytest.raises(jsonschema.ValidationError):
             _validate(PLAN_SCHEMA_PATH, mutation)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        lambda plan: plan["fitting_protocol"]["adequacy_metrics"].update(
+            one_step_arm_velocity_rmse_rad_s_maximum=999999
+        ),
+        lambda plan: plan["fitting_protocol"]["preprocessing"][
+            "fit_groups_only"
+        ].append("s002-motor-development-01"),
+        lambda plan: plan["required_record_fields"]["measured"].remove(
+            "battery_voltage_v"
+        ),
+        lambda plan: plan["phase_boundary"].update(revoke_lease=False),
+        lambda plan: plan["voltage_scheduler"]["transition_thresholds_v"].update(
+            high_to_nominal=6.0
+        ),
+    ],
+)
+def test_semantic_validator_rejects_consequential_plan_substitutions(mutation):
+    """Close every schema-valid plan attack demonstrated by the WS02 review."""
+    plan = _load_yaml(PLAN_PATH)
+    mutation(plan)
+    with pytest.raises(ContractError, match="contract identity mismatch"):
+        validate_plan(plan)
 
 
 def test_six_groups_have_frozen_unique_roles_seeds_and_counterbalanced_orders():
@@ -331,13 +369,57 @@ def test_a00_required_fields_exactly_match_frozen_protocol_and_cannot_be_unavail
         PROTOCOL_PHYSICAL_FIELDS
     )
     complete_profile = _physical_profile_fixture(PROTOCOL_PHYSICAL_FIELDS)
+    complete_profile["sha256"] = profile_content_sha256(complete_profile)
     _validate(PHYSICAL_SCHEMA_PATH, complete_profile)
+    validate_physical_profile(complete_profile, plan)
     assert _profile_is_gate_complete(complete_profile, PROTOCOL_PHYSICAL_FIELDS)
     complete_profile["parameters"]["torque_constant_n_m_a"] = _measurement(
         "unavailable", None
     )
+    complete_profile["sha256"] = profile_content_sha256(complete_profile)
     _validate(PHYSICAL_SCHEMA_PATH, complete_profile)
     assert not _profile_is_gate_complete(complete_profile, PROTOCOL_PHYSICAL_FIELDS)
+    with pytest.raises(ContractError, match="unusable field"):
+        validate_physical_profile(complete_profile, plan)
+
+    del complete_profile["parameters"]["resistance_ohm"]
+    complete_profile["sha256"] = profile_content_sha256(complete_profile)
+    with pytest.raises(ContractError, match="fields differ"):
+        validate_physical_profile(complete_profile, plan)
+
+
+def test_effective_candidate_requires_exact_28_fitted_or_lumped_parameters():
+    """Prevent a v2 profile from silently adding, dropping, or renaming fit terms."""
+    plan = _load_yaml(PLAN_PATH)
+    fitting = plan["fitting_protocol"]
+    names = {
+        f"{scope}.{name}"
+        for scope in fitting["parameter_scopes"]
+        for category in fitting["parameter_vector_per_scope"].values()
+        for name in category
+    }
+    assert len(names) == 28
+    profile = {
+        "schema_version": 1,
+        "profile_id": "s006-physical-parameter-profile-v2",
+        "revision": 2,
+        "status": "candidate",
+        "hardware_unit_id": "blue-unit-01",
+        "parameter_class": "effective-acceleration-v2",
+        "parameters": {name: _measurement("fitted", 1.0) for name in sorted(names)},
+        "fit_protocol_id": fitting["protocol_id"],
+        "source_group_ids": fitting["preprocessing"]["fit_groups_only"],
+        "limitations": ["Candidate for A11 only."],
+        "sha256": "",
+    }
+    profile["sha256"] = profile_content_sha256(profile)
+    validate_physical_profile(profile, plan)
+
+    extra = copy.deepcopy(profile)
+    extra["parameters"]["pendulum-detached.undeclared"] = _measurement("fitted", 1.0)
+    extra["sha256"] = profile_content_sha256(extra)
+    with pytest.raises(ContractError, match="fields differ"):
+        validate_physical_profile(extra, plan)
 
 
 def test_fitting_protocol_is_fully_frozen_before_outcomes():
@@ -390,7 +472,7 @@ def test_exact_paths_commands_and_no_pii_are_frozen():
     """Keep downstream handoffs executable and tracked artifacts machine-independent."""
     plan = _load_yaml(PLAN_PATH)
     assert plan["commands"]["validate_contract"] == (
-        "pixi run python -m pytest -q tests/data/test_s006_contracts.py"
+        "PYTHONPATH=python pixi run python -m pidpendulum.s006_contracts plan"
     )
     assert "--all-batches" in plan["commands"]["dry_run_batches"]
     assert "BATCH_ID" in plan["commands"]["preflight_batch"]
@@ -463,7 +545,7 @@ def _manifest_fixture() -> dict:
             "native_binary_sha256": "0" * 64,
             "experiment_spec_id": "s006-a00-a10-v1",
             "plan_sha256": "0" * 64,
-            "recipe_sha256": "0" * 64,
+            "controller_or_recipe_config_sha256": "0" * 64,
             "calibration_profile_id": "s006-calibration-profile-v1",
             "physical_parameter_profile_id": "s006-physical-parameter-profile-v1",
             "process_instance_id": "process-01",
@@ -471,12 +553,35 @@ def _manifest_fixture() -> dict:
         },
         "files": [
             {
-                "path": "results/s002-acquisition/group/telemetry.jsonl",
+                "role": role,
+                "path": f"results/s002-acquisition/group/{role}.jsonl",
                 "sha256": "0" * 64,
                 "size_bytes": 1,
                 "closed": True,
             }
+            for role in (
+                "raw-telemetry",
+                "scheduler-decisions",
+                "phase-separation-ledger",
+            )
         ],
+        "record_fields": _load_yaml(PLAN_PATH)["required_record_fields"],
+        "scheduler_decision_log": {
+            "path": "results/s002-acquisition/group/scheduler-decisions.jsonl",
+            "sha256": "0" * 64,
+            "record_count": 1,
+            "fields": _load_yaml(PLAN_PATH)["voltage_scheduler"]["decision_log_fields"],
+        },
+        "separation_evidence": {
+            "previous_process_instance_id": None,
+            "previous_lease_generation": None,
+            "previous_log_sha256": None,
+            "safe_disarmed_verified": True,
+            "previous_process_exited": True,
+            "fresh_process_verified": True,
+            "fresh_lease_verified": True,
+            "state_reset_verified": True,
+        },
         "timing": {
             "sample_period_s": 0.005,
             "release_clock": "CLOCK_MONOTONIC",
@@ -515,9 +620,32 @@ def test_profile_and_manifest_fixtures_validate(schema_path: Path, fixture):
     _validate(schema_path, fixture())
 
 
+def test_golden_schedule_and_fit_equation_are_language_independent():
+    """Freeze block IDs, balanced ordering, hashing, and equation arithmetic."""
+    plan = _load_yaml(PLAN_PATH)
+    fixture = _load_yaml(ROOT / "tests/fixtures/s006/golden_contract_v1.yaml")
+    assert fixture["plan_contract_sha256"] == EXPECTED_PLAN_CONTRACT_SHA256
+    case = fixture["case"]
+    actual = golden_phase_order(
+        plan, case["batch_id"], case["group_id"], case["voltage_stratum"]
+    )
+    assert actual[: len(fixture["first_block_ids"])] == fixture["first_block_ids"]
+    for item in fixture["fit_equation_cases"]:
+        values = item["inputs"]
+        acceleration = (
+            values["gain"] * values["battery_voltage_v"] * values["applied_duty"]
+            - values["decay_per_s"] * values["arm_velocity_rad_s"]
+            - values["coulomb_rad_s2"] * math.tanh(values["arm_velocity_rad_s"] / 0.25)
+        )
+        assert acceleration == pytest.approx(
+            item["expected_acceleration_rad_s2"], abs=1e-12
+        )
+
+
 def test_manifest_rejects_missing_identity_assumed_voltage_and_role_leakage():
     """Reject the principal custody/provenance attacks before physical collection."""
     manifest = _manifest_fixture()
+    validate_manifest(manifest, _load_yaml(PLAN_PATH))
     missing_identity = copy.deepcopy(manifest)
     del missing_identity["identities"]["lease_generation"]
     with pytest.raises(jsonschema.ValidationError):
@@ -543,6 +671,11 @@ def test_manifest_rejects_missing_identity_assumed_voltage_and_role_leakage():
     with pytest.raises(jsonschema.ValidationError):
         _validate(MANIFEST_SCHEMA_PATH, unfinished_complete_log)
 
+    wrong_record_contract = _manifest_fixture()
+    wrong_record_contract["record_fields"]["measured"].remove("battery_voltage_v")
+    with pytest.raises(ContractError, match="record provenance differs"):
+        validate_manifest(wrong_record_contract, _load_yaml(PLAN_PATH))
+
     personal_hardware_id = copy.deepcopy(manifest)
     personal_hardware_id["identities"]["hardware_unit_id"] = "user@example.com"
     with pytest.raises(jsonschema.ValidationError):
@@ -556,3 +689,32 @@ def test_calibration_schema_rejects_missing_units_provenance_and_uncertainty():
         del profile["channels"]["pendulum_adc"]["measurements"]["scale"][field]
         with pytest.raises(jsonschema.ValidationError):
             _validate(CALIBRATION_SCHEMA_PATH, profile)
+
+
+def test_complete_calibration_requires_exact_usable_fields_and_content_hash():
+    """Make complete status mechanically stronger than mere schema validity."""
+    plan = _load_yaml(PLAN_PATH)
+    profile = _calibration_profile_fixture()
+    expected = {
+        "arm_encoder": plan["a00"]["methods"]["arm_encoder"]["outputs"],
+        "pendulum_adc": plan["a00"]["methods"]["pendulum_adc"]["outputs"],
+    }
+    for channel, names in expected.items():
+        profile["channels"][channel]["measurements"] = {
+            name: _measurement() for name in names
+        }
+    profile["sha256"] = profile_content_sha256(profile)
+    validate_calibration_profile(profile, plan)
+
+    unavailable = copy.deepcopy(profile)
+    unavailable["channels"]["pendulum_adc"]["measurements"][
+        "hanging_reference_count"
+    ] = _measurement("unavailable", None)
+    unavailable["sha256"] = profile_content_sha256(unavailable)
+    with pytest.raises(ContractError, match="unusable field"):
+        validate_calibration_profile(unavailable, plan)
+
+    bad_hash = copy.deepcopy(profile)
+    bad_hash["channels"]["arm_encoder"]["measurements"]["coordinate_sign"]["value"] = -1
+    with pytest.raises(ContractError, match="content hash mismatch"):
+        validate_calibration_profile(bad_hash, plan)

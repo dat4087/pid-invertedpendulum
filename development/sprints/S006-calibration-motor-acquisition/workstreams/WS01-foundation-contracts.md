@@ -36,7 +36,9 @@ consume before implementation or physical outcomes can influence them.
   `config/schemas/s006_acquisition_plan.schema.json`,
   `config/experiments/s006_a00_a10.yaml`,
   `docs/data/S006_ACQUISITION_CONTRACT.md`, and
-  `tests/data/test_s006_contracts.py`;
+  `python/pidpendulum/s006_contracts.py`,
+  `tests/data/test_s006_contracts.py`, and
+  `tests/fixtures/s006/golden_contract_v1.yaml`;
   may add only the exact `s006_a00_a10.yaml` schema-routing case to
   `config/tests/test_schemas.py`, because that existing repository-wide test maps
   every file in `config/experiments/` to its schema by filename.

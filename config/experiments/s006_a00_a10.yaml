@@ -18,6 +18,7 @@ outputs:
   execution_ledger: results/s002-acquisition/s006-execution-ledger.jsonl
   derived_manifest: config/datasets/s006_motor_arm.yaml
   report: docs/data/S006_MOTOR_ARM_REPORT.md
+  golden_fixture: tests/fixtures/s006/golden_contract_v1.yaml
 
 a00:
   acquisition_id: S002-A00
@@ -30,6 +31,18 @@ a00:
     adc_reference_passes_each_direction: 3
     free_decay_releases_per_initial_angle: 3
   methods:
+    gravity:
+      output: gravity_m_s2
+      value: 9.80665
+      units: m/s2
+      method: conventional-standard-gravity-CGPM-1901
+      uncertainty: 0.0
+      provenance: derived
+    coordinate_signs:
+      arm_positive: right-hand-positive-about-vertical-pivot
+      pendulum_positive: right-hand-positive-about-arm-axis
+      method: record-count-change-during-manual-positive-reference-rotation
+      required_agreement_repetitions: 3
     arm_encoder:
       reference: independently-counted-ten-revolution-traversal
       directions: [negative, positive]
@@ -58,6 +71,8 @@ a00:
       outputs: [resistance_ohm, back_emf_v_s_rad, torque_constant_n_m_a, reduction_ratio, driver_resistance_ohm, brake_resistance_ohm]
       resistance_method: three-four-wire-or-lead-corrected-terminal-readings-at-separated-rotor-positions
       back_emf_method: derive-from-recorded-voltage-speed-reference-with-declared-current-loss-bound
+      maximum_assumed_current_a: 0.15
+      maximum_back_emf_relative_uncertainty: 0.25
       torque_constant_method: derive-from-back-emf-constant-under-si-pm-motor-reciprocity
       reduction_ratio_method: derive-from-recorded-rotor-to-output-revolution-counts-or-datasheet-binding
       driver_resistance_method: derive-from-driver-datasheet-on-resistance-at-recorded-temperature-and-path
@@ -190,6 +205,13 @@ fitting_protocol:
     drive_gain_rad_s2_per_v_duty: [0.0, 50.0]
     decay_per_s: [0.0, 20.0]
     coulomb_rad_s2: [0.0, 30.0]
+  sector_rules:
+    drive_gain_direction: sign-of-applied-duty
+    loss_direction: sign-of-initial-arm-velocity
+    zero_applied_duty_gain: 0.0
+    minimum_abs_velocity_excludes_direction_boundary: 0.5
+    bridge_mode: applied-bridge-at-window-initial-boundary
+    bridge_transition_crossing: exclude-with-lineage
   preprocessing:
     fit_groups_only: [s002-motor-fit-01, s002-motor-fit-02, s002-motor-fit-03, s002-motor-fit-04, s002-motor-fit-05]
     development_group: s002-motor-development-01
@@ -210,11 +232,16 @@ fitting_protocol:
     maximum_function_evaluations: 20000
     multistart_seeds: [606001, 606002, 606003, 606004, 606005]
   identifiability:
+    jacobian_parameter_scaling: divide-column-by-parameter-bound-range
     scaled_jacobian_condition_number_maximum: 1.0e6
     bootstrap_group_resamples: 1000
     bootstrap_seed: 606100
+    bootstrap_unit: complete-fit-group
+    bootstrap_sampling: five-groups-with-replacement
+    confidence_interval: nearest-rank-two-sided-95-percent
     required_finite_interval_fraction: 1.0
     required_gain_sign_fraction: 0.95
+    bound_contact_definition: abs(parameter-bound)<=1e-6*bound-range
     boundary_parameter_fraction_maximum: 0.20
   development_permitted_decisions: [accept-or-reject-frozen-candidate]
   development_forbidden_decisions: [change-model, change-parameters, change-preprocessing, change-loss, change-bounds, change-optimizer, change-thresholds, select-favorable-attempt]
@@ -224,11 +251,22 @@ fitting_protocol:
     short_horizon_arm_velocity_rmse_rad_s_maximum: 3.0
     absolute_arm_velocity_bias_rad_s_maximum_by_scope_direction_voltage: 0.75
     required_cells_with_minimum_25_windows_fraction: 1.0
+  metric_contract:
+    prediction_error: predicted-minus-measured
+    rmse: sqrt(equal-weight-mean-squared-error)
+    bias: equal-weight-mean-prediction-error
+    cells: [plant_scope, applied_duty_direction, applied_bridge, exact_s002_voltage_bin, prediction_horizon]
+    cell_weighting: equal-cell-weight-after-within-cell-equal-window-weight
+    windows: frozen-s002-greedy-stable-nonoverlapping-selection
+    missing_required_cell: fail
+    angle_error: continuous-unwrapped-difference
+    threshold_comparison: less-than-or-equal
   pass_rule: all-identifiability-and-adequacy-thresholds-pass
   nonclaims: [not-independent-torque-constant-identification, not-independent-winding-or-driver-loss-identification, not-physical-friction-separation, not-validation, not-pendulum-dynamics-qualification]
 
 commands:
-  validate_contract: pixi run python -m pytest -q tests/data/test_s006_contracts.py
+  validate_contract: PYTHONPATH=python pixi run python -m pidpendulum.s006_contracts plan
+  test_contract: pixi run python -m pytest -q tests/data/test_s006_contracts.py
   a00_calibration: pixi run python -m pidpendulum.s006_calibration --plan config/experiments/s006_a00_a10.yaml
   dry_run_batches: pixi run python -m pidpendulum.s006_acquisition dry-run --plan config/experiments/s006_a00_a10.yaml --all-batches
   preflight_batch: pixi run python -m pidpendulum.s006_acquisition preflight --plan config/experiments/s006_a00_a10.yaml --batch BATCH_ID

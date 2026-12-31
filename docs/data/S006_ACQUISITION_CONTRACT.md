@@ -9,6 +9,12 @@ This document explains the machine-readable
 and its four schemas are authoritative for fields and numeric rules; this document
 explains intent, boundaries, failure behavior, and operator meaning.
 
+[`s006_contracts.py`](../../python/pidpendulum/s006_contracts.py) is the mandatory
+versioned semantic validator. Schemas reject malformed documents; the validator
+rejects consequential cross-field or value substitutions and verifies bound input
+hashes. Every later S006 producer and consumer must call it rather than implementing
+an informal subset.
+
 The contract is planning-only. It does not authorize calibration activity, motor
 power, a compound batch, DVC/archive mutation, model promotion, or publication.
 Each named unpowered session and each powered batch still needs explicit authority.
@@ -40,6 +46,11 @@ method, provenance, uncertainty, and anonymous hardware identity. `unavailable`,
 `invalid`, and `excluded` preserve negative evidence but cannot satisfy the A00 gate
 for a protocol-required field. A complete profile therefore differs from a merely
 schema-valid incomplete profile.
+
+The `sha256` field is the SHA-256 of canonical UTF-8 JSON with mapping keys sorted,
+compact separators, ASCII escaping, and the top-level `sha256` field omitted. It is
+not a hash of a self-referential file. The maintained validator calculates and
+checks this identity; any content mutation requires a new hash and profile revision.
 
 The calibration profile records the arm encoder and pendulum ADC separately. A
 pendulum reattachment always creates a new calibration-instance identity, even if
@@ -199,6 +210,11 @@ DRIVE, COAST, and BRAKE. The complete parameter vector therefore has fourteen
 parameters per mechanical scope and twenty-eight total. Fixed-step RK4 at 5 ms is
 the only permitted integrator.
 
+DRIVE gain direction is the sign of applied duty. Loss direction is the sign of arm
+rate at the prediction-window boundary; `|rate| < 0.5 rad/s` is excluded, so the
+zero-direction boundary is never assigned. Applied bridge at the initial boundary
+owns the window, and a window crossing a bridge transition is excluded with lineage.
+
 Only the five fit groups estimate parameters. Samples below `0.5 rad/s`, invalid or
 excluded intervals, and dead-zone-contaminated required state are excluded with
 lineage. No interpolation is allowed. Equal cell weighting prevents a long
@@ -208,6 +224,20 @@ bounds, optimizer, tolerances, multistart seeds, and bootstrap seed live in the 
 The development group can only accept or reject the frozen candidate. It cannot
 change the model, parameters, preprocessing, loss, bounds, optimizer, metrics,
 thresholds, or choose a favorable attempt.
+
+Jacobian columns are scaled by their parameter bound ranges before the condition
+number is computed. Bootstrap resampling draws five complete fit groups with
+replacement 1,000 times using seed 606100; two-sided 95% intervals use nearest-rank
+2.5% and 97.5% endpoints. A parameter contacts a bound when its distance is at most
+`1e-6` times that bound range.
+
+Metrics use the frozen S002 greedy stable nonoverlapping windows. Cells are the
+Cartesian product of plant scope, applied-duty direction, applied bridge, exact S002
+voltage bin, and horizon. Windows are equal-weighted within cells and populated
+cells are equal-weighted in the aggregate. Error is predicted minus measured; bias
+is its mean and RMSE is the square root of mean squared error. Missing required
+cells fail. Angle error uses continuous unwrapped differences and every threshold
+comparison is inclusive.
 
 Candidate readiness requires all of:
 
@@ -235,5 +265,11 @@ name modules/tasks that their owning later workstreams must implement exactly; t
 presence here is an interface, not evidence that implementation already exists.
 
 ```sh
+PYTHONPATH=python pixi run python -m pidpendulum.s006_contracts plan
 pixi run python -m pytest -q tests/data/test_s006_contracts.py
 ```
+
+The golden fixture at `tests/fixtures/s006/golden_contract_v1.yaml` freezes block-ID
+construction, the first balanced selections for a named seed/stratum, and positive
+and negative fit-equation arithmetic. Independent implementations must reproduce it
+exactly before operating on evidence.
