@@ -111,3 +111,111 @@ WS03 and WS04 remain blocked pending a corrected exact candidate and successor
 independent WS02 review. Hardware work, physical collection, fitting, training,
 later workstreams, dataset/model/controller promotion, commit, push, and
 publication remain unauthorized by this review.
+
+---
+
+## Successor review of corrected candidate `67b61e9`
+
+Decision: `CorrectionRequired`
+
+### Independence, authority, and candidate identity
+
+- Reviewer: a fresh independent agent assigned to `S006.WS02`; the reviewer did
+  not author WS01 or the corrections.
+- Exact commit reviewed:
+  `67b61e97beb70d2334e1edea61029547a2fab134`.
+- Candidate worktree before the review: clean.
+- Frozen semantic plan identity reported and reproduced by the maintained
+  validator:
+  `d6df0dec6110c4771be48cb7a3c09e7ae810888186d93f634c171af656592dc3`.
+- Review authority was limited to inspection, disposable adverse cases, test
+  replay, and this review record. No candidate repair, hardware access, result
+  collection, DVC/archive mutation, installation, fitting, training, commit,
+  push, publication, or promotion was performed.
+
+The prior `847b08b` review above remains the historical disposition for that exact
+candidate. This section is a separate successor review and does not rewrite the
+earlier failure.
+
+### Corrected-candidate artifact identities
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `config/experiments/s006_a00_a10.yaml` | `7fa13e7b67e3bc3123ed1ba17a41f325af900dccd625970e9a2faace92eada68` |
+| `config/schemas/s006_acquisition_manifest.schema.json` | `5e9e107ba60e95a20060264815464052ffdd89265c478490f65cbe360e7f16b9` |
+| `config/schemas/s006_acquisition_plan.schema.json` | `dd2b2fb974f5e050934c4e572bdf77aa93048f79ce3a14083bf7e480d4da40f0` |
+| `config/schemas/s006_calibration_profile.schema.json` | `5df28167bbecf5c7e5ca7d34af14c2dde8c2b6a2f6184414585f9614edc77b89` |
+| `config/schemas/s006_physical_parameter_profile.schema.json` | `c9c8e65ab0c8c730b2a814945252bc9e0a42cc19a0926bcf1948aac2c4b2ed3f` |
+| `docs/data/S006_ACQUISITION_CONTRACT.md` | `23939a6a5a0472fbfd1c7bb65f008d5eeb826710bea6d144ecf1a7571ffda51d` |
+| `python/pidpendulum/s006_contracts.py` | `45ec626ebc6a54ffc2e4d62376e6d486a69b7a77db8ac66bfc28c17c607e201b` |
+| `tests/data/test_s006_contracts.py` | `f641378eaa6b0d057fdbf2417a3bc888962c850346b15ec30be010ecac08a227` |
+| `tests/fixtures/s006/golden_contract_v1.yaml` | `db0852f565c435d963f2dc7181ae513d326494aa663c906238fa6520aa76e948` |
+
+### Verification replayed
+
+| Check | Result |
+| --- | --- |
+| `pixi run python -m pytest -q config/tests tests/data` | Pass: 207 tests |
+| `pixi run check-docs` | Pass |
+| `pixi run check` | Pass: 423 Python tests, 7 skipped; 17 native tests; 50 runtime-integration tests |
+
+The whole-plan semantic identity now rejects every consequential substitution
+demonstrated by the original review, including threshold, fit/development,
+measured/derived, phase-transition, and scheduler-threshold mutations. Bound input
+hashes, canonical profile self-hashes, the exact 28 effective parameters, frozen
+fit sectors/scaling/bootstrap rules, A00 method descriptions, deterministic block
+construction, and the golden schedule prefix also replayed successfully.
+
+### Disposable adverse evidence
+
+The reviewer constructed in-memory documents from the maintained fixtures and
+called the maintained semantic validators. The following invalid documents were
+accepted without exception:
+
+| Attack | Incorrect document accepted |
+| --- | --- |
+| Calibration value/type/unit substitution | A `complete` profile used the string `banana` and units `kelvin` for encoder counts per revolution. |
+| Physical value/type/unit substitution | A `complete` direct profile used the string `banana` and units `seconds` for gravity. |
+| Fit/development provenance leakage | An effective candidate can name the development group, an arbitrary group, or omit the intended exact fit-group set because `source_group_ids` is not checked by `validate_physical_profile`. |
+| Profile hardware-identity mismatch | A field-level anonymous hardware ID can differ from the profile hardware ID and still pass. |
+| Scheduler-log substitution | `scheduler_decision_log.path` and its hash can identify a different file than the `scheduler-decisions` entry in `files`. |
+| Separation-evidence substitution | A noninitial `complete` phase can leave all predecessor identities and the predecessor-log hash null while setting the verification booleans true. |
+| Evidence-role duplication | A complete manifest can contain duplicate evidence roles because only the set of roles is compared. |
+
+These attacks are more than schema-shape concerns: accepted profile values cannot
+be consumed numerically, role leakage violates the frozen split boundary, and an
+unlinked manifest cannot prove the process/log/lease separation on which independent
+group initialization depends.
+
+### Findings and required corrections
+
+| Severity | Finding | Required correction |
+| --- | --- | --- |
+| Blocking | Profile completeness validates only non-null values, nonempty arbitrary unit/method/provenance strings, and broad status classes. It does not validate each required field's data type, dimensional unit, permitted derivation method, or agreement between field and profile hardware identity. Consequently semantically unusable `complete` profiles pass. | Define a field contract for every A00 calibration and direct-physical output: exact value shape/type, units, allowed method/provenance class, uncertainty representation, and hardware-identity consistency. Enforce it in the maintained validator and add wrong-type, wrong-unit, wrong-method, and cross-hardware adverse tests. |
+| Blocking | `validate_physical_profile` does not require an effective candidate's `source_group_ids` to equal the five preassigned fit groups. The schema also does not require `source_group_ids` or `fit_protocol_id` at document level. This permits fit/development leakage or unverifiable fit provenance. | For `effective-acceleration-v2` candidates, require exactly the five frozen fit group IDs, reject development/validation/holdout/arbitrary IDs, and require the fit-protocol identity. For direct v1, mechanically constrain the appropriate empty/nonfit lineage. Add adverse tests. |
+| Blocking | A manifest does not bind `plan_sha256` to the frozen semantic plan identity, bind the scheduler-log summary to the corresponding file entry, require exactly one of each evidence role, or prove predecessor process/lease/log linkage for later phases. Verification booleans can be asserted with null predecessor evidence. | Bind plan identity to the canonical frozen hash; require unique exact evidence roles; require scheduler path/hash equality across both representations; encode phase position or predecessor requirements; and mechanically verify cross-phase process, lease, manifest, log, state-reset, and safe-output separation in a batch ledger or batch-level validator. Add first-phase and later-phase golden/adverse cases. |
+| Blocking | The A00 contract does not carry forward S002-A00's required seeded randomization of direction and reference-angle order with a recorded seed. Fixed list order appears instead, and no A00 seed/order-generation rule or golden case is present. | Add a precommitted A00 seed, exact order-generation algorithm, recorded-order evidence, and a golden case covering direction/reference order. Preserve the repeated-measurement requirements and do not derive the order after outcomes are visible. |
+| Major | The fitting metric contract does not state unambiguously which population supplies candidate-adequacy metrics. If only the development group is used, requiring 25 windows in every Cartesian scope/direction/bridge/voltage/horizon cell can be infeasible: three required voltage bins need at least 75 short-horizon windows per scope/direction/bridge, while one development phase provides at most 54 before exclusions. If fit and development are pooled, the development group is no longer an independent acceptance check. The named bias threshold omits bridge and horizon while the declared cells include both. | State separately which fit data produce fit diagnostics and which development data produce acceptance metrics. Define required versus observed cells, aggregation from the full cell dimensions to the named bias metric, and a recipe-feasibility proof for every required cell under the chosen population. Missing-voltage coverage must produce the declared acquisition disposition rather than an internally impossible candidate rule. Add a golden metric table including missing cells and threshold boundaries. |
+| Major | The golden schedule fixture verifies only the first twelve selections for one group, one batch, and one voltage stratum. It does not exercise phase counterbalancing, group versus batch seed roles, hysteretic stratum transitions, retries, or the recorded eligible-set/score/priority decision replay required by WS02. | Add compact golden traces that cover both phase orders, a voltage-boundary transition, full decision records, changed completed quotas, and retry membership/order. Assert the final sequence or a full-sequence digest so later selections cannot drift unnoticed. |
+
+### Preserved improvements and bounded conclusion
+
+The corrected candidate materially improves the foundation. Exact-plan hashing now
+closes schema-valid plan substitution; bound source identities are verified;
+profile self-hashing is constructible; unavailable required fields no longer count
+as complete; the fitted parameter vocabulary and most numerical fit choices are
+explicit; and the manifest names the required evidence classes and record fields.
+These changes resolve substantial portions of every original finding.
+
+They do not yet make every downstream-required profile, provenance boundary,
+manifest separation claim, A00 order, scheduler replay, and adequacy decision
+mechanical. Passing maintained tests therefore demonstrates internal consistency,
+not readiness for independently implemented A00/A10 execution.
+
+### Successor disposition
+
+`CorrectionRequired`. WS03 and WS04 remain blocked pending correction and another
+independent review of an exact successor candidate. This disposition freezes
+nothing and authorizes no hardware. Physical collection, fitting, training,
+archive/DVC mutation, dataset/model/controller promotion, commit, push,
+publication, and later S006 work remain unauthorized by this review.

@@ -30,6 +30,11 @@ a00:
     encoder_revolutions_each_direction: 3
     adc_reference_passes_each_direction: 3
     free_decay_releases_per_initial_angle: 3
+  randomization:
+    seed: 600001
+    algorithm: ascending-sha256-of-utf8-seed-category-canonical-json-value
+    categories: [encoder_directions, adc_direction_angle_pairs]
+    evidence_fields: [seed, category, generated_order, completed_order]
   methods:
     gravity:
       output: gravity_m_s2
@@ -252,13 +257,19 @@ fitting_protocol:
     absolute_arm_velocity_bias_rad_s_maximum_by_scope_direction_voltage: 0.75
     required_cells_with_minimum_25_windows_fraction: 1.0
   metric_contract:
+    fit_diagnostics_population: fit-groups-only
+    acceptance_population: development-group-only
     prediction_error: predicted-minus-measured
     rmse: sqrt(equal-weight-mean-squared-error)
     bias: equal-weight-mean-prediction-error
     cells: [plant_scope, applied_duty_direction, applied_bridge, exact_s002_voltage_bin, prediction_horizon]
     cell_weighting: equal-cell-weight-after-within-cell-equal-window-weight
     windows: frozen-s002-greedy-stable-nonoverlapping-selection
+    required_cells: observed-development-cells-with-valid-windows
+    minimum_windows_per_required_development_cell: 8
+    absent_voltage_bin_disposition: CoveragePending
     missing_required_cell: fail
+    bias_threshold_aggregation: maximum-absolute-cell-bias-across-bridge-and-horizon
     angle_error: continuous-unwrapped-difference
     threshold_comparison: less-than-or-equal
   pass_rule: all-identifiability-and-adequacy-thresholds-pass

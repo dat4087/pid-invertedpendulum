@@ -19,12 +19,16 @@ import yaml
 from pidpendulum.s006_contracts import (
     EXPECTED_PLAN_CONTRACT_SHA256,
     ContractError,
+    a00_randomized_order,
+    construct_phase_blocks,
     golden_phase_order,
     profile_content_sha256,
+    scheduler_decision,
     validate_calibration_profile,
     validate_manifest,
     validate_physical_profile,
     validate_plan,
+    voltage_stratum,
 )
 
 ROOT = Path(__file__).parents[2]
@@ -80,13 +84,18 @@ def _validate(path: Path, instance: dict) -> None:
     jsonschema.Draft202012Validator(_load_schema(path)).validate(instance)
 
 
-def _measurement(status: str = "measured", value: float | None = 1.0) -> dict:
+def _measurement(
+    status: str = "measured",
+    value: float | list | None = 1.0,
+    units: str = "count",
+    method: str = "s006-a00-retained-observation-v1",
+) -> dict:
     """Build a minimal provenance-rich measurement for schema mutation tests."""
     return {
         "status": status,
         "value": value,
-        "units": "unit",
-        "method": "retained-observation-v1",
+        "units": units,
+        "method": method,
         "provenance": "results/s002-acquisition/calibration-profile-v1/raw.yaml",
         "uncertainty": 0.1 if value is not None else None,
         "hardware_unit_id": "blue-unit-01",
@@ -406,7 +415,18 @@ def test_effective_candidate_requires_exact_28_fitted_or_lumped_parameters():
         "status": "candidate",
         "hardware_unit_id": "blue-unit-01",
         "parameter_class": "effective-acceleration-v2",
-        "parameters": {name: _measurement("fitted", 1.0) for name in sorted(names)},
+        "parameters": {
+            name: _measurement(
+                "fitted",
+                1.0,
+                "rad/s2/(V*duty)"
+                if "drive_gain" in name
+                else "1/s"
+                if "decay" in name
+                else "rad/s2",
+            )
+            for name in sorted(names)
+        },
         "fit_protocol_id": fitting["protocol_id"],
         "source_group_ids": fitting["preprocessing"]["fit_groups_only"],
         "limitations": ["Candidate for A11 only."],
@@ -518,7 +538,32 @@ def _physical_profile_fixture(required: set[str]) -> dict:
         "status": "complete",
         "hardware_unit_id": "blue-unit-01",
         "parameter_class": "direct-physical-v1",
-        "parameters": {name: _measurement() for name in sorted(required)},
+        "parameters": {
+            name: _measurement(
+                value=1 if name == "pendulum_coordinate_sign" else 1.0,
+                units={
+                    "arm_inertia_kg_m2": "kg*m2",
+                    "pendulum_mass_kg": "kg",
+                    "arm_radius_m": "m",
+                    "pendulum_com_m": "m",
+                    "pendulum_length_m": "m",
+                    "pendulum_pivot_inertia_kg_m2": "kg*m2",
+                    "arm_viscous_friction_n_m_s": "N*m*s/rad",
+                    "pendulum_viscous_friction_n_m_s": "N*m*s/rad",
+                    "pendulum_coulomb_friction_n_m": "N*m",
+                    "pendulum_coulomb_smoothing_rad_s": "rad/s",
+                    "gravity_m_s2": "m/s2",
+                    "pendulum_coordinate_sign": "1",
+                    "resistance_ohm": "ohm",
+                    "torque_constant_n_m_a": "N*m/A",
+                    "back_emf_v_s_rad": "V*s/rad",
+                    "reduction_ratio": "1",
+                    "driver_resistance_ohm": "ohm",
+                    "brake_resistance_ohm": "ohm",
+                }[name],
+            )
+            for name in sorted(required)
+        },
         "fit_protocol_id": None,
         "source_group_ids": [],
         "limitations": ["No promotion claim."],
@@ -537,6 +582,7 @@ def _manifest_fixture() -> dict:
         "group_id": "s002-motor-fit-01",
         "split_role": "fit",
         "phase": "detached",
+        "phase_index": 0,
         "plant_scope": "pendulum-detached",
         "calibration_instance_id": "cal-instance-01",
         "identities": {
@@ -544,7 +590,7 @@ def _manifest_fixture() -> dict:
             "repository_commit": "0" * 40,
             "native_binary_sha256": "0" * 64,
             "experiment_spec_id": "s006-a00-a10-v1",
-            "plan_sha256": "0" * 64,
+            "plan_sha256": EXPECTED_PLAN_CONTRACT_SHA256,
             "controller_or_recipe_config_sha256": "0" * 64,
             "calibration_profile_id": "s006-calibration-profile-v1",
             "physical_parameter_profile_id": "s006-physical-parameter-profile-v1",
@@ -573,6 +619,7 @@ def _manifest_fixture() -> dict:
             "fields": _load_yaml(PLAN_PATH)["voltage_scheduler"]["decision_log_fields"],
         },
         "separation_evidence": {
+            "previous_manifest_sha256": None,
             "previous_process_instance_id": None,
             "previous_lease_generation": None,
             "previous_log_sha256": None,
@@ -630,6 +677,22 @@ def test_golden_schedule_and_fit_equation_are_language_independent():
         plan, case["batch_id"], case["group_id"], case["voltage_stratum"]
     )
     assert actual[: len(fixture["first_block_ids"])] == fixture["first_block_ids"]
+    for trace in fixture["full_schedule_digests"]:
+        sequence = golden_phase_order(
+            plan, trace["batch_id"], trace["group_id"], trace["voltage_stratum"]
+        )
+        digest = hashlib.sha256(
+            json.dumps(sequence, separators=(",", ":")).encode()
+        ).hexdigest()
+        assert digest == trace["sha256"]
+    assert (
+        a00_randomized_order(plan, "encoder_directions")
+        == fixture["a00_orders"]["encoder_directions"]
+    )
+    assert (
+        a00_randomized_order(plan, "adc_direction_angle_pairs")
+        == fixture["a00_orders"]["adc_direction_angle_pairs"]
+    )
     for item in fixture["fit_equation_cases"]:
         values = item["inputs"]
         acceleration = (
@@ -640,6 +703,156 @@ def test_golden_schedule_and_fit_equation_are_language_independent():
         assert acceleration == pytest.approx(
             item["expected_acceleration_rad_s2"], abs=1e-12
         )
+
+
+def test_profile_semantics_reject_types_units_methods_hardware_and_role_leakage():
+    """Block unusable A00 values and any development-group path into fitting."""
+    plan = _load_yaml(PLAN_PATH)
+    direct = _physical_profile_fixture(PROTOCOL_PHYSICAL_FIELDS)
+    direct["sha256"] = profile_content_sha256(direct)
+    validate_physical_profile(direct, plan)
+    for key, value in (
+        ("value", "banana"),
+        ("units", "seconds"),
+        ("method", "invented"),
+        ("hardware_unit_id", "other-unit"),
+    ):
+        mutation = copy.deepcopy(direct)
+        mutation["parameters"]["gravity_m_s2"][key] = value
+        mutation["sha256"] = profile_content_sha256(mutation)
+        with pytest.raises(ContractError):
+            validate_physical_profile(mutation, plan)
+
+    fitting = plan["fitting_protocol"]
+    names = {
+        f"{scope}.{name}"
+        for scope in fitting["parameter_scopes"]
+        for values in fitting["parameter_vector_per_scope"].values()
+        for name in values
+    }
+    effective = {
+        "schema_version": 1,
+        "profile_id": "s006-physical-parameter-profile-v2",
+        "revision": 2,
+        "status": "candidate",
+        "hardware_unit_id": "blue-unit-01",
+        "parameter_class": "effective-acceleration-v2",
+        "parameters": {
+            name: _measurement(
+                "fitted",
+                1.0,
+                "rad/s2/(V*duty)"
+                if "drive_gain" in name
+                else "1/s"
+                if "decay" in name
+                else "rad/s2",
+            )
+            for name in names
+        },
+        "fit_protocol_id": fitting["protocol_id"],
+        "source_group_ids": fitting["preprocessing"]["fit_groups_only"],
+        "limitations": ["Candidate only."],
+        "sha256": "",
+    }
+    effective["sha256"] = profile_content_sha256(effective)
+    validate_physical_profile(effective, plan)
+    effective["source_group_ids"] = ["s002-motor-development-01"]
+    effective["sha256"] = profile_content_sha256(effective)
+    with pytest.raises(ContractError, match="fit-group lineage"):
+        validate_physical_profile(effective, plan)
+
+
+def test_manifest_binds_plan_scheduler_roles_and_phase_predecessor():
+    """Prevent self-asserted separation or substituted scheduler evidence."""
+    plan = _load_yaml(PLAN_PATH)
+    manifest = _manifest_fixture()
+    validate_manifest(manifest, plan)
+    mutations = []
+    wrong_plan = copy.deepcopy(manifest)
+    wrong_plan["identities"]["plan_sha256"] = "f" * 64
+    mutations.append(wrong_plan)
+    wrong_log = copy.deepcopy(manifest)
+    wrong_log["scheduler_decision_log"]["sha256"] = "f" * 64
+    mutations.append(wrong_log)
+    duplicate = copy.deepcopy(manifest)
+    duplicate["files"][2]["role"] = "raw-telemetry"
+    mutations.append(duplicate)
+    for mutation in mutations:
+        with pytest.raises(ContractError):
+            validate_manifest(mutation, plan)
+
+    later = _manifest_fixture()
+    later["group_id"] = "s002-motor-fit-04"
+    later["phase_index"] = 1
+    with pytest.raises(ContractError, match="lacks predecessor"):
+        validate_manifest(later, plan)
+    later["separation_evidence"].update(
+        previous_manifest_sha256="1" * 64,
+        previous_process_instance_id="process-00",
+        previous_lease_generation=2,
+        previous_log_sha256="2" * 64,
+    )
+    validate_manifest(later, plan)
+
+
+def test_metric_population_and_feasibility_rules_are_unambiguous():
+    """Keep fitting separate from acceptance and make sparse voltage data actionable."""
+    contract = _load_yaml(PLAN_PATH)["fitting_protocol"]["metric_contract"]
+    fixture = _load_yaml(ROOT / "tests/fixtures/s006/golden_contract_v1.yaml")[
+        "metric_boundary_case"
+    ]
+    assert contract["fit_diagnostics_population"] == "fit-groups-only"
+    assert contract["acceptance_population"] == "development-group-only"
+    assert contract["minimum_windows_per_required_development_cell"] == 8
+    assert all(
+        fixture["development_windows_by_cell"][index] >= 8
+        for index in fixture["required_observed_cells"]
+    )
+    assert (
+        contract["absent_voltage_bin_disposition"]
+        == fixture["absent_voltage_bin_disposition"]
+    )
+
+
+def test_golden_scheduler_trace_covers_counts_hysteresis_and_retry_membership():
+    """Replay state-dependent scheduling paths omitted by a simple order prefix."""
+    plan = _load_yaml(PLAN_PATH)
+    pending = construct_phase_blocks(plan, "s002-motor-fit-01", "detached")
+    first = scheduler_decision(plan, "s006-detached-batch", "high", pending, {})
+    assert first["selected_block_id"] == "s002-motor-fit-01:detached:r02:neg:d070:brake"
+    assert set(first) == {
+        "eligible_block_ids",
+        "imbalance_scores",
+        "random_priorities",
+        "selected_block_id",
+        "reason",
+    }
+    selected = next(
+        block for block in pending if block["block_id"] == first["selected_block_id"]
+    )
+    counts = {
+        ("direction", selected["direction"]): 1,
+        ("duty", selected["absolute_duty"]): 1,
+        ("bridge", selected["terminal_bridge_mode"]): 1,
+    }
+    pending.remove(selected)
+    second = scheduler_decision(plan, "s006-detached-batch", "high", pending, counts)
+    assert (
+        second["selected_block_id"] == "s002-motor-fit-01:detached:r03:pos:d045:coast"
+    )
+    assert voltage_stratum(plan, "low", [7.55] * 200) == "nominal"
+    assert voltage_stratum(plan, "nominal", [8.04] * 200) == "nominal"
+    assert voltage_stratum(plan, "nominal", [8.05] * 200) == "high"
+    fixture = _load_yaml(ROOT / "tests/fixtures/s006/golden_contract_v1.yaml")[
+        "retry_case"
+    ]
+    phases = [
+        {"phase_id": str(index), "status": status}
+        for index, status in enumerate(fixture["terminal_statuses"])
+    ]
+    assert _retry_membership(phases) == [
+        str(index) for index in fixture["retry_indexes"]
+    ]
 
 
 def test_manifest_rejects_missing_identity_assumed_voltage_and_role_leakage():
@@ -700,8 +913,18 @@ def test_complete_calibration_requires_exact_usable_fields_and_content_hash():
         "pendulum_adc": plan["a00"]["methods"]["pendulum_adc"]["outputs"],
     }
     for channel, names in expected.items():
+        contracts = {
+            "counts_per_revolution": (1080.0, "count/revolution"),
+            "coordinate_sign": (1, "1"),
+            "zero_reference_count": (0, "count"),
+            "counts_per_radian": (651.7, "count/rad"),
+            "hanging_reference_count": (3938, "count"),
+            "dead_zone_intervals": ([[3950, 4095], [0, 20]], "count"),
+            "maximum_repeatability_residual_count": (12.0, "count"),
+        }
         profile["channels"][channel]["measurements"] = {
-            name: _measurement() for name in names
+            name: _measurement(value=contracts[name][0], units=contracts[name][1])
+            for name in names
         }
     profile["sha256"] = profile_content_sha256(profile)
     validate_calibration_profile(profile, plan)

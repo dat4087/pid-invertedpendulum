@@ -47,6 +47,17 @@ method, provenance, uncertainty, and anonymous hardware identity. `unavailable`,
 for a protocol-required field. A complete profile therefore differs from a merely
 schema-valid incomplete profile.
 
+The maintained validator also enforces the field dictionary, not merely presence.
+Counts and references are numeric in `count`; scale factors use `count/revolution`
+or `count/rad`; signs are exactly `-1` or `+1`; and dead zones are ordered pairs of
+raw-count endpoints. Direct physical fields use their declared SI dimensions.
+Effective gains use `rad/s2/(V*duty)`, decay terms use `1/s`, and Coulomb terms use
+`rad/s2`. Methods must identify the S006 A00 procedure, a retained S002 procedure,
+or conventional standard gravity; provenance must identify retained acquisition or
+configuration evidence. Every field hardware identity must equal its profile's
+anonymous hardware identity. These rules reject free text in numeric fields,
+dimension substitutions, invented methods, and cross-device assembly.
+
 The `sha256` field is the SHA-256 of canonical UTF-8 JSON with mapping keys sorted,
 compact separators, ASCII escaping, and the top-level `sha256` field omitted. It is
 not a hash of a self-referential file. The maintained validator calculates and
@@ -70,6 +81,11 @@ encoder ten-revolution traversals three times in each direction, pendulum refere
 angle passes three times in each direction, geometry/mass readings at least three
 times, and free decay three times from each of 10 and 20 degrees. Dead-zone samples
 remain excluded and are never interpolated.
+
+The direction and ADC reference-angle order is precommitted using seed `600001`.
+Each category/value token is canonical JSON, prefixed by seed and category, hashed
+with SHA-256, and sorted by ascending digest. The generated and completed orders
+and the seed are retained as A00 evidence. Outcomes cannot influence this order.
 
 Any bounded powered motor-reference measurement is a separate authorization. The
 profile stores the raw observations and method, not only the resulting constant.
@@ -115,6 +131,13 @@ generation, estimator/controller state, manifest, and log. Any state, process,
 lease, manifest, or telemetry continuity blocks the next phase. These boundaries
 provide independent initialization, while the final analysis still reports that the
 six groups share two environmental batch sessions.
+
+Every phase manifest records its zero-based position in the batch. A first phase
+must have null predecessor identities. Every later complete phase must identify the
+previous manifest, process, lease generation, and closed log, while using a distinct
+process and lease. Exactly one raw-telemetry, scheduler-decision, and separation-
+ledger file is required. The scheduler summary path/hash must equal its file entry,
+and the manifest plan identity must equal the frozen semantic-plan hash.
 
 Before a phase starts, output remains zero for at least 10 seconds and absolute arm
 rate must stay below `0.05 rad/s` for the final 2 seconds. The runner then resets all
@@ -231,12 +254,19 @@ replacement 1,000 times using seed 606100; two-sided 95% intervals use nearest-r
 2.5% and 97.5% endpoints. A parameter contacts a bound when its distance is at most
 `1e-6` times that bound range.
 
-Metrics use the frozen S002 greedy stable nonoverlapping windows. Cells are the
+Fit diagnostics use only the five fit groups. Candidate acceptance uses only the
+development group, preserving it as an independent check. Metrics use the frozen
+S002 greedy stable nonoverlapping windows. Cells are the
 Cartesian product of plant scope, applied-duty direction, applied bridge, exact S002
 voltage bin, and horizon. Windows are equal-weighted within cells and populated
 cells are equal-weighted in the aggregate. Error is predicted minus measured; bias
-is its mean and RMSE is the square root of mean squared error. Missing required
-cells fail. Angle error uses continuous unwrapped differences and every threshold
+is its mean and RMSE is the square root of mean squared error. An observed
+development cell is required once it contains valid windows, and it must contain at
+least eight. A voltage bin with no development observations yields
+`CoveragePending`; it does not invite pooling fit data or silently passing a missing
+cell. Missing required observed cells fail. The named bias threshold is the maximum
+absolute cell bias across bridge and horizon as well as scope, direction, and
+voltage. Angle error uses continuous unwrapped differences and every threshold
 comparison is inclusive.
 
 Candidate readiness requires all of:
@@ -250,7 +280,8 @@ Candidate readiness requires all of:
 - 100 ms arm-rate RMSE no greater than `3.0 rad/s`;
 - absolute arm-rate bias no greater than `0.75 rad/s` in every populated
   scope/direction/voltage cell; and
-- every required metric cell containing at least 25 nonoverlapping windows.
+- every required observed development cell containing at least eight nonoverlapping
+  windows, with every absent voltage bin reported as `CoveragePending`.
 
 Failure retains the rejected profile and evidence. Passing creates only an A11
 candidate. It is not validation, pendulum-dynamics qualification, controller
@@ -270,6 +301,7 @@ pixi run python -m pytest -q tests/data/test_s006_contracts.py
 ```
 
 The golden fixture at `tests/fixtures/s006/golden_contract_v1.yaml` freezes block-ID
-construction, the first balanced selections for a named seed/stratum, and positive
-and negative fit-equation arithmetic. Independent implementations must reproduce it
-exactly before operating on evidence.
+construction, complete-sequence digests across both batches and all seed roles, A00
+orders, retry membership, metric boundaries, the first balanced selections, and
+positive and negative fit-equation arithmetic. Independent implementations must
+reproduce it exactly before operating on evidence.

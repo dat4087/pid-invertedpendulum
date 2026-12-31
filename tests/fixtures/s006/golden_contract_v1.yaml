@@ -1,6 +1,6 @@
 schema_version: 1
 fixture_id: s006-golden-contract-v1
-plan_contract_sha256: d6df0dec6110c4771be48cb7a3c09e7ae810888186d93f634c171af656592dc3
+plan_contract_sha256: 55f0b39153ede190f3cf4fa62fd502cf6dbe42526b50dfdce5bf25ee339371de
 case:
   batch_id: s006-detached-batch
   group_id: s002-motor-fit-01
@@ -19,6 +19,22 @@ first_block_ids:
   - s002-motor-fit-01:detached:r03:neg:d045:brake
   - s002-motor-fit-01:detached:r02:pos:d025:brake
   - s002-motor-fit-01:detached:r01:neg:d010:coast
+full_schedule_digests:
+  - {batch_id: s006-detached-batch, group_id: s002-motor-fit-01, voltage_stratum: high, sha256: 1ff6b1d780fa74ceb8b6df7a5d801eacf8d42473985b633cfd64763e95c0ae97}
+  - {batch_id: s006-restrained-batch, group_id: s002-motor-fit-05, voltage_stratum: nominal, sha256: d74f69496bd898a619dcd1f1a6f13b352ff0a4fdd2e620f450b918b12ac5daf9}
+  - {batch_id: s006-detached-batch, group_id: s002-motor-development-01, voltage_stratum: low, sha256: ebd99390b6dd0cc0b85da10ec81d04fcf10cac4d2dbf8fdc396dc3739483994f}
+a00_orders:
+  encoder_directions: [positive, negative]
+  adc_direction_angle_pairs:
+    [[positive, 90], [negative, 90], [negative, 0], [positive, 0], [positive, 180], [negative, 270], [negative, 180], [positive, 270]]
+retry_case:
+  terminal_statuses: [complete, failed, aborted, not-started]
+  retained_indexes: [0]
+  retry_indexes: [1, 2, 3]
+metric_boundary_case:
+  development_windows_by_cell: [8, 9, 0]
+  required_observed_cells: [0, 1]
+  absent_voltage_bin_disposition: CoveragePending
 fit_equation_cases:
   - case_id: positive-drive
     inputs: {gain: 10.0, battery_voltage_v: 8.0, applied_duty: 0.25, decay_per_s: 2.0, arm_velocity_rad_s: 1.0, coulomb_rad_s2: 3.0}

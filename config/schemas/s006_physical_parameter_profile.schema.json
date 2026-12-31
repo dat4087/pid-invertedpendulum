@@ -4,7 +4,7 @@
   "title": "S006 physical and effective motor-arm parameter profile",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "profile_id", "revision", "status", "hardware_unit_id", "parameter_class", "parameters", "limitations", "sha256"],
+  "required": ["schema_version", "profile_id", "revision", "status", "hardware_unit_id", "parameter_class", "parameters", "fit_protocol_id", "source_group_ids", "limitations", "sha256"],
   "properties": {
     "schema_version": {"const": 1},
     "profile_id": {"type": "string", "pattern": "^s006-physical-parameter-profile-v[0-9]+$"},
