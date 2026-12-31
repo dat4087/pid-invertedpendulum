@@ -571,3 +571,52 @@ be treated as ready for separately authorized physical observations.
 This disposition authorizes no hardware, collection, archive/DVC mutation,
 installation, fitting, training, push, publication, or promotion. WS03 and WS05
 remain blocked.
+
+---
+
+## WS03 metadata-custody successor review of candidate `e0a5204`
+
+Decision: `Pass`
+
+### Boundary and verification
+
+An independent reviewer inspected exact commit
+`e0a52047700caeff80610eebd09682825e4d5fd9`. The reviewer did not author or
+repair the candidate. The change is limited to A00 bundle-metadata validation and
+its adverse tests; no scientific threshold, split, safety limit, controller,
+profile vocabulary, or hardware authority changed.
+
+The validator now rejects non-anonymous or path-shaped bundle, hardware, and
+calibration-instance identities before constructing provenance. It requires a
+lowercase 40-hex repository commit, lowercase 64-hex tool identity, and a parseable
+UTC timestamp ending in `Z`. Disposable attacks confirmed rejection of the prior
+examples (`../other`, `user@example.com`, empty bundle ID, `banana` commit/hash/
+timestamp) plus a non-UTC offset timestamp. Validated metadata continues unchanged
+into the retained manifest and profile provenance.
+
+| Check | Result |
+| --- | --- |
+| `pixi run python -m pytest -q config/tests tests/data/test_s006_contracts.py tests/data/test_s006_calibration.py tests/runtime/test_s006_acquisition.py` | Pass: 175 tests |
+| `pixi run check` | Pass: 463 Python tests, 7 skipped; 17 native tests; 64 runtime-integration tests |
+| Formatting, lint, documentation coverage, and `git diff --check` | Pass |
+
+### Preserved predecessor corrections
+
+The complete dual-entry A00 finalizer, immutable bundle/profile generation, linked
+retry custody, completed-phase exclusion, and retained mid-batch failure evidence
+remain covered by the focused suite. WS04 remains structurally output-disabled and
+imports no powered adapter. Missing physical A00 evidence still blocks complete
+profiles and WS05; this review does not convert synthetic evidence into a physical
+claim.
+
+### Disposition
+
+`Pass`. The final concrete metadata-custody blocker from `58cb3be` is closed, and
+the WS03 software handoff plus completed WS04 output-disabled tooling are suitable
+for their declared bounded uses.
+
+This pass authorizes no hardware, physical collection, archive/DVC mutation,
+installation, fitting, training, push, publication, or dataset/model/controller
+promotion. WS03 remains blocked on separately authorized A00 measurements, and
+WS05 remains blocked on complete validated profile identities plus its own explicit
+hardware authority.
